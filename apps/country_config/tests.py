@@ -21,9 +21,7 @@ class CountryConfigAPITests(APITestCase):
         MobileMoneyProvider.objects.create(
             country=cls.country, name="Orange Money", provider_code="orange_money"
         )
-        CountryFeatureFlag.objects.create(
-            country=cls.country, feature_key="messaging", is_enabled=True
-        )
+        CountryFeatureFlag.objects.create(country=cls.country, feature_key="messaging", is_enabled=True)
 
     def test_list_active_countries(self):
         url = reverse("country-list")

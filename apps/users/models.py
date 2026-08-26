@@ -13,6 +13,7 @@ Design notes:
 - `country` links to apps.country_config.Country so every user is
   associated with a market from day one (drives currency, limits, KYC).
 """
+
 import uuid
 
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager

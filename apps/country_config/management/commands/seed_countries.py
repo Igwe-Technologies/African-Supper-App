@@ -7,6 +7,7 @@ not a code change elsewhere in the platform.
 Usage:
     python manage.py seed_countries
 """
+
 from django.core.management.base import BaseCommand
 from django.db import transaction
 

@@ -19,6 +19,4 @@ class UserAdmin(DjangoUserAdmin):
         ("Permissions", {"fields": ("is_active", "is_staff", "is_superuser", "groups", "user_permissions")}),
         ("Audit", {"fields": ("id", "created_at", "updated_at", "last_login_at")}),
     )
-    add_fieldsets = (
-        (None, {"fields": ("phone_number", "password1", "password2")}),
-    )
+    add_fieldsets = ((None, {"fields": ("phone_number", "password1", "password2")}),)

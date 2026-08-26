@@ -1,0 +1,8 @@
+-r requirements.txt
+
+# Linting / formatting (used in CI, see /docs/ci-cd.md)
+ruff==0.7.4
+black==24.10.0
+
+# Dependency vulnerability scanning (CI)
+pip-audit==2.7.3

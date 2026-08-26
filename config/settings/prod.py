@@ -4,6 +4,7 @@ All values MUST be supplied via environment variables / secret manager.
 This module intentionally fails loud (via base.py env() calls without
 insecure defaults) if critical secrets are missing in a real deployment.
 """
+
 from .base import *  # noqa: F401,F403
 
 DEBUG = False

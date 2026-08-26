@@ -1,0 +1,66 @@
+# Local/staging Docker Compose stack for the Sankofa Connect backend.
+#
+# NOTE: This sandbox environment does not have a Docker daemon available,
+# so this file is provided as the reference configuration for CI/staging/
+# production hosts that do (see /docs/deployment.md). Locally in this
+# sandbox, Postgres and Redis run as native processes instead (see
+# /docs/dev-environments.md).
+#
+# Usage on a Docker-capable host:
+#   cp .env.example .env   # fill in real values
+#   docker compose up --build
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-sankofa_db}
+      POSTGRES_USER: ${POSTGRES_USER:-sankofa_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sankofa_dev_pass_2025}
+    volumes:
+      - sankofa_pg_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sankofa_admin}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.dev
+      DATABASE_URL: postgres://${POSTGRES_USER:-sankofa_admin}:${POSTGRES_PASSWORD:-sankofa_dev_pass_2025}@db:5432/${POSTGRES_DB:-sankofa_db}
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    command: >
+      sh -c "python manage.py migrate &&
+             python manage.py collectstatic --noinput &&
+             gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3"
+
+volumes:
+  sankofa_pg_data:

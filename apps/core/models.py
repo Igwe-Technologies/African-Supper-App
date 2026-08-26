@@ -5,6 +5,7 @@ Keeping these primitives in `apps.core` avoids duplicating boilerplate
 20+ modules of the platform, and gives us one place to evolve auditing
 behaviour later (e.g. adding a `created_by` field for admin actions).
 """
+
 import uuid
 
 from django.db import models

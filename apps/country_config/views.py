@@ -11,8 +11,10 @@ class CountryViewSet(viewsets.ReadOnlyModelViewSet):
     has to hardcode Sierra-Leone-specific values.
     """
 
-    queryset = Country.objects.filter(is_active=True).select_related("default_currency").prefetch_related(
-        "mobile_money_providers", "feature_flags"
+    queryset = (
+        Country.objects.filter(is_active=True)
+        .select_related("default_currency")
+        .prefetch_related("mobile_money_providers", "feature_flags")
     )
     serializer_class = CountrySerializer
     permission_classes = [AllowAny]

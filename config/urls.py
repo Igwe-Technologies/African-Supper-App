@@ -4,6 +4,7 @@ All API routes are versioned under /api/v1/ so we can evolve the API
 (add breaking changes) in future versions without disrupting older
 mobile app builds that may still be in the field.
 """
+
 from django.contrib import admin
 from django.urls import include, path
 
@@ -22,3 +23,8 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/v1/", include(api_v1_patterns)),
 ]
+
+# Project-wide JSON error handlers (used when DEBUG=False; Django's
+# runserver in DEBUG=True ignores these and shows the debug page instead).
+handler404 = "config.error_views.handler404"
+handler500 = "config.error_views.handler500"

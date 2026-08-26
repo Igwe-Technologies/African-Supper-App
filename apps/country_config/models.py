@@ -6,6 +6,7 @@ from these tables rather than branching on hardcoded country logic
 (e.g. `if country == "SL"`). Sierra Leone is simply the first row
 seeded into `Country`, not a special case in code.
 """
+
 from django.db import models
 
 from apps.core.models import BaseModel
@@ -34,9 +35,7 @@ class Country(BaseModel):
     iso_code = models.CharField(max_length=2, unique=True, help_text="ISO 3166-1 alpha-2, e.g. SL")
     name = models.CharField(max_length=100)
     phone_code = models.CharField(max_length=8, help_text="International dialing code, e.g. +232")
-    default_currency = models.ForeignKey(
-        Currency, on_delete=models.PROTECT, related_name="countries"
-    )
+    default_currency = models.ForeignKey(Currency, on_delete=models.PROTECT, related_name="countries")
     default_language = models.CharField(max_length=10, default="en", help_text="BCP-47 language tag")
     is_active = models.BooleanField(default=False, help_text="Whether the platform is live in this country")
     launch_date = models.DateField(null=True, blank=True)
@@ -45,11 +44,15 @@ class Country(BaseModel):
     # the payments/authentication modules and reference this flag set)
     kyc_required_for_wallet = models.BooleanField(default=True)
     max_unverified_wallet_balance = models.DecimalField(
-        max_digits=14, decimal_places=2, default=0,
+        max_digits=14,
+        decimal_places=2,
+        default=0,
         help_text="Wallet balance ceiling before KYC is mandatory, in default_currency",
     )
     max_daily_transaction_limit = models.DecimalField(
-        max_digits=14, decimal_places=2, default=0,
+        max_digits=14,
+        decimal_places=2,
+        default=0,
         help_text="Max cumulative daily P2P/wallet transaction amount, in default_currency",
     )
 
@@ -91,7 +94,9 @@ class CountryFeatureFlag(BaseModel):
     """
 
     country = models.ForeignKey(Country, on_delete=models.CASCADE, related_name="feature_flags")
-    feature_key = models.SlugField(max_length=64, help_text="e.g. wallet, marketplace, transport, jobs, events")
+    feature_key = models.SlugField(
+        max_length=64, help_text="e.g. wallet, marketplace, transport, jobs, events"
+    )
     is_enabled = models.BooleanField(default=False)
     notes = models.CharField(max_length=255, blank=True)
 
