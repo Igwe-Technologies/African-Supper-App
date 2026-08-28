@@ -7,26 +7,49 @@ import '../config/app_config.dart';
 
 /// Thin wrapper around [http.Client] shared by every feature's data layer.
 ///
-/// Centralizing this now means later sprints (auth headers, token
-/// refresh, retry/backoff, request logging) only need to be implemented
-/// once. No feature module should call `http.get`/`http.post` directly.
+/// Centralizing this means auth headers, token refresh, retry/backoff,
+/// and request logging only need to be implemented once. No feature
+/// module should call `http.get`/`http.post` directly.
 class ApiException implements Exception {
   final int? statusCode;
   final String message;
+  final String? code;
+  final Map<String, dynamic>? errors;
 
-  ApiException(this.message, {this.statusCode});
+  ApiException(this.message, {this.statusCode, this.code, this.errors});
 
   @override
-  String toString() => 'ApiException($statusCode): $message';
+  String toString() => 'ApiException($statusCode, $code): $message';
 }
+
+/// Signature for a callback that attempts to obtain a fresh access token
+/// (typically by exchanging the stored refresh token). Returns the new
+/// access token on success, or `null` if refresh failed (e.g. refresh
+/// token itself expired/blacklisted) - in which case the caller should
+/// treat the session as logged out.
+typedef TokenRefresher = Future<String?> Function();
+
+/// Called when a request fails even after a refresh attempt (or when no
+/// refresher is registered) with a 401 - signals "the session is dead,
+/// force logout" to whoever owns auth state (AuthProvider).
+typedef UnauthorizedHandler = void Function();
 
 class ApiClient {
   ApiClient({http.Client? client}) : _client = client ?? http.Client();
 
   final http.Client _client;
   String? _accessToken;
+  TokenRefresher? _tokenRefresher;
+  UnauthorizedHandler? _onUnauthorized;
 
   void setAccessToken(String? token) => _accessToken = token;
+
+  /// Wired up once by AuthProvider at app start so ApiClient can
+  /// transparently refresh an expired access token on a 401 without
+  /// every feature's repository needing to know about auth internals.
+  void setTokenRefresher(TokenRefresher? refresher) => _tokenRefresher = refresher;
+
+  void setUnauthorizedHandler(UnauthorizedHandler? handler) => _onUnauthorized = handler;
 
   Uri _uri(String path, [Map<String, dynamic>? query]) {
     final base = AppConfig.apiBaseUrl;
@@ -41,28 +64,78 @@ class ApiClient {
     if (_accessToken != null) 'Authorization': 'Bearer $_accessToken',
   };
 
-  Future<dynamic> get(String path, {Map<String, dynamic>? query}) async {
-    try {
-      final response = await _client.get(_uri(path, query), headers: _headers);
-      return _handleResponse(response);
-    } catch (e) {
-      if (kDebugMode) debugPrint('ApiClient.get error: $e');
-      throw ApiException('Network error: unable to reach server');
-    }
+  Future<dynamic> get(String path, {Map<String, dynamic>? query, bool authRequired = true}) {
+    return _sendWithRetry(
+      () => _client.get(_uri(path, query), headers: _headers),
+      authRequired: authRequired,
+    );
   }
 
-  Future<dynamic> post(String path, {Map<String, dynamic>? body}) async {
-    try {
-      final response = await _client.post(
+  Future<dynamic> post(
+    String path, {
+    Map<String, dynamic>? body,
+    bool authRequired = true,
+  }) {
+    return _sendWithRetry(
+      () => _client.post(
         _uri(path),
         headers: _headers,
         body: body != null ? jsonEncode(body) : null,
-      );
-      return _handleResponse(response);
+      ),
+      authRequired: authRequired,
+    );
+  }
+
+  Future<dynamic> delete(
+    String path, {
+    Map<String, dynamic>? body,
+    bool authRequired = true,
+  }) {
+    return _sendWithRetry(
+      () => _client.delete(
+        _uri(path),
+        headers: _headers,
+        body: body != null ? jsonEncode(body) : null,
+      ),
+      authRequired: authRequired,
+    );
+  }
+
+  /// Sends a request; on a 401 (and only if `authRequired`, i.e. this
+  /// wasn't an intentionally-anonymous call like login/register), tries
+  /// once to refresh the access token and replays the request. If
+  /// refresh isn't possible or also fails, notifies [_onUnauthorized]
+  /// (AuthProvider clears state and routes to the welcome screen).
+  Future<dynamic> _sendWithRetry(
+    Future<http.Response> Function() send, {
+    required bool authRequired,
+  }) async {
+    http.Response response;
+    try {
+      response = await send();
     } catch (e) {
-      if (kDebugMode) debugPrint('ApiClient.post error: $e');
+      if (kDebugMode) debugPrint('ApiClient request error: $e');
       throw ApiException('Network error: unable to reach server');
     }
+
+    if (response.statusCode == 401 && authRequired && _tokenRefresher != null) {
+      final refreshed = await _tokenRefresher!.call();
+      if (refreshed != null) {
+        _accessToken = refreshed;
+        try {
+          response = await send();
+        } catch (e) {
+          if (kDebugMode) debugPrint('ApiClient retry error: $e');
+          throw ApiException('Network error: unable to reach server');
+        }
+      } else {
+        _onUnauthorized?.call();
+      }
+    } else if (response.statusCode == 401 && authRequired) {
+      _onUnauthorized?.call();
+    }
+
+    return _handleResponse(response);
   }
 
   dynamic _handleResponse(http.Response response) {
@@ -72,14 +145,20 @@ class ApiClient {
       return jsonDecode(response.body);
     }
     String message = 'Request failed';
+    String? code;
+    Map<String, dynamic>? errors;
     try {
       final decoded = jsonDecode(response.body);
-      if (decoded is Map && decoded.containsKey('detail')) {
-        message = decoded['detail'].toString();
+      if (decoded is Map) {
+        if (decoded['detail'] != null) message = decoded['detail'].toString();
+        if (decoded['code'] != null) code = decoded['code'].toString();
+        if (decoded['errors'] is Map) {
+          errors = Map<String, dynamic>.from(decoded['errors'] as Map);
+        }
       }
     } catch (_) {
       // response body wasn't JSON; keep default message
     }
-    throw ApiException(message, statusCode: status);
+    throw ApiException(message, statusCode: status, code: code, errors: errors);
   }
 }

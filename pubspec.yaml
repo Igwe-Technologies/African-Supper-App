@@ -44,6 +44,11 @@ dependencies:
   # Local key-value storage (user session/prefs)
   shared_preferences: 2.5.3
 
+  # Secure storage for JWT access/refresh tokens (Keystore/Keychain on
+  # mobile, encrypted IndexedDB-backed storage on Web via
+  # flutter_secure_storage_web - see /docs/security.md "token storage").
+  flutter_secure_storage: 10.3.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
