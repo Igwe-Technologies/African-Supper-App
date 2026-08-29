@@ -8,11 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 /// Never use `shared_preferences` for tokens: it stores plaintext.
 class TokenStorage {
   TokenStorage({FlutterSecureStorage? storage})
-    : _storage =
-          storage ??
-          const FlutterSecureStorage(
-            aOptions: AndroidOptions(encryptedSharedPreferences: true),
-          );
+    : _storage = storage ?? const FlutterSecureStorage(aOptions: AndroidOptions());
 
   static const _accessKey = 'sankofa_access_token';
   static const _refreshKey = 'sankofa_refresh_token';

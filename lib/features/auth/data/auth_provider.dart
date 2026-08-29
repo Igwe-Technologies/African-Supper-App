@@ -87,6 +87,13 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Public entry point for flows whose repository call is made directly
+  /// by a screen (e.g. account reactivation, which doesn't have a
+  /// dedicated AuthProvider wrapper method) but still needs the
+  /// resulting [AuthSession] persisted and [AuthStatus] updated the same
+  /// way every other login path is.
+  Future<void> adoptSession(AuthSession session) => _persistSession(session);
+
   Future<void> _persistSession(AuthSession session) async {
     await _tokenStorage.saveTokens(access: session.access, refresh: session.refresh);
     _apiClient.setAccessToken(session.access);

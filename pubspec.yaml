@@ -53,6 +53,11 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
 
+  # Directly referenced in test/helpers/test_harness.dart to install an
+  # in-memory FlutterSecureStoragePlatform for widget tests (avoids
+  # touching real platform channels/Keystore during `flutter test`).
+  flutter_secure_storage_platform_interface: 2.0.3
+
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
   # activated in the `analysis_options.yaml` file located at the root of your

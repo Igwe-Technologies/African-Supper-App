@@ -1,0 +1,95 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:provider/provider.dart';
+
+import 'package:flutter_app/core/network/api_client.dart';
+import 'package:flutter_app/core/network/token_storage.dart';
+import 'package:flutter_app/core/theme/app_theme.dart';
+import 'package:flutter_app/features/auth/data/auth_provider.dart';
+
+// Import the package's own test-only in-memory platform implementation
+// (flutter_secure_storage ships this specifically for widget tests) so
+// TokenStorage never touches a real platform channel during tests.
+// ignore: implementation_imports, depend_on_referenced_packages
+import 'package:flutter_secure_storage/test/test_flutter_secure_storage_platform.dart';
+
+/// Installs an in-memory secure-storage backend for the duration of the
+/// test file. Call once from `setUp`.
+void installFakeSecureStorage() {
+  FlutterSecureStoragePlatform.instance = TestFlutterSecureStoragePlatform({});
+}
+
+/// Builds an [AuthProvider] wired to a [MockClient] that answers every
+/// HTTP call via [handler], plus a real [TokenStorage] backed by the
+/// in-memory secure-storage platform installed by
+/// [installFakeSecureStorage]. This exercises the full real
+/// ApiClient -> AuthRepository -> AuthProvider stack end-to-end without
+/// any network access, matching how the app behaves in production.
+AuthProvider buildTestAuthProvider({
+  required Future<http.Response> Function(http.Request request) handler,
+}) {
+  final mockClient = MockClient((request) => handler(request));
+  final apiClient = ApiClient(client: mockClient);
+  return AuthProvider(apiClient: apiClient, tokenStorage: TokenStorage());
+}
+
+/// Wraps [child] in the [MaterialApp] + [ChangeNotifierProvider] scaffold
+/// every auth screen expects (theme + `context.watch<AuthProvider>()`).
+Widget wrapWithAuthProvider({required Widget child, required AuthProvider authProvider}) {
+  return ChangeNotifierProvider<AuthProvider>.value(
+    value: authProvider,
+    child: MaterialApp(theme: AppTheme.light, home: child),
+  );
+}
+
+http.Response jsonResponse(Map<String, dynamic> body, {int statusCode = 200}) {
+  return http.Response(_encode(body), statusCode, headers: {'content-type': 'application/json'});
+}
+
+String _encode(Map<String, dynamic> body) {
+  final buffer = StringBuffer('{');
+  var first = true;
+  body.forEach((key, value) {
+    if (!first) buffer.write(',');
+    first = false;
+    buffer.write('"$key":');
+    buffer.write(_encodeValue(value));
+  });
+  buffer.write('}');
+  return buffer.toString();
+}
+
+String _encodeValue(dynamic value) {
+  if (value == null) return 'null';
+  if (value is String) return '"${value.replaceAll('"', '\\"')}"';
+  if (value is bool || value is num) return value.toString();
+  if (value is Map<String, dynamic>) return _encode(value);
+  if (value is List) return '[${value.map(_encodeValue).join(',')}]';
+  return '"$value"';
+}
+
+Map<String, dynamic> sampleUserJson({String phoneNumber = '+23276000000'}) {
+  return {
+    'id': 'a5f0c1e0-0000-4000-8000-000000000000',
+    'phone_number': phoneNumber,
+    'email': null,
+    'country': null,
+    'phone_verified': true,
+    'email_verified': false,
+    'is_active': true,
+    'is_business_account': false,
+    'last_login_at': null,
+    'created_at': '2025-01-01T00:00:00Z',
+  };
+}
+
+Map<String, dynamic> sampleAuthSessionJson({String phoneNumber = '+23276000000'}) {
+  return {
+    'user': sampleUserJson(phoneNumber: phoneNumber),
+    'access': 'fake-access-token',
+    'refresh': 'fake-refresh-token',
+  };
+}
