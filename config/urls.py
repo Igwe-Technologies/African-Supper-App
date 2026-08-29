@@ -11,8 +11,8 @@ from django.urls import include, path
 api_v1_patterns = [
     path("", include("apps.core.urls")),
     path("", include("apps.country_config.urls")),
+    path("auth/", include("apps.authentication.urls")),
     # Future sprints will add:
-    # path("auth/", include("apps.authentication.urls")),
     # path("users/", include("apps.users.urls")),
     # path("messaging/", include("apps.messaging.urls")),
     # path("wallet/", include("apps.wallet.urls")),

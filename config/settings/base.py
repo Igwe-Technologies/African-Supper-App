@@ -47,6 +47,7 @@ DJANGO_APPS = [
 THIRD_PARTY_APPS = [
     "rest_framework",
     "rest_framework_simplejwt",
+    "rest_framework_simplejwt.token_blacklist",  # refresh token rotation/revocation store
     "corsheaders",
 ]
 
@@ -156,9 +157,17 @@ REST_FRAMEWORK = {
         "rest_framework.throttling.AnonRateThrottle",
         "rest_framework.throttling.UserRateThrottle",
     ),
+    # Baseline global rates (security.md §4). Sensitive auth endpoints
+    # (OTP request, login, password reset) use dedicated scoped throttle
+    # classes on top of these - see apps.authentication.throttling.
     "DEFAULT_THROTTLE_RATES": {
         "anon": "30/minute",
         "user": "120/minute",
+        "otp_request": "3/hour",
+        "otp_request_ip": "10/hour",
+        "otp_verify": "10/hour",
+        "login": "5/15min",  # 5 requests per 15 minutes - see apps.authentication.throttling
+        "password_reset_request": "3/hour",
     },
     "DEFAULT_RENDERER_CLASSES": ("rest_framework.renderers.JSONRenderer",),
 }
@@ -170,6 +179,22 @@ SIMPLE_JWT = {
     "BLACKLIST_AFTER_ROTATION": True,
     "UPDATE_LAST_LOGIN": True,
 }
+
+# ---------------------------------------------------------------------------
+# Authentication module configuration (Sprint 2)
+# ---------------------------------------------------------------------------
+# OTP delivery provider: "console" logs the code (dev/sandbox - no real SMS
+# gateway contracted yet, see external-services.md); swap to a real SMS
+# provider adapter later via this single env-driven setting, never by
+# changing call sites (mirrors the mock-payment-provider pattern from
+# Sprint 0's decisions.md).
+OTP_PROVIDER = env("OTP_PROVIDER", default="console")
+OTP_CODE_LENGTH = 6
+OTP_TTL_MINUTES = 5
+OTP_MAX_ATTEMPTS = 5
+# Cooldown between two OTP requests for the same phone number, independent
+# of the hourly throttle rate above - prevents rapid re-request spam.
+OTP_RESEND_COOLDOWN_SECONDS = 60
 
 # ---------------------------------------------------------------------------
 # CORS - locked down by default, override per environment

@@ -5,10 +5,15 @@ Django modular-monolith backend for **Sankofa Connect**, the African super-app
 virtual gifts, notifications, admin, analytics). This service is being built
 incrementally, sprint by sprint, per `/docs/roadmap.md`.
 
-> **Sprint 1 scope**: this README documents the *project foundation* only
+> **Sprint 1 scope**: this README documents the *project foundation*
 > (project skeleton, DB, cache, API versioning, logging, error handling, CI,
-> tests, Docker reference config). Feature modules (messaging, marketplace,
-> wallet, social, etc.) are intentionally empty stub apps until later sprints —
+> tests, Docker reference config). **Sprint 2** adds the `apps.authentication`
+> module in full: registration, phone/email login (password + OTP), password
+> reset/change, account deactivation/reactivation, device/session management,
+> JWT issuance with rotation/blacklisting, and scoped rate-limiting (22
+> endpoints, 60 backend tests — see `/docs/api.md` and `/docs/security.md`).
+> Remaining feature modules (messaging, marketplace, wallet, social, etc.)
+> are intentionally empty stub apps until later sprints —
 > see `/docs/roadmap.md` for the sprint plan.
 
 ## Tech Stack
@@ -140,6 +145,7 @@ every variable with placeholder values. Key variables:
 | `DATABASE_URL` | e.g. `postgres://user:pass@host:5432/dbname` |
 | `REDIS_URL` | e.g. `redis://localhost:6379/0` |
 | `CORS_ALLOWED_ORIGINS` | Comma-separated allowed origins (prod only) |
+| `OTP_PROVIDER` | OTP delivery adapter (Sprint 2). `console` (default) logs the code to the server log instead of sending real SMS/email — no SMS gateway contracted yet. |
 
 ## API
 
@@ -185,6 +191,7 @@ PostgreSQL 17 and Redis 8 service containers.
 python manage.py migrate               # apply migrations
 python manage.py makemigrations        # generate new migrations
 python manage.py seed_countries        # seed Sierra Leone country/currency/provider/feature-flag data
+python manage.py seed_roles            # seed staff Django Groups (Moderator, Finance Officer, Platform Administrator)
 python manage.py createsuperuser       # create an admin user
 python manage.py check                 # system checks
 ```
