@@ -64,9 +64,16 @@ class ApiClient {
     if (_accessToken != null) 'Authorization': 'Bearer $_accessToken',
   };
 
+  /// Every request is bounded by this timeout so a slow/unreachable
+  /// server (e.g. a wrong host derivation, or a backend that's down)
+  /// fails fast with a clear error instead of leaving the UI (e.g. the
+  /// splash screen while `AuthProvider.bootstrap()` awaits `/auth/me/`)
+  /// spinning indefinitely.
+  static const Duration _timeout = Duration(seconds: 12);
+
   Future<dynamic> get(String path, {Map<String, dynamic>? query, bool authRequired = true}) {
     return _sendWithRetry(
-      () => _client.get(_uri(path, query), headers: _headers),
+      () => _client.get(_uri(path, query), headers: _headers).timeout(_timeout),
       authRequired: authRequired,
     );
   }
@@ -77,11 +84,22 @@ class ApiClient {
     bool authRequired = true,
   }) {
     return _sendWithRetry(
-      () => _client.post(
-        _uri(path),
-        headers: _headers,
-        body: body != null ? jsonEncode(body) : null,
-      ),
+      () => _client
+          .post(_uri(path), headers: _headers, body: body != null ? jsonEncode(body) : null)
+          .timeout(_timeout),
+      authRequired: authRequired,
+    );
+  }
+
+  Future<dynamic> patch(
+    String path, {
+    Map<String, dynamic>? body,
+    bool authRequired = true,
+  }) {
+    return _sendWithRetry(
+      () => _client
+          .patch(_uri(path), headers: _headers, body: body != null ? jsonEncode(body) : null)
+          .timeout(_timeout),
       authRequired: authRequired,
     );
   }
@@ -92,13 +110,39 @@ class ApiClient {
     bool authRequired = true,
   }) {
     return _sendWithRetry(
-      () => _client.delete(
-        _uri(path),
-        headers: _headers,
-        body: body != null ? jsonEncode(body) : null,
-      ),
+      () => _client
+          .delete(_uri(path), headers: _headers, body: body != null ? jsonEncode(body) : null)
+          .timeout(_timeout),
       authRequired: authRequired,
     );
+  }
+
+  /// Multipart upload (used for avatar upload). Bypasses the JSON
+  /// `_headers`/`_sendWithRetry` JSON-body path since multipart requests
+  /// build their own body/content-type.
+  Future<dynamic> uploadFile(
+    String path, {
+    required String fieldName,
+    required List<int> bytes,
+    required String filename,
+    Map<String, String>? fields,
+  }) async {
+    final request = http.MultipartRequest('POST', _uri(path));
+    if (_accessToken != null) {
+      request.headers['Authorization'] = 'Bearer $_accessToken';
+    }
+    if (fields != null) request.fields.addAll(fields);
+    request.files.add(http.MultipartFile.fromBytes(fieldName, bytes, filename: filename));
+
+    http.StreamedResponse streamed;
+    try {
+      streamed = await _client.send(request).timeout(_timeout);
+    } catch (e) {
+      if (kDebugMode) debugPrint('ApiClient upload error: $e');
+      throw ApiException('Network error: unable to reach server');
+    }
+    final response = await http.Response.fromStream(streamed);
+    return _handleResponse(response);
   }
 
   /// Sends a request; on a 401 (and only if `authRequired`, i.e. this
