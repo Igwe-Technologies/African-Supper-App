@@ -168,6 +168,11 @@ REST_FRAMEWORK = {
         "otp_verify": "10/hour",
         "login": "5/15min",  # 5 requests per 15 minutes - see apps.authentication.throttling
         "password_reset_request": "3/hour",
+        # Sprint 3: user search can be abused for enumeration/scraping at
+        # volume, so it gets a tighter authenticated-user-scoped rate
+        # limit than the baseline "user" throttle - see
+        # apps.profiles.throttling.SearchThrottle.
+        "profile_search": "30/minute",
     },
     "DEFAULT_RENDERER_CLASSES": ("rest_framework.renderers.JSONRenderer",),
 }
