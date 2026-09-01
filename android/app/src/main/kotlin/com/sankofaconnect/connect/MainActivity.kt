@@ -1,5 +1,6 @@
-package com.sankofaconnect.flutter_app
+package com.sankofaconnect.connect
 
 import io.flutter.embedding.android.FlutterActivity
 
 class MainActivity : FlutterActivity()
+
