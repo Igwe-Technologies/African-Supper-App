@@ -1,5 +1,7 @@
 # Sankofa Connect — Backend
 
+> An app where Africans can connect together ❤️
+
 Django modular-monolith backend for **Sankofa Connect**, the African super-app
 (messaging, calls, social feed, marketplace, business accounts, wallet/ledger,
 virtual gifts, notifications, admin, analytics). This service is being built
