@@ -16,8 +16,8 @@ api_v1_patterns = [
     path("auth/", include("apps.authentication.urls")),
     path("", include("apps.profiles.urls")),
     path("contacts/", include("apps.contacts.urls")),
+    path("messaging/", include("apps.messaging.urls")),
     # Future sprints will add:
-    # path("messaging/", include("apps.messaging.urls")),
     # path("wallet/", include("apps.wallet.urls")),
     # ... etc, one line per module as it is implemented.
 ]

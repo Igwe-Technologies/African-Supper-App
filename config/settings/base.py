@@ -35,6 +35,19 @@ ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=["localhost", "127.0.0.
 # ---------------------------------------------------------------------------
 # Application definition
 # ---------------------------------------------------------------------------
+# Sprint 4: "daphne" MUST be the first entry in INSTALLED_APPS, ahead of
+# "django.contrib.staticfiles". Daphne ships a runserver management command
+# override that replaces Django's default WSGI dev server with an
+# ASGI/Daphne server (so `manage.py runserver` can serve WebSocket
+# connections too), and Django only picks up that override if "daphne"
+# is discovered before "django.contrib.staticfiles" (whose own runserver
+# override would otherwise win). This does NOT affect production, where
+# a real ASGI server (daphne/uvicorn) is invoked directly against
+# config.asgi:application.
+DAPHNE_APPS = [
+    "daphne",
+]
+
 DJANGO_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
@@ -49,6 +62,9 @@ THIRD_PARTY_APPS = [
     "rest_framework_simplejwt",
     "rest_framework_simplejwt.token_blacklist",  # refresh token rotation/revocation store
     "corsheaders",
+    # Sprint 4: WebSocket support for real-time messaging (typing
+    # indicators, presence, live message delivery).
+    "channels",
 ]
 
 # Modular monolith: every business capability lives in its own Django app
@@ -79,7 +95,7 @@ LOCAL_APPS = [
     "apps.analytics",  # event tracking & reporting
 ]
 
-INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
+INSTALLED_APPS = DAPHNE_APPS + DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -135,6 +151,22 @@ CACHES = {
 }
 
 # ---------------------------------------------------------------------------
+# Channels (Sprint 4: WebSocket real-time messaging)
+# ---------------------------------------------------------------------------
+# Redis-backed channel layer so group_send (e.g. "conversation.<id>")
+# fan-out works correctly across multiple ASGI worker processes, not just
+# within a single process's memory - required for real delivery/typing/
+# presence broadcast once more than one worker is running.
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {
+            "hosts": [REDIS_URL],
+        },
+    }
+}
+
+# ---------------------------------------------------------------------------
 # Auth
 # ---------------------------------------------------------------------------
 AUTH_USER_MODEL = "users.User"
@@ -173,6 +205,11 @@ REST_FRAMEWORK = {
         # limit than the baseline "user" throttle - see
         # apps.profiles.throttling.SearchThrottle.
         "profile_search": "30/minute",
+        # Sprint 4: messaging - search scoped tighter than the baseline
+        # "user" rate; send is generous (normal chat usage sends many
+        # small requests) but still bounded to blunt spam/abuse.
+        "message_search": "30/minute",
+        "message_send": "120/minute",
     },
     "DEFAULT_RENDERER_CLASSES": ("rest_framework.renderers.JSONRenderer",),
 }
