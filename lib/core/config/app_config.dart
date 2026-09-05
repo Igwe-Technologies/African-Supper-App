@@ -14,7 +14,9 @@ class AppConfig {
 
   /// Explicit override, e.g.:
   /// flutter build web --dart-define=API_BASE_URL=https://api.example.com
-  static const String _explicitApiBaseUrl = String.fromEnvironment('API_BASE_URL');
+  static const String _explicitApiBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+  );
 
   /// Resolved API base URL.
   ///
@@ -53,7 +55,9 @@ class AppConfig {
       }
       // Same-origin fallback (e.g. app and API served from the same host,
       // just different ports, such as plain localhost:5060 -> :8000).
-      if (uri.host.isNotEmpty && uri.host != 'localhost' && uri.host != '127.0.0.1') {
+      if (uri.host.isNotEmpty &&
+          uri.host != 'localhost' &&
+          uri.host != '127.0.0.1') {
         return '${uri.scheme}://${uri.host}:8000/api/v1';
       }
     } catch (_) {
@@ -63,4 +67,31 @@ class AppConfig {
   }
 
   static const String apiVersion = 'v1';
+
+  /// Origin (scheme://host[:port]) the API is served from, with the
+  /// `/api/v1` suffix stripped - needed for endpoints mounted outside
+  /// the versioned REST namespace, such as the WebSocket route
+  /// `ws/messaging/` (see config/asgi.py on the backend).
+  static String get apiOrigin {
+    final base = apiBaseUrl;
+    const suffix = '/api/v1';
+    return base.endsWith(suffix)
+        ? base.substring(0, base.length - suffix.length)
+        : base;
+  }
+
+  /// Full WebSocket URL for the real-time messaging socket, including
+  /// the caller's current JWT access token as a query parameter (the
+  /// only practical way to authenticate a WebSocket handshake from a
+  /// browser/Flutter web client - see apps.messaging.middleware on the
+  /// backend for the server-side half of this contract).
+  static String wsMessagingUrl(String accessToken) {
+    final origin = apiOrigin;
+    final wsOrigin = origin.startsWith('https://')
+        ? 'wss://${origin.substring('https://'.length)}'
+        : origin.startsWith('http://')
+        ? 'ws://${origin.substring('http://'.length)}'
+        : origin;
+    return '$wsOrigin/ws/messaging/?token=$accessToken';
+  }
 }

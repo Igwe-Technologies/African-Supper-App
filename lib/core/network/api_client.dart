@@ -44,12 +44,21 @@ class ApiClient {
 
   void setAccessToken(String? token) => _accessToken = token;
 
+  /// Current access token, if any - used by services that need to
+  /// authenticate a connection outside the normal request/response
+  /// cycle (e.g. [ChatSocketService]'s WebSocket handshake, which
+  /// can't rely on [_headers] since it isn't an HTTP request made
+  /// through this client).
+  String? get accessToken => _accessToken;
+
   /// Wired up once by AuthProvider at app start so ApiClient can
   /// transparently refresh an expired access token on a 401 without
   /// every feature's repository needing to know about auth internals.
-  void setTokenRefresher(TokenRefresher? refresher) => _tokenRefresher = refresher;
+  void setTokenRefresher(TokenRefresher? refresher) =>
+      _tokenRefresher = refresher;
 
-  void setUnauthorizedHandler(UnauthorizedHandler? handler) => _onUnauthorized = handler;
+  void setUnauthorizedHandler(UnauthorizedHandler? handler) =>
+      _onUnauthorized = handler;
 
   Uri _uri(String path, [Map<String, dynamic>? query]) {
     final base = AppConfig.apiBaseUrl;
@@ -71,7 +80,11 @@ class ApiClient {
   /// spinning indefinitely.
   static const Duration _timeout = Duration(seconds: 12);
 
-  Future<dynamic> get(String path, {Map<String, dynamic>? query, bool authRequired = true}) {
+  Future<dynamic> get(
+    String path, {
+    Map<String, dynamic>? query,
+    bool authRequired = true,
+  }) {
     return _sendWithRetry(
       () => _client.get(_uri(path, query), headers: _headers).timeout(_timeout),
       authRequired: authRequired,
@@ -85,7 +98,11 @@ class ApiClient {
   }) {
     return _sendWithRetry(
       () => _client
-          .post(_uri(path), headers: _headers, body: body != null ? jsonEncode(body) : null)
+          .post(
+            _uri(path),
+            headers: _headers,
+            body: body != null ? jsonEncode(body) : null,
+          )
           .timeout(_timeout),
       authRequired: authRequired,
     );
@@ -98,7 +115,11 @@ class ApiClient {
   }) {
     return _sendWithRetry(
       () => _client
-          .patch(_uri(path), headers: _headers, body: body != null ? jsonEncode(body) : null)
+          .patch(
+            _uri(path),
+            headers: _headers,
+            body: body != null ? jsonEncode(body) : null,
+          )
           .timeout(_timeout),
       authRequired: authRequired,
     );
@@ -111,7 +132,11 @@ class ApiClient {
   }) {
     return _sendWithRetry(
       () => _client
-          .delete(_uri(path), headers: _headers, body: body != null ? jsonEncode(body) : null)
+          .delete(
+            _uri(path),
+            headers: _headers,
+            body: body != null ? jsonEncode(body) : null,
+          )
           .timeout(_timeout),
       authRequired: authRequired,
     );
@@ -132,7 +157,9 @@ class ApiClient {
       request.headers['Authorization'] = 'Bearer $_accessToken';
     }
     if (fields != null) request.fields.addAll(fields);
-    request.files.add(http.MultipartFile.fromBytes(fieldName, bytes, filename: filename));
+    request.files.add(
+      http.MultipartFile.fromBytes(fieldName, bytes, filename: filename),
+    );
 
     http.StreamedResponse streamed;
     try {

@@ -6,6 +6,7 @@ import 'core/network/api_client.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/data/auth_provider.dart';
 import 'features/auth/presentation/auth_gate.dart';
+import 'features/chats/data/chats_provider.dart';
 
 void main() {
   runApp(const SankofaConnectApp());
@@ -27,7 +28,12 @@ class SankofaConnectApp extends StatelessWidget {
       providers: [
         Provider<ApiClient>(create: (_) => ApiClient()),
         ChangeNotifierProvider<AuthProvider>(
-          create: (context) => AuthProvider(apiClient: context.read<ApiClient>()),
+          create: (context) =>
+              AuthProvider(apiClient: context.read<ApiClient>()),
+        ),
+        ChangeNotifierProvider<ChatsProvider>(
+          create: (context) =>
+              ChatsProvider(apiClient: context.read<ApiClient>()),
         ),
       ],
       child: MaterialApp(

@@ -49,6 +49,19 @@ dependencies:
   # flutter_secure_storage_web - see /docs/security.md "token storage").
   flutter_secure_storage: 10.3.1
 
+  # Real-time messaging (Sprint 4): WebSocket client used by
+  # ChatSocketService to talk to ws/messaging/ on the backend.
+  web_socket_channel: 3.0.3
+
+  # Image attachments for chat (gallery pick + camera capture); has a
+  # Web implementation (image_picker_for_web) so the same call works
+  # in the browser preview.
+  image_picker: 1.2.2
+
+  # Relative/absolute timestamp formatting in chat bubbles/list
+  # ("2:41 PM", "Yesterday", etc.) - avoids hand-rolled date formatting.
+  intl: 0.20.2
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
