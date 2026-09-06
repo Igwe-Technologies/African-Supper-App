@@ -1,4 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Required for all network calls (REST API + WebSocket messaging).
+         Without this, release/profile builds cannot reach the backend at
+         all even though debug builds work (debug/profile manifests get
+         it automatically from the Flutter tool, but the main manifest -
+         the one that ships in release builds - must declare it explicitly). -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="Sankofa Connect"
         android:name="${applicationName}"

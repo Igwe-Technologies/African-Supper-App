@@ -7,7 +7,11 @@ import '../../../shared/models/device_session.dart';
 /// verify/reactivate verify) - mirrors `_auth_success_payload()` on the
 /// backend (apps/authentication/views.py).
 class AuthSession {
-  const AuthSession({required this.user, required this.access, required this.refresh});
+  const AuthSession({
+    required this.user,
+    required this.access,
+    required this.refresh,
+  });
 
   final AppUser user;
   final String access;
@@ -105,7 +109,11 @@ class AuthRepository {
     final result = await _apiClient.post(
       'auth/otp/verify/',
       authRequired: false,
-      body: {'phone_number': phoneNumber, 'code': code, ..._deviceContext(deviceId)},
+      body: {
+        'phone_number': phoneNumber,
+        'code': code,
+        ..._deviceContext(deviceId),
+      },
     );
     return AuthSession.fromJson(result as Map<String, dynamic>);
   }
@@ -121,7 +129,11 @@ class AuthRepository {
     final result = await _apiClient.post(
       'auth/login/',
       authRequired: false,
-      body: {'phone_number': phoneNumber, 'password': password, ..._deviceContext(deviceId)},
+      body: {
+        'phone_number': phoneNumber,
+        'password': password,
+        ..._deviceContext(deviceId),
+      },
     );
     return AuthSession.fromJson(result as Map<String, dynamic>);
   }
@@ -130,7 +142,11 @@ class AuthRepository {
   // Email authentication
   // ---------------------------------------------------------------------
   Future<void> emailOtpLoginRequest({required String email}) async {
-    await _apiClient.post('auth/email/otp/request/', authRequired: false, body: {'email': email});
+    await _apiClient.post(
+      'auth/email/otp/request/',
+      authRequired: false,
+      body: {'email': email},
+    );
   }
 
   Future<AuthSession> emailOtpLoginVerify({
@@ -163,7 +179,10 @@ class AuthRepository {
     await _apiClient.post('auth/email/verify/request/', body: {'email': email});
   }
 
-  Future<AppUser> emailVerifyConfirm({required String email, required String code}) async {
+  Future<AppUser> emailVerifyConfirm({
+    required String email,
+    required String code,
+  }) async {
     final result = await _apiClient.post(
       'auth/email/verify/confirm/',
       body: {'email': email, 'code': code},
@@ -181,7 +200,10 @@ class AuthRepository {
       body: {'refresh': refresh},
     );
     final data = result as Map<String, dynamic>;
-    return {'access': data['access'] as String, 'refresh': data['refresh'] as String};
+    return {
+      'access': data['access'] as String,
+      'refresh': data['refresh'] as String,
+    };
   }
 
   Future<void> logout({required String refresh}) async {
@@ -207,11 +229,18 @@ class AuthRepository {
     await _apiClient.post(
       'auth/password/reset/confirm/',
       authRequired: false,
-      body: {'phone_number': phoneNumber, 'code': code, 'new_password': newPassword},
+      body: {
+        'phone_number': phoneNumber,
+        'code': code,
+        'new_password': newPassword,
+      },
     );
   }
 
-  Future<void> passwordChange({required String currentPassword, required String newPassword}) async {
+  Future<void> passwordChange({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
     await _apiClient.post(
       'auth/password/change/',
       body: {'current_password': currentPassword, 'new_password': newPassword},
@@ -247,7 +276,10 @@ class AuthRepository {
   // Account activation/deactivation
   // ---------------------------------------------------------------------
   Future<void> deactivateAccount({required String password}) async {
-    await _apiClient.post('auth/account/deactivate/', body: {'password': password});
+    await _apiClient.post(
+      'auth/account/deactivate/',
+      body: {'password': password},
+    );
   }
 
   Future<void> reactivateRequest({required String phoneNumber}) async {
@@ -266,7 +298,11 @@ class AuthRepository {
     final result = await _apiClient.post(
       'auth/account/reactivate/confirm/',
       authRequired: false,
-      body: {'phone_number': phoneNumber, 'code': code, ..._deviceContext(deviceId)},
+      body: {
+        'phone_number': phoneNumber,
+        'code': code,
+        ..._deviceContext(deviceId),
+      },
     );
     return AuthSession.fromJson(result as Map<String, dynamic>);
   }

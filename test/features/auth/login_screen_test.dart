@@ -12,58 +12,79 @@ import '../../helpers/test_harness.dart';
 void main() {
   setUp(installFakeSecureStorage);
 
-  testWidgets('password login with correct credentials authenticates the user', (tester) async {
-    final auth = buildTestAuthProvider(
-      handler: (request) async {
-        expect(request.url.path, contains('/auth/login/'));
-        return jsonResponse(sampleAuthSessionJson());
-      },
-    );
+  testWidgets(
+    'password login with correct credentials authenticates the user',
+    (tester) async {
+      final auth = buildTestAuthProvider(
+        handler: (request) async {
+          expect(request.url.path, contains('/auth/login/'));
+          return jsonResponse(sampleAuthSessionJson());
+        },
+      );
 
-    await tester.pumpWidget(wrapWithAuthProvider(child: const LoginScreen(), authProvider: auth));
+      await tester.pumpWidget(
+        wrapWithAuthProvider(child: const LoginScreen(), authProvider: auth),
+      );
 
-    await tester.enterText(find.byType(TextFormField).at(0), '+23276000000');
-    await tester.enterText(find.byType(TextFormField).at(1), 'Correct-Horse-42!');
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Log in'));
-    await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).at(0), '+23276000000');
+      await tester.enterText(
+        find.byType(TextFormField).at(1),
+        'Correct-Horse-42!',
+      );
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Log in'));
+      await tester.pumpAndSettle();
 
-    expect(auth.status, AuthStatus.authenticated);
-    expect(auth.user?.phoneNumber, '+23276000000');
-  });
+      expect(auth.status, AuthStatus.authenticated);
+      expect(auth.user?.phoneNumber, '+23276000000');
+    },
+  );
 
-  testWidgets('shows a generic error for invalid credentials without leaking which field was wrong', (
+  testWidgets(
+    'shows a generic error for invalid credentials without leaking which field was wrong',
+    (tester) async {
+      final auth = buildTestAuthProvider(
+        handler: (request) async => jsonResponse({
+          'detail': 'Incorrect phone number or password.',
+          'code': 'invalid_credentials',
+        }, statusCode: 401),
+      );
+
+      await tester.pumpWidget(
+        wrapWithAuthProvider(child: const LoginScreen(), authProvider: auth),
+      );
+
+      await tester.enterText(find.byType(TextFormField).at(0), '+23276000000');
+      await tester.enterText(
+        find.byType(TextFormField).at(1),
+        'wrong-password',
+      );
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Log in'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Incorrect phone number or password.'), findsOneWidget);
+      expect(auth.status, isNot(AuthStatus.authenticated));
+    },
+  );
+
+  testWidgets('shows a reactivate action when the account is deactivated', (
     tester,
   ) async {
     final auth = buildTestAuthProvider(
-      handler: (request) async => jsonResponse(
-        {'detail': 'Incorrect phone number or password.', 'code': 'invalid_credentials'},
-        statusCode: 401,
-      ),
+      handler: (request) async => jsonResponse({
+        'detail': 'This account has been deactivated.',
+        'code': 'account_deactivated',
+      }, statusCode: 403),
     );
 
-    await tester.pumpWidget(wrapWithAuthProvider(child: const LoginScreen(), authProvider: auth));
-
-    await tester.enterText(find.byType(TextFormField).at(0), '+23276000000');
-    await tester.enterText(find.byType(TextFormField).at(1), 'wrong-password');
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Log in'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Incorrect phone number or password.'), findsOneWidget);
-    expect(auth.status, isNot(AuthStatus.authenticated));
-  });
-
-  testWidgets('shows a reactivate action when the account is deactivated', (tester) async {
-    final auth = buildTestAuthProvider(
-      handler: (request) async => jsonResponse(
-        {'detail': 'This account has been deactivated.', 'code': 'account_deactivated'},
-        statusCode: 403,
-      ),
+    await tester.pumpWidget(
+      wrapWithAuthProvider(child: const LoginScreen(), authProvider: auth),
     );
 
-    await tester.pumpWidget(wrapWithAuthProvider(child: const LoginScreen(), authProvider: auth));
-
     await tester.enterText(find.byType(TextFormField).at(0), '+23276000000');
-    await tester.enterText(find.byType(TextFormField).at(1), 'Correct-Horse-42!');
+    await tester.enterText(
+      find.byType(TextFormField).at(1),
+      'Correct-Horse-42!',
+    );
     await tester.tap(find.widgetWithText(ElevatedButton, 'Log in'));
     await tester.pumpAndSettle();
 
@@ -71,29 +92,44 @@ void main() {
     expect(find.text('Reactivate my account'), findsOneWidget);
   });
 
-  testWidgets('switching to email channel updates the identifier field validation', (tester) async {
-    final auth = buildTestAuthProvider(handler: (request) async => http.Response('{}', 500));
+  testWidgets(
+    'switching to email channel updates the identifier field validation',
+    (tester) async {
+      final auth = buildTestAuthProvider(
+        handler: (request) async => http.Response('{}', 500),
+      );
 
-    await tester.pumpWidget(wrapWithAuthProvider(child: const LoginScreen(), authProvider: auth));
+      await tester.pumpWidget(
+        wrapWithAuthProvider(child: const LoginScreen(), authProvider: auth),
+      );
 
-    await tester.tap(find.text('Email'));
-    await tester.pump();
-    await tester.enterText(find.byType(TextFormField).at(0), 'not-an-email');
-    await tester.enterText(find.byType(TextFormField).at(1), 'Correct-Horse-42!');
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Log in'));
-    await tester.pump();
+      await tester.tap(find.text('Email'));
+      await tester.pump();
+      await tester.enterText(find.byType(TextFormField).at(0), 'not-an-email');
+      await tester.enterText(
+        find.byType(TextFormField).at(1),
+        'Correct-Horse-42!',
+      );
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Log in'));
+      await tester.pump();
 
-    expect(find.text('Enter a valid email address'), findsOneWidget);
-  });
+      expect(find.text('Enter a valid email address'), findsOneWidget);
+    },
+  );
 
-  testWidgets('switching to OTP method and submitting navigates to OtpScreen', (tester) async {
+  testWidgets('switching to OTP method and submitting navigates to OtpScreen', (
+    tester,
+  ) async {
     final auth = buildTestAuthProvider(
       handler: (request) async => jsonResponse({
-        'detail': 'If this phone number is registered, a verification code has been sent.',
+        'detail':
+            'If this phone number is registered, a verification code has been sent.',
       }),
     );
 
-    await tester.pumpWidget(wrapWithAuthProvider(child: const LoginScreen(), authProvider: auth));
+    await tester.pumpWidget(
+      wrapWithAuthProvider(child: const LoginScreen(), authProvider: auth),
+    );
 
     await tester.tap(find.text('Log in with a code instead'));
     await tester.pump();
@@ -108,14 +144,21 @@ void main() {
     expect(find.byType(OtpScreen), findsOneWidget);
   });
 
-  testWidgets('tapping "Forgot password?" navigates to PasswordRecoveryScreen', (tester) async {
-    final auth = buildTestAuthProvider(handler: (request) async => http.Response('{}', 500));
+  testWidgets(
+    'tapping "Forgot password?" navigates to PasswordRecoveryScreen',
+    (tester) async {
+      final auth = buildTestAuthProvider(
+        handler: (request) async => http.Response('{}', 500),
+      );
 
-    await tester.pumpWidget(wrapWithAuthProvider(child: const LoginScreen(), authProvider: auth));
+      await tester.pumpWidget(
+        wrapWithAuthProvider(child: const LoginScreen(), authProvider: auth),
+      );
 
-    await tester.tap(find.text('Forgot password?'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Forgot password?'));
+      await tester.pumpAndSettle();
 
-    expect(find.byType(PasswordRecoveryScreen), findsOneWidget);
-  });
+      expect(find.byType(PasswordRecoveryScreen), findsOneWidget);
+    },
+  );
 }

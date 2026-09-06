@@ -33,8 +33,14 @@ class _ProfileTabState extends State<ProfileTab> {
         title: const Text('Log out?'),
         content: const Text('You can log back in anytime.'),
         actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Log out')),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Log out'),
+          ),
         ],
       ),
     );
@@ -73,7 +79,13 @@ class _ProfileTabState extends State<ProfileTab> {
                   ),
                   if (errorMessage != null) ...[
                     const SizedBox(height: 8),
-                    Text(errorMessage!, style: const TextStyle(color: AppColors.danger, fontSize: 12)),
+                    Text(
+                      errorMessage!,
+                      style: const TextStyle(
+                        color: AppColors.danger,
+                        fontSize: 12,
+                      ),
+                    ),
                   ],
                 ],
               ),
@@ -85,7 +97,9 @@ class _ProfileTabState extends State<ProfileTab> {
                 TextButton(
                   onPressed: () async {
                     if (passwordController.text.isEmpty) {
-                      setDialogState(() => errorMessage = 'Password is required');
+                      setDialogState(
+                        () => errorMessage = 'Password is required',
+                      );
                       return;
                     }
                     try {
@@ -99,7 +113,9 @@ class _ProfileTabState extends State<ProfileTab> {
                       setDialogState(() => errorMessage = e.message);
                     }
                   },
-                  style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.danger,
+                  ),
                   child: const Text('Deactivate'),
                 ),
               ],
@@ -136,7 +152,10 @@ class _ProfileTabState extends State<ProfileTab> {
                         const SizedBox(height: 12),
                         Text(
                           user.phoneNumber,
-                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                         if (user.email != null && user.email!.isNotEmpty)
                           Padding(
@@ -146,13 +165,19 @@ class _ProfileTabState extends State<ProfileTab> {
                               children: [
                                 Text(
                                   user.email!,
-                                  style: const TextStyle(color: AppColors.textSecondary),
+                                  style: const TextStyle(
+                                    color: AppColors.textSecondary,
+                                  ),
                                 ),
                                 const SizedBox(width: 6),
                                 Icon(
-                                  user.emailVerified ? Icons.verified : Icons.error_outline,
+                                  user.emailVerified
+                                      ? Icons.verified
+                                      : Icons.error_outline,
                                   size: 16,
-                                  color: user.emailVerified ? AppColors.secondary : AppColors.gold,
+                                  color: user.emailVerified
+                                      ? AppColors.secondary
+                                      : AppColors.gold,
                                 ),
                               ],
                             ),
@@ -170,12 +195,17 @@ class _ProfileTabState extends State<ProfileTab> {
                           subtitle: const Text('View and log out devices'),
                           trailing: const Icon(Icons.chevron_right),
                           onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute(builder: (_) => const DeviceSessionsScreen()),
+                            MaterialPageRoute(
+                              builder: (_) => const DeviceSessionsScreen(),
+                            ),
                           ),
                         ),
                         const Divider(height: 1),
                         ListTile(
-                          leading: const Icon(Icons.logout, color: AppColors.textPrimary),
+                          leading: const Icon(
+                            Icons.logout,
+                            color: AppColors.textPrimary,
+                          ),
                           title: const Text('Log out'),
                           onTap: auth.busy ? null : _confirmLogout,
                         ),
@@ -185,9 +215,17 @@ class _ProfileTabState extends State<ProfileTab> {
                   const SizedBox(height: 16),
                   Card(
                     child: ListTile(
-                      leading: const Icon(Icons.pause_circle_outline, color: AppColors.danger),
-                      title: const Text('Deactivate account', style: TextStyle(color: AppColors.danger)),
-                      subtitle: const Text('You can reactivate anytime by logging in again'),
+                      leading: const Icon(
+                        Icons.pause_circle_outline,
+                        color: AppColors.danger,
+                      ),
+                      title: const Text(
+                        'Deactivate account',
+                        style: TextStyle(color: AppColors.danger),
+                      ),
+                      subtitle: const Text(
+                        'You can reactivate anytime by logging in again',
+                      ),
                       onTap: auth.busy ? null : _showDeactivateDialog,
                     ),
                   ),

@@ -52,9 +52,15 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       if (_method == _LoginMethod.password) {
         if (_channel == _LoginChannel.phone) {
-          await auth.passwordLogin(phoneNumber: identifier, password: _passwordController.text);
+          await auth.passwordLogin(
+            phoneNumber: identifier,
+            password: _passwordController.text,
+          );
         } else {
-          await auth.emailPasswordLogin(email: identifier, password: _passwordController.text);
+          await auth.emailPasswordLogin(
+            email: identifier,
+            password: _passwordController.text,
+          );
         }
         // AuthGate reacts to the status change automatically.
       } else {
@@ -63,7 +69,10 @@ class _LoginScreenState extends State<LoginScreen> {
           if (!mounted) return;
           Navigator.of(context).push(
             MaterialPageRoute(
-              builder: (_) => OtpScreen(purpose: OtpPurpose.phoneLogin, phoneNumber: identifier),
+              builder: (_) => OtpScreen(
+                purpose: OtpPurpose.phoneLogin,
+                phoneNumber: identifier,
+              ),
             ),
           );
         } else {
@@ -71,7 +80,8 @@ class _LoginScreenState extends State<LoginScreen> {
           if (!mounted) return;
           Navigator.of(context).push(
             MaterialPageRoute(
-              builder: (_) => OtpScreen(purpose: OtpPurpose.emailLogin, email: identifier),
+              builder: (_) =>
+                  OtpScreen(purpose: OtpPurpose.emailLogin, email: identifier),
             ),
           );
         }
@@ -96,7 +106,10 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (_) => OtpScreen(purpose: OtpPurpose.reactivation, phoneNumber: phoneNumber),
+          builder: (_) => OtpScreen(
+            purpose: OtpPurpose.reactivation,
+            phoneNumber: phoneNumber,
+          ),
         ),
       );
     } on ApiException catch (e) {
@@ -107,7 +120,9 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _identifierValidator(String? value) {
     final v = value?.trim() ?? '';
     if (v.isEmpty) {
-      return _channel == _LoginChannel.phone ? 'Phone number is required' : 'Email is required';
+      return _channel == _LoginChannel.phone
+          ? 'Phone number is required'
+          : 'Email is required';
     }
     if (_channel == _LoginChannel.phone) {
       if (!RegExp(r'^\+[1-9]\d{7,14}$').hasMatch(v)) {
@@ -135,8 +150,16 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(height: 8),
             SegmentedButton<_LoginChannel>(
               segments: const [
-                ButtonSegment(value: _LoginChannel.phone, label: Text('Phone'), icon: Icon(Icons.phone_outlined)),
-                ButtonSegment(value: _LoginChannel.email, label: Text('Email'), icon: Icon(Icons.email_outlined)),
+                ButtonSegment(
+                  value: _LoginChannel.phone,
+                  label: Text('Phone'),
+                  icon: Icon(Icons.phone_outlined),
+                ),
+                ButtonSegment(
+                  value: _LoginChannel.email,
+                  label: Text('Email'),
+                  icon: Icon(Icons.email_outlined),
+                ),
               ],
               selected: {_channel},
               onSelectionChanged: (selection) => setState(() {
@@ -152,10 +175,16 @@ class _LoginScreenState extends State<LoginScreen> {
                   ? TextInputType.phone
                   : TextInputType.emailAddress,
               decoration: InputDecoration(
-                labelText: _channel == _LoginChannel.phone ? 'Phone number' : 'Email',
-                hintText: _channel == _LoginChannel.phone ? '+23276000000' : 'you@example.com',
+                labelText: _channel == _LoginChannel.phone
+                    ? 'Phone number'
+                    : 'Email',
+                hintText: _channel == _LoginChannel.phone
+                    ? '+23276000000'
+                    : 'you@example.com',
                 prefixIcon: Icon(
-                  _channel == _LoginChannel.phone ? Icons.phone_outlined : Icons.email_outlined,
+                  _channel == _LoginChannel.phone
+                      ? Icons.phone_outlined
+                      : Icons.email_outlined,
                 ),
                 border: const OutlineInputBorder(),
               ),
@@ -170,22 +199,33 @@ class _LoginScreenState extends State<LoginScreen> {
                   labelText: 'Password',
                   prefixIcon: const Icon(Icons.lock_outline),
                   suffixIcon: IconButton(
-                    icon: Icon(_obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                    onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                    icon: Icon(
+                      _obscurePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                    onPressed: () =>
+                        setState(() => _obscurePassword = !_obscurePassword),
                   ),
                   border: const OutlineInputBorder(),
                 ),
-                validator: (value) => (value == null || value.isEmpty) ? 'Password is required' : null,
+                validator: (value) => (value == null || value.isEmpty)
+                    ? 'Password is required'
+                    : null,
               ),
             Align(
               alignment: Alignment.centerRight,
               child: TextButton(
                 onPressed: () => setState(() {
-                  _method = _method == _LoginMethod.password ? _LoginMethod.otp : _LoginMethod.password;
+                  _method = _method == _LoginMethod.password
+                      ? _LoginMethod.otp
+                      : _LoginMethod.password;
                   _errorMessage = null;
                 }),
                 child: Text(
-                  _method == _LoginMethod.password ? 'Log in with a code instead' : 'Log in with password instead',
+                  _method == _LoginMethod.password
+                      ? 'Log in with a code instead'
+                      : 'Log in with password instead',
                 ),
               ),
             ),
@@ -194,7 +234,9 @@ class _LoginScreenState extends State<LoginScreen> {
                 alignment: Alignment.centerRight,
                 child: TextButton(
                   onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const PasswordRecoveryScreen()),
+                    MaterialPageRoute(
+                      builder: (_) => const PasswordRecoveryScreen(),
+                    ),
                   ),
                   child: const Text('Forgot password?'),
                 ),
@@ -211,14 +253,21 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(height: 16),
             ElevatedButton(
               onPressed: auth.busy ? null : _submit,
-              style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+              style: ElevatedButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
               child: auth.busy
                   ? const SizedBox(
                       width: 22,
                       height: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: Colors.white,
+                      ),
                     )
-                  : Text(_method == _LoginMethod.password ? 'Log in' : 'Send code'),
+                  : Text(
+                      _method == _LoginMethod.password ? 'Log in' : 'Send code',
+                    ),
             ),
             const SizedBox(height: 16),
             Center(

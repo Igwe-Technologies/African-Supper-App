@@ -11,11 +11,16 @@ void main() {
   setUp(installFakeSecureStorage);
 
   testWidgets('validates the code field before submitting', (tester) async {
-    final auth = buildTestAuthProvider(handler: (request) async => http.Response('{}', 500));
+    final auth = buildTestAuthProvider(
+      handler: (request) async => http.Response('{}', 500),
+    );
 
     await tester.pumpWidget(
       wrapWithAuthProvider(
-        child: const OtpScreen(purpose: OtpPurpose.phoneLogin, phoneNumber: '+23276000000'),
+        child: const OtpScreen(
+          purpose: OtpPurpose.phoneLogin,
+          phoneNumber: '+23276000000',
+        ),
         authProvider: auth,
       ),
     );
@@ -26,7 +31,9 @@ void main() {
     expect(find.text('Enter the verification code'), findsOneWidget);
   });
 
-  testWidgets('correct code verifies and authenticates via phone OTP login', (tester) async {
+  testWidgets('correct code verifies and authenticates via phone OTP login', (
+    tester,
+  ) async {
     final auth = buildTestAuthProvider(
       handler: (request) async {
         expect(request.url.path, contains('/auth/otp/verify/'));
@@ -36,7 +43,10 @@ void main() {
 
     await tester.pumpWidget(
       wrapWithAuthProvider(
-        child: const OtpScreen(purpose: OtpPurpose.phoneLogin, phoneNumber: '+23276000000'),
+        child: const OtpScreen(
+          purpose: OtpPurpose.phoneLogin,
+          phoneNumber: '+23276000000',
+        ),
         authProvider: auth,
       ),
     );
@@ -57,19 +67,19 @@ void main() {
 
   testWidgets('shows attempts_remaining on wrong code', (tester) async {
     final auth = buildTestAuthProvider(
-      handler: (request) async => jsonResponse(
-        {
-          'detail': 'Incorrect code. 3 attempt(s) remaining.',
-          'code': 'otp_invalid',
-          'attempts_remaining': 3,
-        },
-        statusCode: 400,
-      ),
+      handler: (request) async => jsonResponse({
+        'detail': 'Incorrect code. 3 attempt(s) remaining.',
+        'code': 'otp_invalid',
+        'attempts_remaining': 3,
+      }, statusCode: 400),
     );
 
     await tester.pumpWidget(
       wrapWithAuthProvider(
-        child: const OtpScreen(purpose: OtpPurpose.phoneLogin, phoneNumber: '+23276000000'),
+        child: const OtpScreen(
+          purpose: OtpPurpose.phoneLogin,
+          phoneNumber: '+23276000000',
+        ),
         authProvider: auth,
       ),
     );
@@ -79,16 +89,26 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(find.text('Incorrect code. 3 attempt(s) remaining.'), findsOneWidget);
+    expect(
+      find.text('Incorrect code. 3 attempt(s) remaining.'),
+      findsOneWidget,
+    );
     expect(auth.status, isNot(AuthStatus.authenticated));
   });
 
-  testWidgets('resend button is disabled during the 60s cooldown window', (tester) async {
-    final auth = buildTestAuthProvider(handler: (request) async => http.Response('{}', 500));
+  testWidgets('resend button is disabled during the 60s cooldown window', (
+    tester,
+  ) async {
+    final auth = buildTestAuthProvider(
+      handler: (request) async => http.Response('{}', 500),
+    );
 
     await tester.pumpWidget(
       wrapWithAuthProvider(
-        child: const OtpScreen(purpose: OtpPurpose.phoneLogin, phoneNumber: '+23276000000'),
+        child: const OtpScreen(
+          purpose: OtpPurpose.phoneLogin,
+          phoneNumber: '+23276000000',
+        ),
         authProvider: auth,
       ),
     );

@@ -23,6 +23,7 @@ import 'package:flutter_app/core/network/token_storage.dart';
 import 'package:flutter_app/core/routing/main_shell.dart';
 import 'package:flutter_app/core/theme/app_theme.dart';
 import 'package:flutter_app/features/auth/data/auth_provider.dart';
+import 'package:flutter_app/features/chats/data/chats_provider.dart';
 
 // ignore: implementation_imports, depend_on_referenced_packages
 import 'package:flutter_secure_storage/test/test_flutter_secure_storage_platform.dart';
@@ -30,8 +31,12 @@ import 'package:flutter_secure_storage/test/test_flutter_secure_storage_platform
 import 'helpers/test_harness.dart';
 
 void main() {
-  testWidgets('MainShell shows the 5-tab bottom navigation shell', (WidgetTester tester) async {
-    FlutterSecureStoragePlatform.instance = TestFlutterSecureStoragePlatform({});
+  testWidgets('MainShell shows the 5-tab bottom navigation shell', (
+    WidgetTester tester,
+  ) async {
+    FlutterSecureStoragePlatform.instance = TestFlutterSecureStoragePlatform(
+      {},
+    );
     // ProfileTab (rendered eagerly inside MainShell's IndexedStack) calls
     // AuthProvider.refreshCurrentUser() -> GET /auth/me/ in initState, so
     // the mock must answer it successfully or ProfileTab's loading
@@ -39,11 +44,21 @@ void main() {
     final apiClient = ApiClient(
       client: MockClient((request) async => jsonResponse(sampleUserJson())),
     );
-    final auth = AuthProvider(apiClient: apiClient, tokenStorage: TokenStorage());
+    final auth = AuthProvider(
+      apiClient: apiClient,
+      tokenStorage: TokenStorage(),
+    );
+    // ChatsTab (also rendered eagerly inside the IndexedStack) reads
+    // ChatsProvider in didChangeDependencies - see auth_gate_test.dart's
+    // _appWith for the same requirement.
+    final chats = buildEmptyTestChatsProvider();
 
     await tester.pumpWidget(
-      ChangeNotifierProvider<AuthProvider>.value(
-        value: auth,
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthProvider>.value(value: auth),
+          ChangeNotifierProvider<ChatsProvider>.value(value: chats),
+        ],
         child: MaterialApp(theme: AppTheme.light, home: const MainShell()),
       ),
     );

@@ -129,18 +129,26 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               obscureText: _obscurePassword,
               decoration: InputDecoration(
                 labelText: 'Password (optional)',
-                helperText: 'At least 10 characters. Leave blank to use OTP login only.',
+                helperText:
+                    'At least 10 characters. Leave blank to use OTP login only.',
                 prefixIcon: const Icon(Icons.lock_outline),
                 suffixIcon: IconButton(
-                  icon: Icon(_obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                  onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                  icon: Icon(
+                    _obscurePassword
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                  onPressed: () =>
+                      setState(() => _obscurePassword = !_obscurePassword),
                 ),
                 border: const OutlineInputBorder(),
               ),
               validator: (value) {
                 final v = value ?? '';
                 if (v.isEmpty) return null;
-                if (v.length < 10) return 'Password must be at least 10 characters';
+                if (v.length < 10) {
+                  return 'Password must be at least 10 characters';
+                }
                 return null;
               },
             ),
@@ -148,12 +156,17 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             const SizedBox(height: 24),
             ElevatedButton(
               onPressed: auth.busy ? null : _submit,
-              style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+              style: ElevatedButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
               child: auth.busy
                   ? const SizedBox(
                       width: 22,
                       height: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: Colors.white,
+                      ),
                     )
                   : const Text('Send verification code'),
             ),

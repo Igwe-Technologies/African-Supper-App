@@ -99,7 +99,9 @@ class _OtpScreenState extends State<OtpScreen> {
           await auth.emailOtpLoginRequest(email: widget.email!);
           break;
         case OtpPurpose.reactivation:
-          await auth.repository.reactivateRequest(phoneNumber: widget.phoneNumber!);
+          await auth.repository.reactivateRequest(
+            phoneNumber: widget.phoneNumber!,
+          );
           break;
       }
       _startCooldown();
@@ -131,7 +133,10 @@ class _OtpScreenState extends State<OtpScreen> {
           );
           break;
         case OtpPurpose.phoneLogin:
-          await auth.otpLoginVerify(phoneNumber: widget.phoneNumber!, code: code);
+          await auth.otpLoginVerify(
+            phoneNumber: widget.phoneNumber!,
+            code: code,
+          );
           break;
         case OtpPurpose.emailLogin:
           await auth.emailOtpLoginVerify(email: widget.email!, code: code);
@@ -198,12 +203,17 @@ class _OtpScreenState extends State<OtpScreen> {
             const SizedBox(height: 24),
             ElevatedButton(
               onPressed: auth.busy ? null : _verify,
-              style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+              style: ElevatedButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
               child: auth.busy
                   ? const SizedBox(
                       width: 22,
                       height: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: Colors.white,
+                      ),
                     )
                   : const Text('Verify'),
             ),

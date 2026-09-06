@@ -95,7 +95,10 @@ class AuthProvider extends ChangeNotifier {
   Future<void> adoptSession(AuthSession session) => _persistSession(session);
 
   Future<void> _persistSession(AuthSession session) async {
-    await _tokenStorage.saveTokens(access: session.access, refresh: session.refresh);
+    await _tokenStorage.saveTokens(
+      access: session.access,
+      refresh: session.refresh,
+    );
     _apiClient.setAccessToken(session.access);
     _refreshToken = session.refresh;
     _user = session.user;
@@ -121,9 +124,17 @@ class AuthProvider extends ChangeNotifier {
   // ---------------------------------------------------------------------
   // Registration
   // ---------------------------------------------------------------------
-  Future<String> registerRequest({required String phoneNumber, String? email, String? password}) {
+  Future<String> registerRequest({
+    required String phoneNumber,
+    String? email,
+    String? password,
+  }) {
     return _runBusy(
-      () => _repository.registerRequest(phoneNumber: phoneNumber, email: email, password: password),
+      () => _repository.registerRequest(
+        phoneNumber: phoneNumber,
+        email: email,
+        password: password,
+      ),
     );
   }
 
@@ -150,10 +161,15 @@ class AuthProvider extends ChangeNotifier {
   // OTP login (phone)
   // ---------------------------------------------------------------------
   Future<void> otpLoginRequest({required String phoneNumber}) {
-    return _runBusy(() => _repository.otpLoginRequest(phoneNumber: phoneNumber));
+    return _runBusy(
+      () => _repository.otpLoginRequest(phoneNumber: phoneNumber),
+    );
   }
 
-  Future<void> otpLoginVerify({required String phoneNumber, required String code}) {
+  Future<void> otpLoginVerify({
+    required String phoneNumber,
+    required String code,
+  }) {
     return _runBusy(() async {
       final deviceIdValue = await deviceId;
       final session = await _repository.otpLoginVerify(
@@ -168,7 +184,10 @@ class AuthProvider extends ChangeNotifier {
   // ---------------------------------------------------------------------
   // Password login (phone)
   // ---------------------------------------------------------------------
-  Future<void> passwordLogin({required String phoneNumber, required String password}) {
+  Future<void> passwordLogin({
+    required String phoneNumber,
+    required String password,
+  }) {
     return _runBusy(() async {
       final deviceIdValue = await deviceId;
       final session = await _repository.passwordLogin(
@@ -187,7 +206,10 @@ class AuthProvider extends ChangeNotifier {
     return _runBusy(() => _repository.emailOtpLoginRequest(email: email));
   }
 
-  Future<void> emailOtpLoginVerify({required String email, required String code}) {
+  Future<void> emailOtpLoginVerify({
+    required String email,
+    required String code,
+  }) {
     return _runBusy(() async {
       final deviceIdValue = await deviceId;
       final session = await _repository.emailOtpLoginVerify(
@@ -199,7 +221,10 @@ class AuthProvider extends ChangeNotifier {
     });
   }
 
-  Future<void> emailPasswordLogin({required String email, required String password}) {
+  Future<void> emailPasswordLogin({
+    required String email,
+    required String password,
+  }) {
     return _runBusy(() async {
       final deviceIdValue = await deviceId;
       final session = await _repository.emailPasswordLogin(
@@ -215,7 +240,10 @@ class AuthProvider extends ChangeNotifier {
     return _runBusy(() => _repository.emailVerifyRequest(email: email));
   }
 
-  Future<void> emailVerifyConfirm({required String email, required String code}) {
+  Future<void> emailVerifyConfirm({
+    required String email,
+    required String code,
+  }) {
     return _runBusy(() async {
       _user = await _repository.emailVerifyConfirm(email: email, code: code);
       notifyListeners();
@@ -226,7 +254,9 @@ class AuthProvider extends ChangeNotifier {
   // Password reset (forgot password)
   // ---------------------------------------------------------------------
   Future<void> passwordResetRequest({required String phoneNumber}) {
-    return _runBusy(() => _repository.passwordResetRequest(phoneNumber: phoneNumber));
+    return _runBusy(
+      () => _repository.passwordResetRequest(phoneNumber: phoneNumber),
+    );
   }
 
   Future<void> passwordResetConfirm({
@@ -243,9 +273,15 @@ class AuthProvider extends ChangeNotifier {
     );
   }
 
-  Future<void> passwordChange({required String currentPassword, required String newPassword}) {
+  Future<void> passwordChange({
+    required String currentPassword,
+    required String newPassword,
+  }) {
     return _runBusy(
-      () => _repository.passwordChange(currentPassword: currentPassword, newPassword: newPassword),
+      () => _repository.passwordChange(
+        currentPassword: currentPassword,
+        newPassword: newPassword,
+      ),
     );
   }
 

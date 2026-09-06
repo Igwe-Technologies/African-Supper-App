@@ -43,14 +43,16 @@ class WelcomeScreen extends StatelessWidget {
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const RegistrationScreen()),
             ),
-            style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+            style: ElevatedButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+            ),
             child: const Text('Create an account'),
           ),
           const SizedBox(height: 12),
           OutlinedButton(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const LoginScreen()),
-            ),
+            onPressed: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const LoginScreen())),
             style: OutlinedButton.styleFrom(
               minimumSize: const Size.fromHeight(52),
               side: const BorderSide(color: AppColors.primary),

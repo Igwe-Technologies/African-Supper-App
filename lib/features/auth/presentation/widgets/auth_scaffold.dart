@@ -24,17 +24,16 @@ class AuthScaffold extends StatelessWidget {
       backgroundColor: AppColors.background,
       appBar: title == null
           ? null
-          : AppBar(
-              title: Text(title!),
-              automaticallyImplyLeading: showBack,
-            ),
+          : AppBar(title: Text(title!), automaticallyImplyLeading: showBack),
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
             return SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
               child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: constraints.maxHeight - 32),
+                constraints: BoxConstraints(
+                  minHeight: constraints.maxHeight - 32,
+                ),
                 child: child,
               ),
             );

@@ -9,6 +9,8 @@ import 'package:flutter_app/core/network/api_client.dart';
 import 'package:flutter_app/core/network/token_storage.dart';
 import 'package:flutter_app/core/theme/app_theme.dart';
 import 'package:flutter_app/features/auth/data/auth_provider.dart';
+import 'package:flutter_app/features/chats/data/chat_socket_service.dart';
+import 'package:flutter_app/features/chats/data/chats_provider.dart';
 
 // Import the package's own test-only in-memory platform implementation
 // (flutter_secure_storage ships this specifically for widget tests) so
@@ -38,15 +40,67 @@ AuthProvider buildTestAuthProvider({
 
 /// Wraps [child] in the [MaterialApp] + [ChangeNotifierProvider] scaffold
 /// every auth screen expects (theme + `context.watch<AuthProvider>()`).
-Widget wrapWithAuthProvider({required Widget child, required AuthProvider authProvider}) {
+Widget wrapWithAuthProvider({
+  required Widget child,
+  required AuthProvider authProvider,
+}) {
   return ChangeNotifierProvider<AuthProvider>.value(
     value: authProvider,
     child: MaterialApp(theme: AppTheme.light, home: child),
   );
 }
 
+/// Builds a [ChatsProvider] wired to a [MockClient] that answers every
+/// HTTP call via [handler], with its [ChatSocketService] constructed in
+/// `enabled: false` mode - matches [buildTestAuthProvider]'s "exercise
+/// the real stack" philosophy for REST (GET /messaging/conversations/
+/// etc. really goes through ApiClient -> ChatRepository -> ChatsProvider)
+/// while never opening a real WebSocket, since no test backend exists
+/// for it to connect to. Without `enabled: false`, `ChatsProvider.start()`
+/// would leave a pending reconnect [Timer] behind and `flutter test`
+/// would fail with "A Timer is still pending" after the test completes.
+ChatsProvider buildTestChatsProvider({
+  required Future<http.Response> Function(http.Request request) handler,
+}) {
+  final mockClient = MockClient((request) => handler(request));
+  final apiClient = ApiClient(client: mockClient);
+  final socket = ChatSocketService(
+    accessTokenProvider: () => apiClient.accessToken ?? '',
+    enabled: false,
+  );
+  return ChatsProvider(apiClient: apiClient, socket: socket);
+}
+
 http.Response jsonResponse(Map<String, dynamic> body, {int statusCode = 200}) {
-  return http.Response(_encode(body), statusCode, headers: {'content-type': 'application/json'});
+  return http.Response(
+    _encode(body),
+    statusCode,
+    headers: {'content-type': 'application/json'},
+  );
+}
+
+/// Same as [jsonResponse] but for endpoints that return a bare JSON array
+/// at the top level (e.g. `GET /messaging/conversations/` -
+/// [ConversationListView] returns `[...]`, not `{"results": [...]}`).
+http.Response jsonListResponse(List<dynamic> body, {int statusCode = 200}) {
+  final encoded =
+      '[${body.map((e) => e is Map<String, dynamic> ? _encode(e) : _encodeValue(e)).join(',')}]';
+  return http.Response(
+    encoded,
+    statusCode,
+    headers: {'content-type': 'application/json'},
+  );
+}
+
+/// A [ChatsProvider] that answers `GET /messaging/conversations/` with an
+/// empty list and never touches the network otherwise - the common case
+/// for tests that only need `ChatsTab`/`MainShell` to mount without
+/// crashing (e.g. `auth_gate_test.dart`), and don't care about actual
+/// conversation data.
+ChatsProvider buildEmptyTestChatsProvider() {
+  return buildTestChatsProvider(
+    handler: (request) async => jsonListResponse(const []),
+  );
 }
 
 String _encode(Map<String, dynamic> body) {
@@ -86,7 +140,9 @@ Map<String, dynamic> sampleUserJson({String phoneNumber = '+23276000000'}) {
   };
 }
 
-Map<String, dynamic> sampleAuthSessionJson({String phoneNumber = '+23276000000'}) {
+Map<String, dynamic> sampleAuthSessionJson({
+  String phoneNumber = '+23276000000',
+}) {
   return {
     'user': sampleUserJson(phoneNumber: phoneNumber),
     'access': 'fake-access-token',

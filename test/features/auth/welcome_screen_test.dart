@@ -11,24 +11,40 @@ import '../../helpers/test_harness.dart';
 void main() {
   setUp(installFakeSecureStorage);
 
-  testWidgets('shows brand + register + login actions, no demo/guest affordance', (tester) async {
-    final auth = buildTestAuthProvider(handler: (request) async => http.Response('{}', 500));
+  testWidgets(
+    'shows brand + register + login actions, no demo/guest affordance',
+    (tester) async {
+      final auth = buildTestAuthProvider(
+        handler: (request) async => http.Response('{}', 500),
+      );
 
-    await tester.pumpWidget(wrapWithAuthProvider(child: const WelcomeScreen(), authProvider: auth));
+      await tester.pumpWidget(
+        wrapWithAuthProvider(child: const WelcomeScreen(), authProvider: auth),
+      );
 
-    expect(find.text('Welcome to Sankofa Connect'), findsOneWidget);
-    expect(find.widgetWithText(ElevatedButton, 'Create an account'), findsOneWidget);
-    expect(find.widgetWithText(OutlinedButton, 'Log in'), findsOneWidget);
-    // Production-release requirement: no demo/guest/test-account entry point.
-    expect(find.textContaining('Demo'), findsNothing);
-    expect(find.textContaining('Guest'), findsNothing);
-    expect(find.textContaining('Skip'), findsNothing);
-  });
+      expect(find.text('Welcome to Sankofa Connect'), findsOneWidget);
+      expect(
+        find.widgetWithText(ElevatedButton, 'Create an account'),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(OutlinedButton, 'Log in'), findsOneWidget);
+      // Production-release requirement: no demo/guest/test-account entry point.
+      expect(find.textContaining('Demo'), findsNothing);
+      expect(find.textContaining('Guest'), findsNothing);
+      expect(find.textContaining('Skip'), findsNothing);
+    },
+  );
 
-  testWidgets('tapping "Create an account" navigates to RegistrationScreen', (tester) async {
-    final auth = buildTestAuthProvider(handler: (request) async => http.Response('{}', 500));
+  testWidgets('tapping "Create an account" navigates to RegistrationScreen', (
+    tester,
+  ) async {
+    final auth = buildTestAuthProvider(
+      handler: (request) async => http.Response('{}', 500),
+    );
 
-    await tester.pumpWidget(wrapWithAuthProvider(child: const WelcomeScreen(), authProvider: auth));
+    await tester.pumpWidget(
+      wrapWithAuthProvider(child: const WelcomeScreen(), authProvider: auth),
+    );
     await tester.tap(find.widgetWithText(ElevatedButton, 'Create an account'));
     await tester.pumpAndSettle();
 
@@ -36,9 +52,13 @@ void main() {
   });
 
   testWidgets('tapping "Log in" navigates to LoginScreen', (tester) async {
-    final auth = buildTestAuthProvider(handler: (request) async => http.Response('{}', 500));
+    final auth = buildTestAuthProvider(
+      handler: (request) async => http.Response('{}', 500),
+    );
 
-    await tester.pumpWidget(wrapWithAuthProvider(child: const WelcomeScreen(), authProvider: auth));
+    await tester.pumpWidget(
+      wrapWithAuthProvider(child: const WelcomeScreen(), authProvider: auth),
+    );
     await tester.tap(find.widgetWithText(OutlinedButton, 'Log in'));
     await tester.pumpAndSettle();
 

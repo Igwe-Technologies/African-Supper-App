@@ -16,12 +16,24 @@ import '../domain/message.dart';
 /// screens join/leave specific conversation groups on that shared
 /// connection rather than opening their own sockets.
 class ChatsProvider extends ChangeNotifier {
-  ChatsProvider({required ApiClient apiClient, ChatRepository? repository})
-    : _apiClient = apiClient,
-      _repository = repository ?? ChatRepository(apiClient) {
-    _socket = ChatSocketService(
-      accessTokenProvider: () => _apiClient.accessToken ?? '',
-    );
+  /// [socket] is a test-only injection seam: widget tests that need a
+  /// [ChatsProvider] in the tree (e.g. because [ChatsTab] reads one) but
+  /// have no real WebSocket server to talk to should pass a
+  /// `ChatSocketService(accessTokenProvider: ..., enabled: false)`
+  /// instance here instead of letting one be constructed automatically -
+  /// otherwise `start()` would attempt a real connection and leave a
+  /// pending reconnect [Timer] behind, which `flutter test` fails on.
+  ChatsProvider({
+    required ApiClient apiClient,
+    ChatRepository? repository,
+    ChatSocketService? socket,
+  }) : _apiClient = apiClient,
+       _repository = repository ?? ChatRepository(apiClient) {
+    _socket =
+        socket ??
+        ChatSocketService(
+          accessTokenProvider: () => _apiClient.accessToken ?? '',
+        );
     _socket.events.listen(_onSocketEvent);
   }
 

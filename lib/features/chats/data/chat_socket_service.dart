@@ -34,10 +34,21 @@ class ChatSocketEvent {
 /// kind of code whose absence previously looked, to a user, like "the
 /// backend isn't connecting" even when the backend itself was healthy.
 class ChatSocketService {
-  ChatSocketService({required String Function() accessTokenProvider})
-    : _accessTokenProvider = accessTokenProvider;
+  ChatSocketService({
+    required String Function() accessTokenProvider,
+    bool enabled = true,
+  }) : _accessTokenProvider = accessTokenProvider,
+       _enabled = enabled;
 
   final String Function() _accessTokenProvider;
+
+  /// Test-only seam: when `false`, [connect] is a no-op and never opens a
+  /// real [WebSocketChannel] or schedules a reconnect [Timer]. Widget
+  /// tests that only need `ChatsProvider`/`ChatsTab` to exist (without a
+  /// real backend socket to connect to) construct a disabled service via
+  /// `ChatSocketService(accessTokenProvider: ..., enabled: false)` so
+  /// `pumpAndSettle()` never sees a pending timer or network error.
+  final bool _enabled;
 
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _subscription;
@@ -65,7 +76,7 @@ class ChatSocketService {
   bool get isConnected => _channel != null && !_connecting;
 
   void connect() {
-    if (_disposed || _connecting || _channel != null) return;
+    if (!_enabled || _disposed || _connecting || _channel != null) return;
     _connecting = true;
     try {
       final token = _accessTokenProvider();

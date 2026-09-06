@@ -34,7 +34,9 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
     final auth = context.read<AuthProvider>();
     try {
       final currentDeviceId = await auth.deviceId;
-      final devices = await auth.repository.listDevices(currentDeviceId: currentDeviceId);
+      final devices = await auth.repository.listDevices(
+        currentDeviceId: currentDeviceId,
+      );
       setState(() {
         _devices = devices;
         _loading = false;
@@ -60,7 +62,9 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
       await _load();
     } on ApiException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
       }
     }
   }
@@ -84,52 +88,62 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
         child: _loading
             ? const Center(child: CircularProgressIndicator())
             : _errorMessage != null
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(_errorMessage!, textAlign: TextAlign.center),
-                          const SizedBox(height: 12),
-                          ElevatedButton(onPressed: _load, child: const Text('Retry')),
-                        ],
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(_errorMessage!, textAlign: TextAlign.center),
+                      const SizedBox(height: 12),
+                      ElevatedButton(
+                        onPressed: _load,
+                        child: const Text('Retry'),
                       ),
-                    ),
-                  )
-                : (_devices == null || _devices!.isEmpty)
-                    ? const Center(child: Text('No active sessions found.'))
-                    : RefreshIndicator(
-                        onRefresh: _load,
-                        child: ListView.separated(
-                          padding: const EdgeInsets.all(16),
-                          itemCount: _devices!.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 8),
-                          itemBuilder: (context, index) {
-                            final device = _devices![index];
-                            return Card(
-                              child: ListTile(
-                                leading: Icon(_platformIcon(device.platform), color: AppColors.primary),
-                                title: Text(
-                                  device.deviceName.isNotEmpty ? device.deviceName : device.platform,
-                                ),
-                                subtitle: Text(
-                                  device.isCurrent
-                                      ? 'This device'
-                                      : (device.lastSeenAt != null
-                                          ? 'Last seen ${device.lastSeenAt}'
-                                          : 'Session active'),
-                                ),
-                                trailing: TextButton(
-                                  onPressed: () => _revoke(device),
-                                  style: TextButton.styleFrom(foregroundColor: AppColors.danger),
-                                  child: Text(device.isCurrent ? 'Log out' : 'Revoke'),
-                                ),
-                              ),
-                            );
-                          },
+                    ],
+                  ),
+                ),
+              )
+            : (_devices == null || _devices!.isEmpty)
+            ? const Center(child: Text('No active sessions found.'))
+            : RefreshIndicator(
+                onRefresh: _load,
+                child: ListView.separated(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: _devices!.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    final device = _devices![index];
+                    return Card(
+                      child: ListTile(
+                        leading: Icon(
+                          _platformIcon(device.platform),
+                          color: AppColors.primary,
+                        ),
+                        title: Text(
+                          device.deviceName.isNotEmpty
+                              ? device.deviceName
+                              : device.platform,
+                        ),
+                        subtitle: Text(
+                          device.isCurrent
+                              ? 'This device'
+                              : (device.lastSeenAt != null
+                                    ? 'Last seen ${device.lastSeenAt}'
+                                    : 'Session active'),
+                        ),
+                        trailing: TextButton(
+                          onPressed: () => _revoke(device),
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppColors.danger,
+                          ),
+                          child: Text(device.isCurrent ? 'Log out' : 'Revoke'),
                         ),
                       ),
+                    );
+                  },
+                ),
+              ),
       ),
     );
   }

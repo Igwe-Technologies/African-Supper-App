@@ -49,7 +49,9 @@ class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
 
     final auth = context.read<AuthProvider>();
     try {
-      await auth.passwordResetRequest(phoneNumber: _phoneController.text.trim());
+      await auth.passwordResetRequest(
+        phoneNumber: _phoneController.text.trim(),
+      );
       setState(() => _step = _Step.resetPassword);
     } on ApiException catch (e) {
       setState(() => _errorMessage = e.message);
@@ -126,12 +128,17 @@ class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
           const SizedBox(height: 24),
           ElevatedButton(
             onPressed: auth.busy ? null : _requestCode,
-            style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+            style: ElevatedButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+            ),
             child: auth.busy
                 ? const SizedBox(
                     width: 22,
                     height: 22,
-                    child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: Colors.white,
+                    ),
                   )
                 : const Text('Send reset code'),
           ),
@@ -167,15 +174,22 @@ class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
               helperText: 'At least 10 characters.',
               prefixIcon: const Icon(Icons.lock_outline),
               suffixIcon: IconButton(
-                icon: Icon(_obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                icon: Icon(
+                  _obscurePassword
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                ),
+                onPressed: () =>
+                    setState(() => _obscurePassword = !_obscurePassword),
               ),
               border: const OutlineInputBorder(),
             ),
             validator: (value) {
               final v = value ?? '';
               if (v.isEmpty) return 'New password is required';
-              if (v.length < 10) return 'Password must be at least 10 characters';
+              if (v.length < 10) {
+                return 'Password must be at least 10 characters';
+              }
               return null;
             },
           ),
@@ -183,19 +197,26 @@ class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
           const SizedBox(height: 24),
           ElevatedButton(
             onPressed: auth.busy ? null : _confirmReset,
-            style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+            style: ElevatedButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+            ),
             child: auth.busy
                 ? const SizedBox(
                     width: 22,
                     height: 22,
-                    child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: Colors.white,
+                    ),
                   )
                 : const Text('Reset password'),
           ),
           const SizedBox(height: 12),
           Center(
             child: TextButton(
-              onPressed: auth.busy ? null : () => setState(() => _step = _Step.requestCode),
+              onPressed: auth.busy
+                  ? null
+                  : () => setState(() => _step = _Step.requestCode),
               child: const Text('Use a different phone number'),
             ),
           ),
@@ -210,7 +231,11 @@ class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 32),
-        const Icon(Icons.check_circle_outline, color: AppColors.secondary, size: 64),
+        const Icon(
+          Icons.check_circle_outline,
+          color: AppColors.secondary,
+          size: 64,
+        ),
         const SizedBox(height: 16),
         const Text(
           'Password reset successful',
@@ -227,7 +252,9 @@ class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
         const SizedBox(height: 24),
         ElevatedButton(
           onPressed: () => Navigator.of(context).pop(),
-          style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          style: ElevatedButton.styleFrom(
+            minimumSize: const Size.fromHeight(52),
+          ),
           child: const Text('Back to log in'),
         ),
       ],
