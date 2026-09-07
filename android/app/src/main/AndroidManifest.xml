@@ -5,6 +5,11 @@
          it automatically from the Flutter tool, but the main manifest -
          the one that ships in release builds - must declare it explicitly). -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Sprint 4 (continued): required by the `record` package to capture
+         voice-note audio from the microphone. Requested at runtime via
+         permission_handler before the first recording attempt - this
+         manifest entry only makes the runtime prompt possible. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <application
         android:label="Sankofa Connect"
         android:name="${applicationName}"

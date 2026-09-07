@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
@@ -350,7 +353,7 @@ class _FileContent extends StatelessWidget {
   }
 }
 
-class _VoiceNoteContent extends StatelessWidget {
+class _VoiceNoteContent extends StatefulWidget {
   const _VoiceNoteContent({
     required this.message,
     required this.textColor,
@@ -362,21 +365,82 @@ class _VoiceNoteContent extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
+  State<_VoiceNoteContent> createState() => _VoiceNoteContentState();
+}
+
+class _VoiceNoteContentState extends State<_VoiceNoteContent> {
+  final _player = AudioPlayer();
+  PlayerState _state = PlayerState.stopped;
+  Duration _position = Duration.zero;
+  Duration? _totalDuration;
+  StreamSubscription<PlayerState>? _stateSub;
+  StreamSubscription<Duration>? _positionSub;
+  StreamSubscription<Duration>? _durationSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _stateSub = _player.onPlayerStateChanged.listen((s) {
+      if (mounted) setState(() => _state = s);
+    });
+    _positionSub = _player.onPositionChanged.listen((p) {
+      if (mounted) setState(() => _position = p);
+    });
+    _durationSub = _player.onDurationChanged.listen((d) {
+      if (mounted) setState(() => _totalDuration = d);
+    });
+  }
+
+  @override
+  void dispose() {
+    _stateSub?.cancel();
+    _positionSub?.cancel();
+    _durationSub?.cancel();
+    _player.dispose();
+    super.dispose();
+  }
+
+  Future<void> _togglePlayback() async {
+    final url = widget.message.attachment?.fileUrl;
+    if (url == null || url.isEmpty) return;
+    if (_state == PlayerState.playing) {
+      await _player.pause();
+    } else if (_state == PlayerState.paused) {
+      await _player.resume();
+    } else {
+      await _player.play(UrlSource(url));
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final duration = message.attachment?.durationSeconds ?? 0;
-    final minutes = duration ~/ 60;
-    final seconds = duration % 60;
+    final fallbackDuration = widget.message.attachment?.durationSeconds ?? 0;
+    final shownDuration = _state == PlayerState.stopped
+        ? Duration(seconds: fallbackDuration)
+        : (_totalDuration ?? Duration(seconds: fallbackDuration)) - _position;
+    final displaySeconds = shownDuration.inSeconds.clamp(
+      0,
+      1 << 30,
+    );
+    final minutes = displaySeconds ~/ 60;
+    final seconds = displaySeconds % 60;
     return InkWell(
-      onTap: onTap,
+      onTap: _togglePlayback,
       borderRadius: BorderRadius.circular(20),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.play_circle_fill, color: textColor, size: 28),
+          Icon(
+            _state == PlayerState.playing
+                ? Icons.pause_circle_filled
+                : Icons.play_circle_fill,
+            color: widget.textColor,
+            size: 28,
+          ),
           const SizedBox(width: 8),
           Text(
             '$minutes:${seconds.toString().padLeft(2, '0')}',
-            style: TextStyle(color: textColor, fontSize: 13),
+            style: TextStyle(color: widget.textColor, fontSize: 13),
           ),
         ],
       ),

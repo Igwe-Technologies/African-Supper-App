@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../data/chat_thread_controller.dart';
 import '../data/chats_provider.dart';
+import '../data/voice_note_recorder.dart';
 import '../domain/message.dart';
 import 'widgets/chat_time_format.dart';
 import 'widgets/message_bubble.dart';
@@ -195,6 +196,16 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     setState(() => _replyTarget = null);
   }
 
+  void _handleVoiceNote(VoiceNoteRecording recording) {
+    _controller.sendAttachment(
+      messageType: 'voice_note',
+      bytes: recording.bytes,
+      filename: recording.filename,
+      durationSeconds: recording.durationSeconds,
+    );
+    setState(() => _replyTarget = null);
+  }
+
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider<ChatThreadController>.value(
@@ -212,6 +223,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                     onAttachPressed: _showAttachSheet,
                     onTypingChanged: (isTyping) =>
                         controller.notifyTyping(isTyping),
+                    onSendVoiceNote: _handleVoiceNote,
                     replyTarget: _replyTarget,
                     onCancelReply: () => setState(() => _replyTarget = null),
                   ),

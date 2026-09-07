@@ -62,6 +62,36 @@ dependencies:
   # ("2:41 PM", "Yesterday", etc.) - avoids hand-rolled date formatting.
   intl: 0.20.2
 
+  # Sprint 4 (continued): document/video attachment picker for chat.
+  # Pinned to 11.0.3 - the last version supporting sdk ^3.9.2
+  # (12.x+ requires sdk >=3.10.0, incompatible with this project's lock).
+  file_picker: 11.0.3
+
+  # Sprint 4 (continued): voice-note recording for chat.
+  # Pinned to 6.2.1 - the last version supporting sdk ^3.9.2
+  # (7.x+ requires sdk ^3.12.0, incompatible with this project's lock).
+  record: 6.2.1
+
+  # Sprint 4 (continued): voice-note playback for chat message bubbles.
+  # 6.4.0 supports sdk >=3.0.0 <4.0.0, compatible with this project's lock.
+  audioplayers: 6.4.0
+
+  # Sprint 4 (continued): full emoji picker for message reactions.
+  # Pinned to 4.4.0 - the last version supporting sdk ^3.9.2
+  # (4.5.x+ requires sdk >=3.11.5, incompatible with this project's lock).
+  emoji_picker_flutter: 4.4.0
+
+  # Sprint 4 (continued): runtime permission requests (microphone for
+  # voice notes) on Android; also used to gracefully handle storage/photo
+  # permission prompts for the new document/video pickers.
+  permission_handler: 11.3.1
+
+  # Sprint 4 (continued): resolves a writable temp directory for the
+  # voice-note recorder's output file on mobile (already a transitive
+  # dependency of `record`; declared directly since ChatThreadScreen
+  # calls getTemporaryDirectory() itself).
+  path_provider: 2.1.5
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
