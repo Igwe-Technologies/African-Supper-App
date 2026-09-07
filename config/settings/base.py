@@ -239,6 +239,38 @@ OTP_MAX_ATTEMPTS = 5
 OTP_RESEND_COOLDOWN_SECONDS = 60
 
 # ---------------------------------------------------------------------------
+# Email (Sprint 4) - used by the "smtp" OTP provider (apps.authentication.
+# providers.smtp_email.SMTPEmailOTPProvider) to actually deliver OTP codes
+# by email instead of only logging them. Defaults to Django's console
+# email backend so an unconfigured environment keeps working exactly like
+# before (codes land in the server log) rather than raising at send time.
+# Set EMAIL_HOST_USER/EMAIL_HOST_PASSWORD (and flip EMAIL_BACKEND via
+# DJANGO_EMAIL_BACKEND) to actually send real email through an SMTP
+# provider (Gmail SMTP, SendGrid SMTP relay, Amazon SES SMTP, etc).
+EMAIL_BACKEND = env(
+    "DJANGO_EMAIL_BACKEND",
+    default="django.core.mail.backends.console.EmailBackend",
+)
+EMAIL_HOST = env("EMAIL_HOST", default="")
+EMAIL_PORT = env.int("EMAIL_PORT", default=587)
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
+EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
+EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="Sankofa Connect <no-reply@sankofaconnect.com>")
+
+# ---------------------------------------------------------------------------
+# Twilio (Sprint 4) - used by the "twilio" OTP provider (apps.authentication.
+# providers.twilio_sms.TwilioSMSProvider) to actually deliver OTP codes by
+# SMS instead of only logging them. Leave blank in dev/sandbox - the
+# provider falls back to logging (like ConsoleOTPProvider) whenever
+# credentials are missing, so OTP_PROVIDER=twilio is always safe to set
+# even before a real Twilio account exists.
+TWILIO_ACCOUNT_SID = env("TWILIO_ACCOUNT_SID", default="")
+TWILIO_AUTH_TOKEN = env("TWILIO_AUTH_TOKEN", default="")
+TWILIO_FROM_NUMBER = env("TWILIO_FROM_NUMBER", default="")
+
+# ---------------------------------------------------------------------------
 # CORS - locked down by default, override per environment
 # ---------------------------------------------------------------------------
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])

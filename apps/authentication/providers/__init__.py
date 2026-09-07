@@ -27,6 +27,17 @@ class BaseOTPProvider:
 
 _PROVIDER_PATHS = {
     "console": "apps.authentication.providers.console.ConsoleOTPProvider",
+    # Sprint 4: real delivery adapters. "email"/"sms" select a single-channel
+    # provider (raises NotImplementedError if the OTP channel it's asked to
+    # deliver doesn't match); "production" combines both real SMS (Twilio)
+    # and real email (SMTP) behind one provider instance. Each individually
+    # falls back to dev-safe console-style logging when its own credentials
+    # are unset (see the provider modules), so any of these are safe to
+    # select even before real credentials are supplied.
+    "email": "apps.authentication.providers.smtp_email.SMTPEmailOTPProvider",
+    "sms": "apps.authentication.providers.twilio_sms.TwilioSMSProvider",
+    "twilio": "apps.authentication.providers.twilio_sms.TwilioSMSProvider",
+    "production": "apps.authentication.providers.production.ProductionOTPProvider",
 }
 
 
