@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -74,6 +75,54 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     );
   }
 
+  Future<void> _pickAndSendVideo(ImageSource source) async {
+    Navigator.of(context).pop(); // close attach sheet
+    final picker = ImagePicker();
+    final XFile? file = await picker.pickVideo(source: source);
+    if (file == null) return;
+    _showUploadingSnackBar('Sending video…');
+    final bytes = await file.readAsBytes();
+    await _controller.sendAttachment(
+      messageType: 'video',
+      bytes: bytes,
+      filename: file.name.isNotEmpty ? file.name : 'video.mp4',
+    );
+  }
+
+  /// Document picker allows any file type - the backend validates
+  /// size/content-type server-side (see MessageAttachmentView), so
+  /// there's no need to duplicate that allow-list client-side.
+  Future<void> _pickAndSendDocument() async {
+    Navigator.of(context).pop(); // close attach sheet
+    final result = await FilePicker.pickFiles(withData: true);
+    if (result == null || result.files.isEmpty) return;
+    final picked = result.files.first;
+    final bytes = picked.bytes;
+    if (bytes == null) {
+      // Should only happen if withData somehow wasn't honored on a
+      // given platform - fail soft rather than crash the composer.
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not read the selected file.')),
+        );
+      }
+      return;
+    }
+    _showUploadingSnackBar('Sending document…');
+    await _controller.sendAttachment(
+      messageType: 'document',
+      bytes: bytes,
+      filename: picked.name,
+    );
+  }
+
+  void _showUploadingSnackBar(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
+    );
+  }
+
   void _showAttachSheet() {
     showModalBottomSheet(
       context: context,
@@ -89,6 +138,30 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
               leading: const Icon(Icons.camera_alt, color: AppColors.primary),
               title: const Text('Take a photo'),
               onTap: () => _pickAndSendImage(ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.videocam_outlined,
+                color: AppColors.primary,
+              ),
+              title: const Text('Video from gallery'),
+              onTap: () => _pickAndSendVideo(ImageSource.gallery),
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.videocam,
+                color: AppColors.primary,
+              ),
+              title: const Text('Record a video'),
+              onTap: () => _pickAndSendVideo(ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.insert_drive_file_outlined,
+                color: AppColors.primary,
+              ),
+              title: const Text('Document'),
+              onTap: _pickAndSendDocument,
             ),
             ListTile(
               leading: const Icon(Icons.close),
