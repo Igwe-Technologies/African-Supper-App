@@ -18,21 +18,145 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="description" content="Sankofa Connect - Connecting Africa, together.">
+  <meta name="theme-color" content="#FAF7F2">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="flutter_app">
+  <meta name="apple-mobile-web-app-title" content="Sankofa Connect">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>flutter_app</title>
+  <title>Sankofa Connect</title>
   <link rel="manifest" href="manifest.json">
+
+  <style>
+    /*
+      Static (pure HTML/CSS, zero-JS-dependency) boot screen.
+
+      Why this exists: web/index.html previously had NO body content at
+      all besides the bootstrap <script>. Until main.dart.js AND the
+      CanvasKit renderer finish downloading and the Dart AuthGate widget
+      tree paints its own SplashScreen, the browser tab was just blank
+      white - this is the literal cause of "splash screen ... not
+      displaying": there was no splash screen (or anything) on screen
+      until several MB of JS/Wasm had loaded. This block paints
+      immediately (before any network request even starts) and mirrors
+      Sankofa Connect's real SplashScreen (lib/features/splash) so the
+      transition to the Flutter-rendered one is seamless. It removes
+      itself the moment Flutter's engine reports its first real frame
+      (see the script at the end of <body>), with a defensive timeout
+      fallback in case that event is ever missed.
+    */
+    html, body {
+      height: 100%;
+      margin: 0;
+      background: #FAF7F2; /* AppColors.background */
+    }
+
+    #boot-splash {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #FAF7F2;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+        Helvetica, Arial, sans-serif;
+      transition: opacity 0.25s ease-out;
+      z-index: 9999;
+    }
+
+    #boot-splash.boot-splash-hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #boot-splash .boot-mark {
+      width: 96px;
+      height: 96px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #E0652D, #E8B33D);
+      box-shadow: 0 12px 24px rgba(224, 101, 45, 0.3);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 24px;
+    }
+
+    #boot-splash .boot-mark span {
+      color: #FFFFFF;
+      font-size: 48px;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    #boot-splash .boot-title {
+      color: #221A16; /* AppColors.textPrimary */
+      font-size: 22px;
+      font-weight: 700;
+      margin: 0 0 8px 0;
+    }
+
+    #boot-splash .boot-subtitle {
+      color: #6E6259; /* AppColors.textSecondary */
+      font-size: 13px;
+      margin: 0 0 32px 0;
+    }
+
+    #boot-splash .boot-spinner {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 3px solid rgba(224, 101, 45, 0.2);
+      border-top-color: #E0652D; /* AppColors.primary */
+      animation: boot-spin 0.9s linear infinite;
+    }
+
+    @keyframes boot-spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
 </head>
 <body>
+  <div id="boot-splash">
+    <div class="boot-mark"><span>S</span></div>
+    <p class="boot-title">Sankofa Connect</p>
+    <p class="boot-subtitle">Connecting Africa, together</p>
+    <div class="boot-spinner"></div>
+  </div>
+
+  <script>
+    // Removes the static boot splash once Flutter paints its own first
+    // frame (which happens right as AuthGate mounts its real
+    // SplashScreen), so the user never sees a seam between the two.
+    // The 20s fallback timeout is a defensive backstop only - it should
+    // never fire in practice now that ApiClient bounds every network
+    // call to 12s and web/index.html no longer depends on an external
+    // CDN for CanvasKit (see --no-web-resources-cdn in the build
+    // command) - but it guarantees the static screen never gets stuck
+    // on screen forever even if some future change breaks that.
+    (function () {
+      var removed = false;
+      function removeBootSplash() {
+        if (removed) return;
+        removed = true;
+        var el = document.getElementById('boot-splash');
+        if (!el) return;
+        el.classList.add('boot-splash-hidden');
+        setTimeout(function () {
+          el.remove();
+        }, 300);
+      }
+      window.addEventListener('flutter-first-frame', removeBootSplash);
+      setTimeout(removeBootSplash, 20000);
+    })();
+  </script>
+
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

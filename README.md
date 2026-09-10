@@ -74,7 +74,12 @@ flutter test
 # 4a. Run for web (fast iteration / preview)
 flutter run -d chrome
 #   — or, for an optimized release build served statically:
-flutter build web --release
+#   `--no-web-resources-cdn` bundles CanvasKit locally instead of
+#   fetching it from Google's CDN at runtime - keeps first load fast
+#   and working even when that external CDN is slow/unreachable for a
+#   given user (see web/index.html's static boot-splash comment for
+#   the full "why" behind this + the pre-Flutter loading screen).
+flutter build web --release --no-web-resources-cdn
 python3 -m http.server 5060 --directory build/web --bind 0.0.0.0
 
 # 4b. Run on a connected Android device/emulator
