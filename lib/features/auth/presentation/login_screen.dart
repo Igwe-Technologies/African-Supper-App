@@ -62,7 +62,14 @@ class _LoginScreenState extends State<LoginScreen> {
             password: _passwordController.text,
           );
         }
-        // AuthGate reacts to the status change automatically.
+        // AuthProvider.status is now `authenticated` and AuthGate (at
+        // the root of the navigator) has already rebuilt to MainShell
+        // underneath this screen - but it's still hidden behind this
+        // pushed route until we pop back to it. Without this, a
+        // correct login just sits on the login form looking like
+        // nothing happened.
+        if (!mounted) return;
+        Navigator.of(context).popUntil((route) => route.isFirst);
       } else {
         if (_channel == _LoginChannel.phone) {
           await auth.otpLoginRequest(phoneNumber: identifier);

@@ -157,8 +157,13 @@ class _OtpScreenState extends State<OtpScreen> {
           await auth.adoptSession(session);
           break;
       }
-      // AuthGate will react to AuthProvider's status change and swap
-      // the whole navigation stack to MainShell automatically.
+      // AuthProvider.status is now `authenticated` and AuthGate (at
+      // the root of the navigator) has already rebuilt to MainShell
+      // underneath this pushed screen - pop back to reveal it. Without
+      // this, a correct code just sits on the OTP screen looking like
+      // nothing happened.
+      if (!mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
     } on ApiException catch (e) {
       setState(() => _errorMessage = e.message);
     }
