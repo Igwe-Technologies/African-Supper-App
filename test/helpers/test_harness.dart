@@ -149,3 +149,87 @@ Map<String, dynamic> sampleAuthSessionJson({
     'refresh': 'fake-refresh-token',
   };
 }
+
+// ---------------------------------------------------------------------
+// Chat feature sample JSON - mirrors the backend's
+// `_ParticipantSerializer`/`ConversationSerializer`/`MessageSerializer`/
+// `SearchResultSerializer` shapes closely enough for widget tests that
+// exercise ChatRepository -> ChatsProvider/ChatThreadController end to
+// end via a mocked ApiClient, matching this file's existing philosophy
+// for the auth stack.
+// ---------------------------------------------------------------------
+
+Map<String, dynamic> sampleParticipantJson({
+  String userId = 'user-b',
+  String username = 'jane',
+  String displayName = 'Jane Doe',
+  bool isOnline = false,
+}) {
+  return {
+    'user_id': userId,
+    'username': username,
+    'display_name': displayName,
+    'avatar_url': null,
+    'is_online': isOnline,
+  };
+}
+
+Map<String, dynamic> sampleMessageJson({
+  String id = 'msg-1',
+  String conversationId = 'conv-1',
+  Map<String, dynamic>? sender,
+  String messageType = 'text',
+  String body = 'Hello there',
+  bool isMine = false,
+  bool isDeleted = false,
+  List<Map<String, dynamic>>? reactions,
+  String? forwardedFrom,
+  String createdAt = '2025-01-01T12:00:00Z',
+}) {
+  return {
+    'id': id,
+    'conversation': conversationId,
+    'sender': sender ?? sampleParticipantJson(),
+    'message_type': messageType,
+    'body': body,
+    'attachment': null,
+    'reply_to': null,
+    'forwarded_from': forwardedFrom,
+    'reactions': reactions ?? const [],
+    'status': isMine ? 'sent' : null,
+    'is_mine': isMine,
+    'is_deleted': isDeleted,
+    'edited_at': null,
+    'created_at': createdAt,
+  };
+}
+
+Map<String, dynamic> sampleConversationJson({
+  String id = 'conv-1',
+  Map<String, dynamic>? otherParticipant,
+  Map<String, dynamic>? lastMessage,
+  int unreadCount = 0,
+  String? lastMessageAt = '2025-01-01T12:00:00Z',
+}) {
+  return {
+    'id': id,
+    'other_participant': otherParticipant ?? sampleParticipantJson(),
+    'last_message': lastMessage,
+    'unread_count': unreadCount,
+    'last_message_at': lastMessageAt,
+    'created_at': '2025-01-01T00:00:00Z',
+  };
+}
+
+Map<String, dynamic> sampleUserSearchResultJson({
+  String userId = 'user-c',
+  String username = 'amina',
+  String displayName = 'Amina Kamara',
+}) {
+  return {
+    'user_id': userId,
+    'username': username,
+    'display_name': displayName,
+    'avatar_url': null,
+  };
+}

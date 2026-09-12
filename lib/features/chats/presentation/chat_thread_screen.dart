@@ -1,3 +1,4 @@
+import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -8,6 +9,8 @@ import '../data/chat_thread_controller.dart';
 import '../data/chats_provider.dart';
 import '../data/voice_note_recorder.dart';
 import '../domain/message.dart';
+import 'forward_message_screen.dart';
+import 'message_search_screen.dart';
 import 'widgets/chat_time_format.dart';
 import 'widgets/message_bubble.dart';
 import 'widgets/message_composer.dart';
@@ -190,12 +193,21 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
             ),
             ListTile(
               leading: const Icon(Icons.emoji_emotions_outlined),
-              title: const Text('React 👍'),
+              title: const Text('React'),
               onTap: () {
                 Navigator.of(sheetContext).pop();
-                _controller.react(message.id, '👍');
+                _showEmojiPicker(message);
               },
             ),
+            if (!message.isDeleted)
+              ListTile(
+                leading: const Icon(Icons.forward),
+                title: const Text('Forward'),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  _openForwardScreen(message);
+                },
+              ),
             if (message.isMine && message.messageType.value == 'text')
               ListTile(
                 leading: const Icon(Icons.edit_outlined),
@@ -232,6 +244,79 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         ),
       ),
     );
+  }
+
+  /// Full emoji keyboard for reacting to a message - replaces the old
+  /// hardcoded "React 👍" action. Uses [_controller.react] the same way
+  /// the old single-emoji action did; the backend upserts one reaction
+  /// per (message, user) pair (see ReactionView.post -> update_or_create),
+  /// so re-tapping this after already reacting simply replaces the
+  /// emoji rather than stacking multiple reactions.
+  void _showEmojiPicker(ChatMessage message) {
+    showModalBottomSheet(
+      context: context,
+      builder: (sheetContext) {
+        return SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 320,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    children: [
+                      const Text(
+                        'React with',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: EmojiPicker(
+                    onEmojiSelected: (category, emoji) {
+                      Navigator.of(sheetContext).pop();
+                      _controller.react(message.id, emoji.emoji);
+                    },
+                    config: const Config(
+                      height: 280,
+                      emojiViewConfig: EmojiViewConfig(columns: 8),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Opens [ForwardMessageScreen] to pick one or more recipients, then
+  /// forwards [message] to each via the already-implemented
+  /// `ChatThreadController.forward` (backend `forwardMessage()`), and
+  /// surfaces a summary of successes/failures once it returns.
+  Future<void> _openForwardScreen(ChatMessage message) async {
+    final result = await Navigator.of(context).push<ForwardOutcome>(
+      MaterialPageRoute(
+        builder: (_) => ChangeNotifierProvider<ChatThreadController>.value(
+          value: _controller,
+          child: ForwardMessageScreen(message: message),
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    final message2 = result.summaryMessage;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message2)));
   }
 
   Future<void> _showEditDialog(ChatMessage message) async {
@@ -286,7 +371,21 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       child: Consumer<ChatThreadController>(
         builder: (context, controller, _) {
           return Scaffold(
-            appBar: AppBar(title: _buildTitle(controller)),
+            appBar: AppBar(
+              title: _buildTitle(controller),
+              actions: [
+                IconButton(
+                  icon: const Icon(Icons.search),
+                  tooltip: 'Search in conversation',
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          MessageSearchScreen(conversationId: widget.conversationId),
+                    ),
+                  ),
+                ),
+              ],
+            ),
             body: SafeArea(
               child: Column(
                 children: [

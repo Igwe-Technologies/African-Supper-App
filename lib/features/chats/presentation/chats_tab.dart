@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../data/chats_provider.dart';
 import 'chat_thread_screen.dart';
+import 'message_search_screen.dart';
 import 'new_chat_screen.dart';
 import 'widgets/conversation_list_tile.dart';
 
@@ -41,7 +42,14 @@ class _ChatsTabState extends State<ChatsTab> {
         title: const Text('Chats'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.search),
+            icon: const Icon(Icons.manage_search),
+            tooltip: 'Search messages',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const MessageSearchScreen()),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.person_search),
             tooltip: 'New chat',
             onPressed: () => Navigator.of(
               context,

@@ -104,18 +104,24 @@ class _NewChatScreenState extends State<NewChatScreen> {
         ),
       ),
       body: SafeArea(
-        child: Stack(
+        child: Column(
           children: [
             if (_loading)
               const LinearProgressIndicator(minHeight: 2)
             else
               const SizedBox(height: 2),
-            Positioned.fill(top: 2, child: _buildBody()),
-            if (_opening)
-              Container(
-                color: Colors.black.withValues(alpha: 0.1),
-                child: const Center(child: CircularProgressIndicator()),
+            Expanded(
+              child: Stack(
+                children: [
+                  _buildBody(),
+                  if (_opening)
+                    Container(
+                      color: Colors.black.withValues(alpha: 0.1),
+                      child: const Center(child: CircularProgressIndicator()),
+                    ),
+                ],
               ),
+            ),
           ],
         ),
       ),
