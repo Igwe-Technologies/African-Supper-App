@@ -7,16 +7,7 @@ Django modular-monolith backend for **Sankofa Connect**, the African super-app
 virtual gifts, notifications, admin, analytics). This service is being built
 incrementally, sprint by sprint, per `/docs/roadmap.md`.
 
-> **Sprint 1 scope**: this README documents the *project foundation*
-> (project skeleton, DB, cache, API versioning, logging, error handling, CI,
-> tests, Docker reference config). **Sprint 2** adds the `apps.authentication`
-> module in full: registration, phone/email login (password + OTP), password
-> reset/change, account deactivation/reactivation, device/session management,
-> JWT issuance with rotation/blacklisting, and scoped rate-limiting (22
-> endpoints, 60 backend tests — see `/docs/api.md` and `/docs/security.md`).
-> Remaining feature modules (messaging, marketplace, wallet, social, etc.)
-> are intentionally empty stub apps until later sprints —
-> see `/docs/roadmap.md` for the sprint plan.
+> **Implementation status (through Sprint 4, as represented in source):** Sprint 1 establishes the project foundation; Sprint 2 implements authentication; Sprint 3 implements profiles and contacts; Sprint 4 implements 1:1 messaging, real-time WebSocket delivery, and configurable OTP delivery adapters. Other product domains (including groups, calls, social, marketplace, wallet, payments, gifts and notifications) remain planned/stubbed. Implementation does not imply production deployment or live provider credentials. Consult the actual routes and tests for supported behavior.
 
 ## Tech Stack
 
@@ -54,11 +45,14 @@ backend/
 │   ├── core/                  # Shared base models, middleware, exception handler, health check
 │   ├── country_config/         # Multi-country config: Currency, Country, MobileMoneyProvider, feature flags
 │   ├── users/                  # Custom User model (phone-number identity)
-│   ├── authentication/         # (stub — Sprint 2+) login, OTP, sessions
-│   ├── profiles/, contacts/, messaging/, groups/, calls/,
-│   │   social/, stories/, marketplace/, businesses/, orders/,
-│   │   wallet/, ledger/, payments/, gifts/, notifications/,
-│   │   moderation/, administration/, analytics/    # (stubs — future sprints)
+│   ├── authentication/         # Sprint 2 auth + Sprint 4 OTP provider adapters
+│   ├── profiles/               # Sprint 3 profiles, privacy, blocking, presence
+│   ├── contacts/               # Sprint 3 contact management
+│   ├── messaging/              # Sprint 4 REST messaging + Channels consumer
+│   ├── groups/, calls/, social/, stories/, marketplace/,
+│   │   businesses/, orders/, wallet/, ledger/, payments/,
+│   │   gifts/, notifications/, moderation/, administration/,
+│   │   analytics/              # planned/stubbed domains
 ├── requirements.txt            # Runtime dependencies
 ├── requirements-dev.txt        # + lint/format/audit tooling (ruff, black, pip-audit)
 ├── Dockerfile                  # Multi-stage production image (reference; see note below)
@@ -147,7 +141,7 @@ every variable with placeholder values. Key variables:
 | `DATABASE_URL` | e.g. `postgres://user:pass@host:5432/dbname` |
 | `REDIS_URL` | e.g. `redis://localhost:6379/0` |
 | `CORS_ALLOWED_ORIGINS` | Comma-separated allowed origins (prod only) |
-| `OTP_PROVIDER` | OTP delivery adapter (Sprint 2). `console` (default) logs the code to the server log instead of sending real SMS/email — no SMS gateway contracted yet. |
+| `OTP_PROVIDER` | `console` (development default), `email` (SMTP only), `sms`/`twilio` (Twilio SMS only), or `production` (combined SMTP + Twilio); custom import paths are also supported. Real delivery requires credentials and provider configuration. Unconfigured adapters can log OTPs instead of delivering them: never treat that fallback as production-ready. |
 
 ## API
 
@@ -159,6 +153,22 @@ every variable with placeholder values. Key variables:
 - Every response includes an `X-Request-ID` header (see
   `apps/core/middleware.py`) for log correlation; pass your own via the
   request's `X-Request-ID` header and it will be echoed back.
+
+### Implemented Sprint 2–4 modules
+
+- **Authentication (Sprint 2):** phone/email registration and verification, password and OTP login, password reset/change, account deactivation/reactivation, device/session management, JWT rotation/blacklisting, and scoped throttling. REST routes are mounted under `/api/v1/auth/`.
+- **Profiles (Sprint 3):** own/public profile, username and availability lookup, avatar, presence, privacy settings, search, and blocking/unblocking under `/api/v1/profiles/`.
+- **Contacts (Sprint 3):** list/create and contact detail operations under `/api/v1/contacts/`. Contact APIs do not themselves establish device-address-book permission or mobile-client sync.
+- **Messaging (Sprint 4):** 1:1 conversations, message history and sending, attachment upload, read receipts, message edit/delete, replies, forwarding, reactions, and search under `/api/v1/messaging/`. Check serializers and permissions for request schemas and access rules; this is not a claim of group-chat support.
+- **Real-time messaging (Sprint 4):** Django Channels + Redis channel layer and ASGI routing expose `/ws/messaging/`. The JWT access token is passed as a `token` query parameter. Authenticated clients can join/leave conversations, send text, report typing, and mark messages read; events include message, edit/delete, reaction, status, presence, and typing updates. Attachments use REST rather than WebSocket frames. Use WSS in production and protect tokens from URL/access logs. The existing Gunicorn WSGI Docker command alone does **not** serve WebSockets; an ASGI-capable deployment is required.
+- **OTP delivery (Sprint 4):** provider adapters exist for console logging, SMTP email, Twilio SMS, and combined production routing. Selecting a provider is not evidence that external delivery is configured or verified. Missing Twilio credentials trigger log-only fallback; never use log-only OTP delivery in production.
+
+### Known limitations and documentation follow-up
+
+- Calls, group chats, social feed, marketplace, wallet/ledger, payments, gifts, and other future modules must not be presented as completed.
+- Verify external SMS/email credentials, deliverability, and the production ASGI/WebSocket topology before deployment. Docker Compose remains a reference configuration not verified in the original sandbox.
+- Review older architecture, API, security, roadmap, deployment, and external-services documents for stale Sprint 1–2 or stub-only statements; this README does not assert those files have been reconciled.
+- Add/verify complete REST request/response examples, WebSocket event schemas, upload limits/storage policies, contact-sync privacy behavior, production token-handling guidance, and end-to-end deployment/test evidence.
 
 Full API module breakdown: `/docs/api.md`.
 
