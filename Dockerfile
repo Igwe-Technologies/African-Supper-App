@@ -54,4 +54,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
 # Gunicorn serves the WSGI app for plain HTTP API traffic. Real-time
 # (Channels/WebSocket) workers will run as a separate service/command
 # once the messaging/calls sprints introduce them (see /docs/architecture.md).
-CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "3", "--timeout", "60"]
+CMD ["daphne", "-b", "0.0.0.0", "-p", "8000", "--access-log", "/dev/null", "config.asgi:application"]

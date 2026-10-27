@@ -15,9 +15,11 @@ Response-shaping notes:
 from __future__ import annotations
 
 from django.contrib.auth import get_user_model
+from django.urls import reverse
 from rest_framework import serializers
 
 from apps.profiles.models import Profile
+from apps.profiles.permissions import can_view_status, is_blocked_either_direction
 
 from .models import Attachment, Conversation, Message, MessageStatus, MessageType
 
@@ -35,7 +37,23 @@ class _ParticipantSerializer(serializers.Serializer):
     username = serializers.CharField()
     display_name = serializers.CharField()
     avatar_url = serializers.SerializerMethodField()
-    is_online = serializers.BooleanField()
+    is_online = serializers.SerializerMethodField()
+
+    def get_is_online(self, profile):
+        request = self.context.get("request")
+        return bool(
+            request
+            and request.user.is_authenticated
+            and can_view_status(request.user.id, profile)
+            and profile.is_online
+        )
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get("request")
+        if request and is_blocked_either_direction(request.user.id, instance.user_id):
+            data.update(display_name=None, avatar_url=None, is_online=False)
+        return data
 
     def get_user_id(self, profile: Profile):
         return str(profile.user_id)
@@ -44,7 +62,7 @@ class _ParticipantSerializer(serializers.Serializer):
         request = self.context.get("request")
         if not profile.avatar:
             return None
-        url = profile.avatar.url
+        url = f"/api/v1/profiles/{profile.user_id}/avatar/"
         return request.build_absolute_uri(url) if request else url
 
 
@@ -68,14 +86,14 @@ class AttachmentSerializer(serializers.ModelSerializer):
 
     def get_file_url(self, attachment: Attachment):
         request = self.context.get("request")
-        url = attachment.file.url
+        url = reverse("messaging:attachment-download", args=[attachment.id])
         return request.build_absolute_uri(url) if request else url
 
     def get_thumbnail_url(self, attachment: Attachment):
         if not attachment.thumbnail:
             return None
         request = self.context.get("request")
-        url = attachment.thumbnail.url
+        url = reverse("messaging:attachment-download", args=[attachment.id]) + "?thumbnail=true"
         return request.build_absolute_uri(url) if request else url
 
 
@@ -121,6 +139,12 @@ class MessageSerializer(serializers.ModelSerializer):
             "edited_at",
             "created_at",
         ]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if instance.is_deleted:
+            data.update(body="", attachment=None, reply_to=None, forwarded_from=None)
+        return data
 
     def _viewer_id(self):
         request = self.context.get("request")
@@ -207,7 +231,11 @@ class ConversationSerializer(serializers.ModelSerializer):
         return _ParticipantSerializer(profile, context=self.context).data
 
     def get_last_message(self, conversation: Conversation):
-        last = conversation.messages.order_by("-created_at").first()
+        last = (
+            conversation.messages.exclude(deleted_for__user_id=self._viewer_id())
+            .order_by("-created_at")
+            .first()
+        )
         if not last:
             return None
         return MessageSerializer(last, context=self.context).data
@@ -225,7 +253,7 @@ class SendMessageSerializer(serializers.Serializer):
     """Validates the body of POST /messaging/conversations/{id}/messages/
     (text-only send; attachments use a separate multipart endpoint)."""
 
-    message_type = serializers.ChoiceField(choices=MessageType.choices, default=MessageType.TEXT)
+    message_type = serializers.ChoiceField(choices=[MessageType.TEXT], default=MessageType.TEXT)
     body = serializers.CharField(max_length=4000, required=False, allow_blank=True)
     reply_to = serializers.UUIDField(required=False, allow_null=True)
     forwarded_from = serializers.UUIDField(required=False, allow_null=True)

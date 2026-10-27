@@ -29,6 +29,7 @@ class OTPPurpose(models.TextChoices):
     REACTIVATION = "reactivation", "Account Reactivation"
     EMAIL_LOGIN = "email_login", "Email Login"
     EMAIL_VERIFICATION = "email_verification", "Email Verification"
+    ACCOUNT_DELETION = "account_deletion", "Account Deletion"
 
 
 class OTPChannel(models.TextChoices):
@@ -127,6 +128,7 @@ class Device(TimeStampedModel):
     platform = models.CharField(max_length=10, choices=Platform.choices)
     push_token = models.CharField(max_length=255, blank=True, default="")
 
+    session_key = models.CharField(max_length=64, blank=True, default="")
     refresh_token_jti = models.CharField(max_length=64, blank=True, default="")
     last_ip = models.GenericIPAddressField(null=True, blank=True)
     last_seen_at = models.DateTimeField(null=True, blank=True)
@@ -159,3 +161,10 @@ class Device(TimeStampedModel):
 
     def __str__(self):
         return f"Device({self.user_id}, {self.platform}, revoked={self.is_revoked})"
+
+
+class OTPGate(models.Model):
+    """Opaque destination-purpose mutex for issuance across concurrent workers."""
+
+    key = models.CharField(max_length=64, primary_key=True)
+    updated_at = models.DateTimeField(auto_now=True)

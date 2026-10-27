@@ -16,6 +16,7 @@ and that neither party has blocked the other - never relies solely on
 from __future__ import annotations
 
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -80,6 +81,7 @@ class ConversationListView(APIView):
         serializer = ConversationSerializer(conversations, many=True, context={"request": request})
         return Response(serializer.data)
 
+    @transaction.atomic
     def post(self, request):
         recipient_id = request.data.get("user_id")
         if not recipient_id:
@@ -126,6 +128,7 @@ class MessageListView(APIView):
         serializer = MessageSerializer(page, many=True, context={"request": request})
         return paginator.get_paginated_response(list(reversed(serializer.data)))
 
+    @transaction.atomic
     def post(self, request, conversation_id):
         conversation = get_object_or_404(Conversation, id=conversation_id)
         ensure_conversation_participant(conversation, request.user.id)
@@ -171,6 +174,7 @@ class MessageAttachmentUploadView(APIView):
     parser_classes = [MultiPartParser, FormParser]
     throttle_classes = [MessageSendThrottle]
 
+    @transaction.atomic
     def post(self, request, conversation_id):
         conversation = get_object_or_404(Conversation, id=conversation_id)
         ensure_conversation_participant(conversation, request.user.id)
@@ -194,6 +198,25 @@ class MessageAttachmentUploadView(APIView):
         except AttachmentValidationError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
+        from rest_framework import serializers as drf_serializers
+
+        duration = drf_serializers.IntegerField(min_value=0, max_value=86400, allow_null=True).run_validation(
+            request.data.get("duration_seconds") or None
+        )
+        caption = drf_serializers.CharField(max_length=4000, allow_blank=True).run_validation(
+            request.data.get("body", "")
+        )
+        if message_type == MessageType.IMAGE:
+            try:
+                from PIL import Image
+
+                with Image.open(uploaded_file) as image:
+                    if image.width * image.height > 20_000_000:
+                        raise ValueError()
+                    image.verify()
+                uploaded_file.seek(0)
+            except Exception:
+                return Response({"detail": "Invalid image."}, status=400)
         reply_to = None
         reply_to_id = request.data.get("reply_to")
         if reply_to_id:
@@ -203,7 +226,7 @@ class MessageAttachmentUploadView(APIView):
             conversation=conversation,
             sender=request.user,
             message_type=message_type,
-            body=request.data.get("body", ""),
+            body=caption,
             reply_to=reply_to,
         )
 
@@ -229,7 +252,7 @@ class MessageAttachmentUploadView(APIView):
             file_name=getattr(uploaded_file, "name", ""),
             width=width,
             height=height,
-            duration_seconds=request.data.get("duration_seconds") or None,
+            duration_seconds=duration,
         )
         if thumbnail:
             attachment.thumbnail.save(thumbnail.name, thumbnail, save=True)
@@ -304,6 +327,7 @@ class MessageReplyView(APIView):
     permission_classes = [IsAuthenticated, IsAccountActive]
     throttle_classes = [MessageSendThrottle]
 
+    @transaction.atomic
     def post(self, request, message_id):
         original = get_object_or_404(Message, id=message_id)
         conversation = original.conversation
@@ -339,6 +363,7 @@ class MessageForwardView(APIView):
     permission_classes = [IsAuthenticated, IsAccountActive]
     throttle_classes = [MessageSendThrottle]
 
+    @transaction.atomic
     def post(self, request, message_id):
         original = get_object_or_404(Message, id=message_id)
         ensure_conversation_participant(original.conversation, request.user.id)
@@ -399,6 +424,7 @@ class ReactionView(APIView):
 
     permission_classes = [IsAuthenticated, IsAccountActive]
 
+    @transaction.atomic
     def post(self, request, message_id):
         message = get_object_or_404(Message, id=message_id)
         ensure_conversation_participant(message.conversation, request.user.id)
@@ -435,6 +461,7 @@ class MarkReadView(APIView):
 
     permission_classes = [IsAuthenticated, IsAccountActive]
 
+    @transaction.atomic
     def post(self, request, conversation_id):
         conversation = get_object_or_404(Conversation, id=conversation_id)
         ensure_conversation_participant(conversation, request.user.id)

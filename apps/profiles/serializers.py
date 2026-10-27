@@ -40,6 +40,7 @@ class MyProfileSerializer(serializers.ModelSerializer):
             "location_text",
             "is_online",
             "last_seen_at",
+            "discoverable_by_phone",
             "profile_visibility",
             "status_visibility",
             "message_permission",
@@ -54,7 +55,7 @@ class MyProfileSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         if not obj.avatar:
             return None
-        url = obj.avatar.url
+        url = f"/api/v1/profiles/{obj.user_id}/avatar/"
         return request.build_absolute_uri(url) if request else url
 
 
@@ -71,6 +72,7 @@ class MyProfileUpdateSerializer(serializers.ModelSerializer):
             "bio",
             "country",
             "location_text",
+            "discoverable_by_phone",
             "profile_visibility",
             "status_visibility",
             "message_permission",
@@ -140,7 +142,7 @@ class PublicProfileSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         if not obj.avatar:
             return None
-        url = obj.avatar.url
+        url = f"/api/v1/profiles/{obj.user_id}/avatar/"
         return request.build_absolute_uri(url) if request else url
 
     def get_is_blocked_by_me(self, obj):
@@ -182,6 +184,7 @@ class PublicProfileSerializer(serializers.ModelSerializer):
             # Contacts-only or nobody, and viewer doesn't qualify: only
             # the minimal public identity (username/avatar) is shown,
             # matching US-3.2's acceptance criterion.
+            data["avatar_url"] = None
             data["bio"] = None
             data["country"] = None
             data["location_text"] = None
@@ -211,7 +214,7 @@ class SearchResultSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         if not obj.avatar:
             return None
-        url = obj.avatar.url
+        url = f"/api/v1/profiles/{obj.user_id}/avatar/"
         return request.build_absolute_uri(url) if request else url
 
 

@@ -164,6 +164,19 @@ class Message(TimeStampedModel):
         self.deleted_at = timezone.now()
         self.body = ""
         self.save(update_fields=["is_deleted", "deleted_at", "body"])
+        attachment = getattr(self, "attachment", None)
+        if attachment:
+            # Forwarded copies keep independent rows; don't break their storage references.
+            for field in ("file", "thumbnail"):
+                stored = getattr(attachment, field)
+                if (
+                    stored
+                    and not Attachment.objects.exclude(pk=attachment.pk)
+                    .filter(**{field: stored.name})
+                    .exists()
+                ):
+                    stored.delete(save=False)
+            attachment.delete()
 
 
 class DeletedForUser(TimeStampedModel):

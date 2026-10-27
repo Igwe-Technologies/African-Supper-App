@@ -69,6 +69,7 @@ def _auth_success_payload(user, access, refresh):
 class RegisterRequestView(APIView):
     """POST /auth/register/ - start registration, sends OTP."""
 
+    authentication_classes = []
     permission_classes = [AllowAny]
     throttle_classes = [OTPRequestThrottle, OTPRequestIPThrottle]
 
@@ -95,6 +96,7 @@ class RegisterVerifyView(APIView):
     create the account, and return a JWT pair + first device session.
     """
 
+    authentication_classes = []
     permission_classes = [AllowAny]
     throttle_classes = [OTPVerifyThrottle]
 
@@ -162,6 +164,7 @@ class OTPLoginRequestView(APIView):
     number exists or not, to avoid leaking account existence.
     """
 
+    authentication_classes = []
     permission_classes = [AllowAny]
     throttle_classes = [OTPRequestThrottle, OTPRequestIPThrottle]
 
@@ -189,6 +192,7 @@ class OTPLoginRequestView(APIView):
 class OTPLoginVerifyView(APIView):
     """POST /auth/otp/verify/ - verify a login OTP and issue a session."""
 
+    authentication_classes = []
     permission_classes = [AllowAny]
     throttle_classes = [OTPVerifyThrottle]
 
@@ -235,6 +239,7 @@ class OTPLoginVerifyView(APIView):
 class PasswordLoginView(APIView):
     """POST /auth/login/ - login with phone number + password."""
 
+    authentication_classes = []
     permission_classes = [AllowAny]
     throttle_classes = [LoginThrottle]
 
@@ -279,6 +284,7 @@ class EmailOTPLoginRequestView(APIView):
     login request, to avoid leaking account existence.
     """
 
+    authentication_classes = []
     permission_classes = [AllowAny]
     throttle_classes = [OTPRequestThrottle, OTPRequestIPThrottle]
 
@@ -307,6 +313,7 @@ class EmailOTPLoginVerifyView(APIView):
     a session.
     """
 
+    authentication_classes = []
     permission_classes = [AllowAny]
     throttle_classes = [OTPVerifyThrottle]
 
@@ -350,6 +357,7 @@ class EmailOTPLoginVerifyView(APIView):
 class EmailPasswordLoginView(APIView):
     """POST /auth/email/login/ - login with email + password."""
 
+    authentication_classes = []
     permission_classes = [AllowAny]
     throttle_classes = [LoginThrottle]
 
@@ -400,7 +408,7 @@ class EmailVerifyRequestView(APIView):
         serializer.is_valid(raise_exception=True)
         email = serializer.validated_data["email"]
 
-        if User.objects.filter(email=email, email_verified=True).exclude(pk=request.user.pk).exists():
+        if User.objects.filter(email=email).exclude(pk=request.user.pk).exists():
             return Response(
                 {"detail": "This email is already registered to another account.", "code": "email_taken"},
                 status=status.HTTP_409_CONFLICT,
@@ -431,23 +439,29 @@ class EmailVerifyConfirmView(APIView):
         data = serializer.validated_data
         email = data["email"]
 
-        if User.objects.filter(email=email, email_verified=True).exclude(pk=request.user.pk).exists():
+        if User.objects.filter(email=email).exclude(pk=request.user.pk).exists():
             return Response(
                 {"detail": "This email is already registered to another account.", "code": "email_taken"},
                 status=status.HTTP_409_CONFLICT,
             )
 
         try:
-            verify_otp(purpose=OTPPurpose.EMAIL_VERIFICATION, code=data["code"], email=email)
+            verify_otp(
+                purpose=OTPPurpose.EMAIL_VERIFICATION, code=data["code"], email=email, user=request.user
+            )
         except OTPVerificationError as exc:
             return Response(
                 {"detail": str(exc), "code": "otp_invalid", "attempts_remaining": exc.attempts_remaining},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        request.user.email = email
-        request.user.email_verified = True
-        request.user.save(update_fields=["email", "email_verified"])
+        try:
+            with transaction.atomic():
+                request.user.email = email
+                request.user.email_verified = True
+                request.user.save(update_fields=["email", "email_verified"])
+        except IntegrityError:
+            return Response({"detail": "Email unavailable.", "code": "email_taken"}, status=409)
 
         return Response(UserPublicSerializer(request.user).data, status=status.HTTP_200_OK)
 
@@ -462,6 +476,7 @@ class TokenRefreshView(APIView):
     "revoke this device" call blacklists the token actually in use.
     """
 
+    authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):
@@ -475,21 +490,29 @@ class TokenRefreshView(APIView):
                 {"detail": str(exc), "code": "token_invalid"}, status=status.HTTP_401_UNAUTHORIZED
             )
 
-        old_jti = str(old_refresh["jti"])
-        user_id = old_refresh["user_id"]
-
-        new_access = old_refresh.access_token
-        # ROTATE_REFRESH_TOKENS + BLACKLIST_AFTER_ROTATION (settings) mean
-        # calling .blacklist() below invalidates `old_refresh` immediately.
-        new_refresh = RefreshToken.for_user(User.objects.get(id=user_id))
-        try:
+        with transaction.atomic():
+            device = (
+                Device.objects.select_for_update()
+                .filter(
+                    pk=old_refresh.get("session_id"),
+                    refresh_token_jti=str(old_refresh["jti"]),
+                    session_key=old_refresh.get("session_key", ""),
+                    user_id=old_refresh["user_id"],
+                    user__is_active=True,
+                    is_revoked=False,
+                )
+                .exclude(session_key="")
+                .first()
+            )
+            if device is None:
+                return Response({"detail": "Session revoked.", "code": "token_invalid"}, status=401)
             old_refresh.blacklist()
-        except AttributeError:
-            pass  # blacklist app not enabled in this environment (shouldn't happen)
-
-        Device.objects.filter(refresh_token_jti=old_jti).update(refresh_token_jti=str(new_refresh["jti"]))
-
-        return Response({"access": str(new_access), "refresh": str(new_refresh)}, status=status.HTTP_200_OK)
+            new_refresh = RefreshToken.for_user(device.user)
+            new_refresh["session_id"] = str(device.id)
+            new_refresh["session_key"] = device.session_key
+            device.refresh_token_jti = str(new_refresh["jti"])
+            device.save(update_fields=["refresh_token_jti"])
+        return Response({"access": str(new_refresh.access_token), "refresh": str(new_refresh)})
 
 
 class LogoutView(APIView):
@@ -508,6 +531,8 @@ class LogoutView(APIView):
         except TokenError:
             return Response({"detail": "Logged out."}, status=status.HTTP_200_OK)
 
+        if str(token["user_id"]) != str(request.user.id):
+            return Response({"detail": "Invalid session."}, status=403)
         jti = str(token["jti"])
         Device.objects.filter(user=request.user, refresh_token_jti=jti).update(
             is_revoked=True, refresh_token_jti=""
@@ -526,6 +551,7 @@ class LogoutView(APIView):
 class PasswordResetRequestView(APIView):
     """POST /auth/password/reset/request/ - send a password-reset OTP."""
 
+    authentication_classes = []
     permission_classes = [AllowAny]
     throttle_classes = [PasswordResetRequestThrottle, OTPRequestIPThrottle]
 
@@ -555,6 +581,7 @@ class PasswordResetConfirmView(APIView):
     compromised account can't stay accessible via an old session.
     """
 
+    authentication_classes = []
     permission_classes = [AllowAny]
     throttle_classes = [OTPVerifyThrottle]
 
@@ -603,7 +630,11 @@ class PasswordChangeView(APIView):
 
         request.user.set_password(serializer.validated_data["new_password"])
         request.user.save(update_fields=["password"])
-        return Response({"detail": "Password changed successfully."}, status=status.HTTP_200_OK)
+        for device in request.user.devices.filter(is_revoked=False):
+            device.revoke()
+        return Response(
+            {"detail": "Password changed successfully. Please log in again."}, status=status.HTTP_200_OK
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -684,6 +715,7 @@ class AccountReactivateRequestView(APIView):
     number belongs to an existing, deactivated account.
     """
 
+    authentication_classes = []
     permission_classes = [AllowAny]
     throttle_classes = [OTPRequestThrottle, OTPRequestIPThrottle]
 
@@ -692,7 +724,9 @@ class AccountReactivateRequestView(APIView):
         serializer.is_valid(raise_exception=True)
         phone_number = serializer.validated_data["phone_number"]
 
-        user = User.objects.filter(phone_number=phone_number, is_active=False).first()
+        user = User.objects.filter(
+            phone_number=phone_number, is_active=False, deletionrequest__isnull=True
+        ).first()
         if user is not None:
             try:
                 issue_otp(purpose=OTPPurpose.REACTIVATION, phone_number=phone_number, user=user)
@@ -711,6 +745,7 @@ class AccountReactivateConfirmView(APIView):
     """POST /auth/account/reactivate/confirm/ - verify OTP and
     reactivate the account, issuing a fresh session."""
 
+    authentication_classes = []
     permission_classes = [AllowAny]
     throttle_classes = [OTPVerifyThrottle]
 
@@ -720,7 +755,9 @@ class AccountReactivateConfirmView(APIView):
         data = serializer.validated_data
         phone_number = data["phone_number"]
 
-        user = User.objects.filter(phone_number=phone_number, is_active=False).first()
+        user = User.objects.filter(
+            phone_number=phone_number, is_active=False, deletionrequest__isnull=True
+        ).first()
         if user is None:
             return Response(
                 {"detail": "Invalid phone number or code.", "code": "otp_invalid"},

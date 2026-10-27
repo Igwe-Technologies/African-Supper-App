@@ -15,6 +15,7 @@ legitimately).
 
 import re
 
+from django.utils.crypto import salted_hmac
 from rest_framework.throttling import SimpleRateThrottle
 
 _RATE_RE = re.compile(r"^(\d+)/(\d*)(s|sec|m|min|h|hour|d|day)$")
@@ -51,7 +52,7 @@ class DestinationScopedThrottle(_NumericWindowRateMixin, SimpleRateThrottle):
         destination = request.data.get("phone_number") or request.data.get("email")
         if not destination:
             return None  # let serializer validation handle the missing field
-        ident = f"dest:{destination}"
+        ident = salted_hmac("auth-throttle", str(destination).strip().lower()).hexdigest()
         return self.cache_format % {"scope": self.scope, "ident": ident}
 
 

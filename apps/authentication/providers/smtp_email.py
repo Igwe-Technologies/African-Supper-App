@@ -25,6 +25,8 @@ logger = logging.getLogger("apps.authentication.otp")
 
 class SMTPEmailOTPProvider(BaseOTPProvider):
     def send_email(self, email: str, code: str) -> None:
+        if not settings.DEBUG and settings.EMAIL_BACKEND != "django.core.mail.backends.smtp.EmailBackend":
+            raise OTPDeliveryError("Email delivery is not configured.")
         subject = "Your Sankofa Connect verification code"
         message = (
             f"Your Sankofa Connect verification code is {code}.\n\n"
@@ -40,7 +42,7 @@ class SMTPEmailOTPProvider(BaseOTPProvider):
                 fail_silently=False,
             )
         except Exception as exc:  # pragma: no cover - network/SMTP failure path
-            logger.exception("Failed to send OTP email to %s", email)
+            logger.error("OTP email delivery failed")
             raise OTPDeliveryError(f"Could not send email OTP: {exc}") from exc
 
     def send_sms(self, phone_number: str, code: str) -> None:

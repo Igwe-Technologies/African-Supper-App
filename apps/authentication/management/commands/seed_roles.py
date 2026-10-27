@@ -15,7 +15,7 @@ flag on the User model (see user-roles.md), so they are intentionally
 not created here.
 """
 
-from django.contrib.auth.models import Group
+from django.contrib.auth.models import Group, Permission
 from django.core.management.base import BaseCommand
 
 ROLE_GROUPS = [
@@ -32,6 +32,27 @@ class Command(BaseCommand):
         created_count = 0
         for name in ROLE_GROUPS:
             _group, created = Group.objects.get_or_create(name=name)
+            grants = {
+                "Moderator": [
+                    ("moderation", "view_report"),
+                    ("moderation", "change_report"),
+                    ("social", "change_post"),
+                    ("marketplace", "change_listing"),
+                ],
+                "Finance Officer": [
+                    ("wallet", "view_wallet"),
+                    ("ledger", "view_transfer"),
+                    ("payments", "view_paymentintent"),
+                ],
+                "Platform Administrator": [
+                    ("administration", "view_auditevent"),
+                    ("businesses", "view_business"),
+                ],
+            }
+            for app, code in grants[name]:
+                permission = Permission.objects.filter(content_type__app_label=app, codename=code).first()
+                if permission:
+                    _group.permissions.add(permission)
             if created:
                 created_count += 1
                 self.stdout.write(self.style.SUCCESS(f"Created group: {name}"))

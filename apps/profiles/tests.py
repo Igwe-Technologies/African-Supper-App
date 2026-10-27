@@ -235,6 +235,7 @@ class PublicProfileVisibilityTests(ProfileTestCase):
         super().setUp()
         self.owner = _make_user("+23276200050")
         self.viewer = _make_user("+23276200051")
+        self.owner.profile.profile_visibility = PrivacyLevel.EVERYONE
         self.owner.profile.display_name = "Owner Name"
         self.owner.profile.bio = "Owner bio"
         self.owner.profile.location_text = "Freetown"
@@ -435,7 +436,7 @@ class PrivacySettingsEndpointTests(ProfileTestCase):
     def test_get_privacy_settings(self):
         response = self.client.get(reverse("profiles:me-privacy"))
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["profile_visibility"], PrivacyLevel.EVERYONE)
+        self.assertEqual(response.data["profile_visibility"], PrivacyLevel.CONTACTS)
 
     def test_patch_privacy_settings(self):
         response = self.client.patch(

@@ -141,6 +141,16 @@ class AvatarView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        try:
+            from PIL import Image
+
+            with Image.open(file_obj) as image:
+                if image.format not in {"JPEG", "PNG", "WEBP"} or image.width * image.height > 20_000_000:
+                    raise ValueError()
+                image.verify()
+            file_obj.seek(0)
+        except Exception:
+            return Response({"detail": "Invalid image."}, status=400)
         if profile.avatar:
             profile.avatar.delete(save=False)
         profile.avatar = file_obj
@@ -313,6 +323,7 @@ class PrivacySettingsView(APIView):
     permission_classes = [IsAuthenticated, IsAccountActive]
 
     FIELDS = [
+        "discoverable_by_phone",
         "profile_visibility",
         "status_visibility",
         "message_permission",

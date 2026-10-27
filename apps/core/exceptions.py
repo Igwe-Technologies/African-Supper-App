@@ -10,6 +10,7 @@ whether the error comes from authentication, messaging, wallet, etc.
 
 import logging
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.http import Http404
 from rest_framework import exceptions as drf_exceptions
 from rest_framework.response import Response
@@ -59,6 +60,18 @@ def custom_exception_handler(exc, context):
     """Wraps DRF's default handler to enforce the project-wide error
     envelope and to log unexpected (5xx) errors with request context.
     """
+    from apps.authentication.providers import OTPDeliveryError
+
+    if isinstance(exc, OTPDeliveryError):
+        return Response(
+            {
+                "detail": "Verification delivery unavailable. Please retry later.",
+                "code": "delivery_unavailable",
+            },
+            status=503,
+        )
+    if isinstance(exc, DjangoValidationError):
+        exc = drf_exceptions.ValidationError("Invalid input.")
     response = drf_exception_handler(exc, context)
 
     if response is None:

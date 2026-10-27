@@ -1,1 +1,20 @@
-# Create your models here.
+from django.conf import settings
+from django.db import models
+
+from apps.core.models import BaseModel
+
+
+class Listing(BaseModel):
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    title = models.CharField(max_length=120)
+    description = models.TextField(max_length=4000)
+    price = models.DecimalField(max_digits=14, decimal_places=2)
+    currency = models.ForeignKey("country_config.Currency", on_delete=models.PROTECT)
+    stock = models.PositiveIntegerField(default=0)
+    is_published = models.BooleanField(default=False)
+    is_hidden = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(price__gte=0), name="listing_price_nonnegative")
+        ]

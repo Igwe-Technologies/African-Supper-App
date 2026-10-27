@@ -107,6 +107,7 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "apps.core.middleware.RequestIDMiddleware",
+    "apps.core.privacy.PrivateResponseMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -183,7 +184,7 @@ AUTH_PASSWORD_VALIDATORS = [
 # ---------------------------------------------------------------------------
 REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "apps.core.exceptions.custom_exception_handler",
-    "DEFAULT_AUTHENTICATION_CLASSES": ("rest_framework_simplejwt.authentication.JWTAuthentication",),
+    "DEFAULT_AUTHENTICATION_CLASSES": ("apps.authentication.backends.SessionJWTAuthentication",),
     "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
     "DEFAULT_THROTTLE_CLASSES": (
         "rest_framework.throttling.AnonRateThrottle",
@@ -339,3 +340,8 @@ LOGGING = {
         },
     },
 }
+
+# Financial transfers stay disabled until settlement, KYC and provider testing are complete.
+WALLET_TRANSFERS_ENABLED = env.bool("WALLET_TRANSFERS_ENABLED", default=False)
+EMAIL_TIMEOUT = 15
+DATA_UPLOAD_MAX_MEMORY_SIZE = 2 * 1024 * 1024

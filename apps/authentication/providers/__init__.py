@@ -43,6 +43,8 @@ _PROVIDER_PATHS = {
 
 def get_otp_provider() -> BaseOTPProvider:
     provider_key = getattr(settings, "OTP_PROVIDER", "console")
+    if not settings.DEBUG and provider_key == "console":
+        raise OTPDeliveryError("OTP delivery is not configured.")
     path = _PROVIDER_PATHS.get(provider_key, provider_key)
     provider_class = import_string(path)
     return provider_class()

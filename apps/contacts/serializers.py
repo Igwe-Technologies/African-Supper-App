@@ -50,12 +50,15 @@ class ContactSerializer(serializers.ModelSerializer):
         if not profile or not profile.avatar:
             return None
         request = self.context.get("request")
-        url = profile.avatar.url
+        url = f"/api/v1/profiles/{profile.user_id}/avatar/"
         return request.build_absolute_uri(url) if request else url
 
     def get_is_online(self, obj):
         profile = self._profile(obj)
-        return bool(profile and profile.is_online)
+        from apps.profiles.permissions import can_view_status
+
+        request = self.context.get("request")
+        return bool(profile and request and can_view_status(request.user.id, profile) and profile.is_online)
 
 
 class ContactCreateSerializer(serializers.Serializer):

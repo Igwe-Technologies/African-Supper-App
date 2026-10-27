@@ -16,7 +16,6 @@ from django.urls import reverse
 from PIL import Image
 from rest_framework import status
 from rest_framework.test import APITestCase
-from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.profiles.models import BlockedUser, PrivacyLevel
 
@@ -374,7 +373,9 @@ def _ws_path(token):
 
 
 def _access_token_for(user):
-    return str(RefreshToken.for_user(user).access_token)
+    return __import__(
+        "apps.authentication.services", fromlist=["issue_tokens_for_device"]
+    ).issue_tokens_for_device(user=user, device_id="fixture", platform="web")[0]
 
 
 class MessagingConsumerTests(TransactionTestCase):

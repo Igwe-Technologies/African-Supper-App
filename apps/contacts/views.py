@@ -19,8 +19,14 @@ class ContactListCreateView(APIView):
     permission_classes = [IsAuthenticated, IsAccountActive]
 
     def get(self, request):
-        qs = Contact.objects.filter(owner=request.user).select_related(
-            "contact_user", "contact_user__profile"
+        qs = (
+            Contact.objects.filter(owner=request.user)
+            .exclude(
+                contact_user_id__in=__import__("apps.core.access", fromlist=["blocked_ids"]).blocked_ids(
+                    request.user
+                )
+            )
+            .select_related("contact_user", "contact_user__profile")
         )
         serializer = ContactSerializer(qs, many=True, context={"request": request})
         return Response(serializer.data)

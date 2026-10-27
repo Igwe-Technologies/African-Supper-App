@@ -490,9 +490,10 @@ class EmailAuthTests(AuthTestCase):
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
     def _access_token_for(self, user):
-        from rest_framework_simplejwt.tokens import RefreshToken
 
-        return str(RefreshToken.for_user(user).access_token)
+        return __import__(
+            "apps.authentication.services", fromlist=["issue_tokens_for_device"]
+        ).issue_tokens_for_device(user=user, device_id="fixture", platform="web")[0]
 
 
 # ---------------------------------------------------------------------------
@@ -657,9 +658,10 @@ class PasswordChangeTests(AuthTestCase):
         self.user = User.objects.create_user(phone_number=self.phone, password=STRONG_PASSWORD)
         self.user.phone_verified = True
         self.user.save(update_fields=["phone_verified"])
-        from rest_framework_simplejwt.tokens import RefreshToken
 
-        self.access = str(RefreshToken.for_user(self.user).access_token)
+        self.access = __import__(
+            "apps.authentication.services", fromlist=["issue_tokens_for_device"]
+        ).issue_tokens_for_device(user=self.user, device_id="fixture", platform="web")[0]
 
     def test_password_change_success(self):
         response = self.client.post(
@@ -698,9 +700,10 @@ class PasswordChangeTests(AuthTestCase):
 class MeEndpointTests(AuthTestCase):
     def test_me_returns_current_user_without_password(self):
         user = User.objects.create_user(phone_number="+23276100701", password=STRONG_PASSWORD)
-        from rest_framework_simplejwt.tokens import RefreshToken
 
-        access = str(RefreshToken.for_user(user).access_token)
+        access = __import__(
+            "apps.authentication.services", fromlist=["issue_tokens_for_device"]
+        ).issue_tokens_for_device(user=user, device_id="fixture", platform="web")[0]
         response = self.client.get(reverse("authentication:me"), HTTP_AUTHORIZATION=f"Bearer {access}")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertNotIn("password", response.data)

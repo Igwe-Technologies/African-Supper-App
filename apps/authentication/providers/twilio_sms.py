@@ -35,6 +35,8 @@ class TwilioSMSProvider(BaseOTPProvider):
         message_body = f"Your Sankofa Connect verification code is {code}."
 
         if not self._credentials_configured():
+            if not settings.DEBUG:
+                raise OTPDeliveryError("SMS provider is not configured.")
             # No real Twilio account configured yet - degrade gracefully to
             # the same dev-friendly logging ConsoleOTPProvider uses, rather
             # than raising and blocking every OTP request in environments
@@ -50,8 +52,8 @@ class TwilioSMSProvider(BaseOTPProvider):
         try:
             # Imported lazily so environments that never select a Twilio-
             # backed provider don't need the `twilio` package installed.
-            from twilio.rest import Client
             from twilio.base.exceptions import TwilioRestException
+            from twilio.rest import Client
 
             client = Client(settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN)
             client.messages.create(
@@ -60,10 +62,10 @@ class TwilioSMSProvider(BaseOTPProvider):
                 to=phone_number,
             )
         except TwilioRestException as exc:  # pragma: no cover - network failure path
-            logger.exception("Twilio rejected OTP SMS to %s", phone_number)
+            logger.error("SMS provider rejected delivery")
             raise OTPDeliveryError(f"Could not send SMS OTP: {exc}") from exc
         except Exception as exc:  # pragma: no cover - network/import failure path
-            logger.exception("Failed to send OTP SMS to %s via Twilio", phone_number)
+            logger.error("SMS delivery failed")
             raise OTPDeliveryError(f"Could not send SMS OTP: {exc}") from exc
 
     def send_email(self, email: str, code: str) -> None:

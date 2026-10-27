@@ -29,8 +29,11 @@ mirroring the `type` values used in realtime.py's group_send calls:
 
 from __future__ import annotations
 
+import asyncio
+
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
+from django.db import transaction
 from django.utils import timezone
 
 
@@ -44,9 +47,25 @@ class MessagingConsumer(AsyncJsonWebsocketConsumer):
         self.user = user
         self.joined_conversations: set[str] = set()
         await self.accept()
+        self.auth_watchdog = asyncio.create_task(self._watch_session())
         await self.broadcast_presence_to_partners(True)
 
+    async def _session_valid(self):
+        from .middleware import _get_user_from_token
+
+        user = await _get_user_from_token(self.scope.get("access_token"))
+        return getattr(user, "is_authenticated", False)
+
+    async def _watch_session(self):
+        while True:
+            await asyncio.sleep(15)
+            if not await self._session_valid():
+                await self.close(code=4001)
+                return
+
     async def disconnect(self, close_code):
+        if getattr(self, "auth_watchdog", None):
+            self.auth_watchdog.cancel()
         user = getattr(self, "user", None)
         if user is None or not getattr(user, "is_authenticated", False):
             return
@@ -55,6 +74,15 @@ class MessagingConsumer(AsyncJsonWebsocketConsumer):
         await self.broadcast_presence_to_partners(False)
 
     async def receive_json(self, content, **kwargs):
+        if not await self._session_valid():
+            await self.close(code=4001)
+            return
+        if not isinstance(content, dict):
+            await self.send_json({"type": "chat.error", "payload": {"detail": "Expected an object."}})
+            return
+        if not await self._allow_frame():
+            await self.send_json({"type": "chat.error", "payload": {"detail": "Rate limit exceeded."}})
+            return
         action = content.get("action")
         handler = {
             "join_conversation": self._handle_join,
@@ -106,7 +134,10 @@ class MessagingConsumer(AsyncJsonWebsocketConsumer):
 
     async def _handle_send_message(self, content):
         conversation_id = content.get("conversation_id")
-        body = (content.get("body") or "").strip()
+        body = content.get("body") or ""
+        if not isinstance(body, str) or len(body) > 4000:
+            raise PermissionError("Invalid message body.")
+        body = body.strip()
         if not body:
             await self.send_json({"type": "chat.error", "payload": {"detail": "body must not be empty."}})
             return
@@ -118,12 +149,14 @@ class MessagingConsumer(AsyncJsonWebsocketConsumer):
             return
         await self.channel_layer.group_send(
             f"conversation.{conversation_id}",
-            {"type": "chat.message", "payload": payload},
+            {"type": "chat.message", "message_id": payload["id"]},
         )
 
     async def _handle_mark_read(self, content):
         conversation_id = content.get("conversation_id")
         message_ids = content.get("message_ids") or []
+        if not isinstance(message_ids, list) or len(message_ids) > 100:
+            raise PermissionError("At most 100 message IDs allowed.")
         await self._ensure_participant(conversation_id)
         updated = await self._mark_messages_read(conversation_id, message_ids)
         if updated:
@@ -139,26 +172,51 @@ class MessagingConsumer(AsyncJsonWebsocketConsumer):
     # Channels calls a method named after `type` with dots replaced by
     # underscores for each event received on a joined group.
 
+    async def _send_message_event(self, event):
+        if not await self._session_valid():
+            await self.close(code=4001)
+            return
+        payload = await self._serialize_message(event["message_id"])
+        if payload is not None:
+            await self.send_json({"type": event["type"], "payload": payload})
+
     async def chat_message(self, event):
-        await self.send_json(event)
+        await self._send_message_event(event)
 
     async def chat_message_edited(self, event):
-        await self.send_json(event)
+        await self._send_message_event(event)
 
     async def chat_message_deleted(self, event):
-        await self.send_json(event)
+        if (
+            await self._session_valid()
+            and await self._serialize_message(event["payload"]["message_id"]) is not None
+        ):
+            await self.send_json(event)
 
     async def chat_reaction(self, event):
-        await self.send_json(event)
+        await self._send_message_event(event)
 
     async def chat_status(self, event):
-        await self.send_json(event)
+        if not await self._session_valid():
+            await self.close(code=4001)
+            return
+        ids = event.get("payload", {}).get("message_ids", [])
+        if ids and await self._serialize_message(ids[0]) is not None:
+            await self.send_json(event)
 
     async def chat_presence(self, event):
-        await self.send_json(event)
+        if await self._session_valid() and await self._can_see_presence(event["payload"]["user_id"]):
+            await self.send_json(event)
 
     async def chat_typing(self, event):
         # Don't echo a typing event back to the sender's own socket.
+        if not await self._session_valid():
+            await self.close(code=4001)
+            return
+        try:
+            await self._ensure_participant(event["payload"]["conversation_id"])
+        except PermissionError:
+            return
         if event.get("sender_channel") == self.channel_name:
             return
         await self.send_json({"type": event["type"], "payload": event["payload"]})
@@ -178,6 +236,10 @@ class MessagingConsumer(AsyncJsonWebsocketConsumer):
             ensure_conversation_participant(conversation, self.user.id)
         except Exception:
             raise PermissionError("Not a participant in this conversation.")
+        from .permissions import is_blocked_either_direction
+
+        if is_blocked_either_direction(self.user.id, conversation.other_user_id(self.user.id)):
+            raise PermissionError("Conversation unavailable.")
         return conversation
 
     @database_sync_to_async
@@ -211,6 +273,7 @@ class MessagingConsumer(AsyncJsonWebsocketConsumer):
             )
 
     @database_sync_to_async
+    @transaction.atomic
     def _create_text_message(self, conversation_id, body, reply_to_id):
         from apps.profiles.models import Profile
 
@@ -285,3 +348,40 @@ class MessagingConsumer(AsyncJsonWebsocketConsumer):
             message_status.save(update_fields=["read_at", "delivered_at"])
             updated.append(str(message_status.message_id))
         return updated
+
+    @database_sync_to_async
+    def _allow_frame(self):
+        import time
+
+        from django.core.cache import cache
+
+        key = f"ws-rate:{self.user.id}:{int(time.time()) // 60}"
+        cache.add(key, 0, 70)
+        return cache.incr(key) <= 120
+
+    @database_sync_to_async
+    def _can_see_presence(self, user_id):
+        from apps.profiles.models import Profile
+        from apps.profiles.permissions import can_view_status
+
+        profile = Profile.objects.filter(user_id=user_id).first()
+        return bool(profile and can_view_status(self.user.id, profile))
+
+    @database_sync_to_async
+    def _serialize_message(self, message_id):
+        from types import SimpleNamespace
+
+        from .models import Message
+        from .permissions import ensure_conversation_participant, is_blocked_either_direction
+        from .serializers import MessageSerializer
+
+        message = Message.objects.select_related("conversation").filter(pk=message_id).first()
+        if not message:
+            return None
+        ensure_conversation_participant(message.conversation, self.user.id)
+        if is_blocked_either_direction(self.user.id, message.conversation.other_user_id(self.user.id)):
+            return None
+        if message.deleted_for.filter(user_id=self.user.id).exists():
+            return None
+        request = SimpleNamespace(user=self.user, build_absolute_uri=lambda url: url)
+        return MessageSerializer(message, context={"request": request}).data

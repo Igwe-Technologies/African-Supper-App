@@ -106,6 +106,9 @@ class RegistrationVerifySerializer(DeviceContextSerializer):
     )
     country_id = serializers.UUIDField(required=False)
 
+    validate_country_id = RegistrationRequestSerializer.validate_country_id
+    validate_email = RegistrationRequestSerializer.validate_email
+
 
 # ---------------------------------------------------------------------------
 # OTP request/verify (also reused for OTP-based login)

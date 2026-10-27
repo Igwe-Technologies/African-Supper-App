@@ -6,11 +6,12 @@ independently unit-testable and reusable (e.g. the same
 password reset - only `purpose` differs).
 """
 
-import random
+import secrets
 import string
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.utils import timezone
 from rest_framework_simplejwt.tokens import RefreshToken
 
@@ -34,10 +35,10 @@ class OTPVerificationError(Exception):
 
 def _generate_code() -> str:
     length = getattr(settings, "OTP_CODE_LENGTH", 6)
-    return "".join(random.choices(string.digits, k=length))
+    return "".join([secrets.choice(string.digits) for _ in range(length)])
 
 
-def issue_otp(*, purpose: str, phone_number: str = "", email: str = "", user=None) -> OTPCode:
+def _issue_otp_locked(*, purpose: str, phone_number: str = "", email: str = "", user=None) -> OTPCode:
     """Create a new OTP row, invalidate prior unused OTPs of the same
     purpose+destination (so only the latest code is ever valid), and
     dispatch it via the configured provider.
@@ -80,8 +81,8 @@ def issue_otp(*, purpose: str, phone_number: str = "", email: str = "", user=Non
     otp.set_code(raw_code)
     otp.save()
 
-    provider = get_otp_provider()
     try:
+        provider = get_otp_provider()
         if channel == OTPChannel.SMS:
             provider.send_sms(phone_number, raw_code)
         else:
@@ -93,12 +94,14 @@ def issue_otp(*, purpose: str, phone_number: str = "", email: str = "", user=Non
     return otp
 
 
-def verify_otp(*, purpose: str, code: str, phone_number: str = "", email: str = "") -> OTPCode:
+def verify_otp(*, purpose: str, code: str, phone_number: str = "", email: str = "", user=None) -> OTPCode:
     """Validate a submitted OTP code. Raises OTPVerificationError with a
     user-facing message on any failure (not found/expired/wrong code/too
     many attempts) per US-2.2's acceptance criteria.
     """
     qs = OTPCode.objects.filter(purpose=purpose, is_used=False)
+    if user is not None:
+        qs = qs.filter(user=user)
     if phone_number:
         qs = qs.filter(phone_number=phone_number)
     elif email:
@@ -106,38 +109,25 @@ def verify_otp(*, purpose: str, code: str, phone_number: str = "", email: str = 
     else:
         raise ValueError("verify_otp requires phone_number or email")
 
-    otp = qs.order_by("-created_at").first()
-    if otp is None:
-        raise OTPVerificationError("No pending verification code found. Please request a new one.")
-
-    if otp.is_expired:
-        otp.is_used = True
-        otp.save(update_fields=["is_used"])
-        raise OTPVerificationError("This code has expired. Please request a new one.")
-
-    if otp.attempts >= settings.OTP_MAX_ATTEMPTS:
-        otp.is_used = True
-        otp.save(update_fields=["is_used"])
-        raise OTPVerificationError("Too many incorrect attempts. Please request a new one.")
-
-    if not otp.check_code(code):
-        otp.attempts += 1
-        otp.save(update_fields=["attempts"])
-        remaining = otp.attempts_remaining
-        if remaining <= 0:
+    error = None
+    with transaction.atomic():
+        otp = qs.select_for_update().order_by("-created_at").first()
+        if otp is None:
+            error = OTPVerificationError("No pending verification code found. Please request a new one.")
+        elif otp.is_expired or otp.attempts >= settings.OTP_MAX_ATTEMPTS:
             otp.is_used = True
             otp.save(update_fields=["is_used"])
-            raise OTPVerificationError(
-                "Too many incorrect attempts. Please request a new one.",
-                attempts_remaining=0,
-            )
-        raise OTPVerificationError(
-            f"Incorrect code. {remaining} attempt(s) remaining.",
-            attempts_remaining=remaining,
-        )
-
-    otp.is_used = True
-    otp.save(update_fields=["is_used"])
+            error = OTPVerificationError("Code expired or attempts exhausted. Please request a new one.")
+        elif not otp.check_code(code):
+            otp.attempts += 1
+            otp.is_used = otp.attempts >= settings.OTP_MAX_ATTEMPTS
+            otp.save(update_fields=["attempts", "is_used"])
+            error = OTPVerificationError("Incorrect code.", attempts_remaining=otp.attempts_remaining)
+        else:
+            otp.is_used = True
+            otp.save(update_fields=["is_used"])
+    if error:
+        raise error
     return otp
 
 
@@ -151,25 +141,38 @@ def issue_tokens_for_device(
     consistent, revocable session record instead of duplicating token
     issuance logic.
     """
-    refresh = RefreshToken.for_user(user)
-    access = refresh.access_token
+    with transaction.atomic():
+        # Lock the user even when a device row does not exist yet.
+        user = User.objects.select_for_update().get(pk=user.pk, is_active=True)
+        device, _ = Device.objects.get_or_create(
+            user=user, device_id=device_id, defaults={"platform": platform}
+        )
+        device.revoke()
+        device.session_key = secrets.token_hex(32)
+        device.platform = platform
+        device.device_name = device_name
+        device.push_token = push_token
+        device.last_ip = ip
+        device.last_seen_at = timezone.now()
+        device.is_revoked = False
+        device.revoked_at = None
+        refresh = RefreshToken.for_user(user)
+        refresh["session_id"] = str(device.id)
+        refresh["session_key"] = device.session_key
+        device.refresh_token_jti = str(refresh["jti"])
+        device.save()
+        user.last_login_at = timezone.now()
+        user.save(update_fields=["last_login_at"])
+    return str(refresh.access_token), str(refresh), device
 
-    device, _created = Device.objects.update_or_create(
-        user=user,
-        device_id=device_id,
-        defaults={
-            "platform": platform,
-            "device_name": device_name,
-            "push_token": push_token,
-            "refresh_token_jti": str(refresh["jti"]),
-            "last_ip": ip,
-            "last_seen_at": timezone.now(),
-            "is_revoked": False,
-            "revoked_at": None,
-        },
-    )
 
-    user.last_login_at = timezone.now()
-    user.save(update_fields=["last_login_at"])
+@transaction.atomic
+def issue_otp(*, purpose: str, phone_number: str = "", email: str = "", user=None):
+    from django.utils.crypto import salted_hmac
 
-    return str(access), str(refresh), device
+    from .models import OTPGate
+
+    key = salted_hmac("otp-issuance", purpose + ":" + (phone_number or email)).hexdigest()
+    gate, _ = OTPGate.objects.get_or_create(key=key)
+    OTPGate.objects.select_for_update().get(pk=gate.pk)
+    return _issue_otp_locked(purpose=purpose, phone_number=phone_number, email=email, user=user)
