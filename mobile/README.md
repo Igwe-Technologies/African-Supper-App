@@ -1,18 +1,44 @@
-# Mobile client — early integration build
+# Sankofa Connect frontend
 
-Flutter source for Android/iOS. This is a first integration client, not a finished store release. It supports password sign-in, SMS registration, text chat via polling, private post creation, marketplace browsing, groups, invitations, private inboxes and privacy controls. Tokens stay in memory; users sign in again after the process exits. No advertising/tracking SDK or automatic contact upload is included.
+Flutter 3.24.5 / Dart 3.5 client for the Django API. The generic placeholder list has been replaced with feature-specific screens. No demo accounts, fabricated balances or mock production data are included.
 
-With Flutter installed:
+## Connected screens
+
+- Phone/email password and OTP login, SMS registration, password reset and reactivation.
+- Conversations, direct chat, WebSocket updates/typing with polling fallback, earlier-message pagination, replies, edits, forwarding, reactions, read receipts and deletion. File-picker attachments and authenticated image preview / explicit export of other file types.
+- Posts and text stories with explicit audience controls, likes, comments and reporting. Stories expire after 24 hours; the backend does not yet support story media.
+- Listings, draft/published visibility, stock/price/currency editing, order requests, seller acceptance, buyer receipt confirmation and cancellation. Order submission keeps its idempotency key on retries. No checkout payment is claimed.
+- Business profiles, group creation/rename/delete, invitations, membership management and text group messages.
+- Date/time reminder editor, reminder management, notification inbox and read state. Reminders use UTC over the API and local time on screen. Device push is not implemented in the backend.
+- Profile details, usernames, avatar upload/removal, country selection, contact search/add/rename/remove, manual opt-in phone matching, privacy controls, blocking and session revocation.
+- Email verification, password change, deactivation, OTP-verified account deletion and paginated export of the backend's supported data resources.
+- Wallet balances/history, capability-gated internal transfers and gift catalogue. Transfers remain disabled by default. Deposits, withdrawals, gift sending and live call media remain unavailable.
+- Own reports, call invitation history, and permission-gated staff moderation / aggregate analytics.
+
+## Configure and run
 
 ```sh
 cd mobile
-flutter create --platforms=android,ios --project-name=sankofa_connect .
 flutter pub get
-flutter analyze
+flutter create --platforms=android,ios,web --org=org.sankofa --project-name=sankofa_connect .
+flutter analyze --no-fatal-infos
 flutter test
 flutter run --dart-define=API_BASE_URL=https://YOUR-SERVER/api/v1/
 ```
 
-Add Android Internet permission in the generated main manifest before a release build. Use your registered bundle/application IDs and signing configuration. HTTPS is required outside debug localhost/emulator builds. Do not disable certificate validation. For Android emulator development, use `http://10.0.2.2:8000/api/v1/` and an explicitly debug-only cleartext network policy.
+`API_BASE_URL` must include the API prefix and use HTTPS in release builds. There is deliberately no hard-coded live URL. The owner chose to configure it later. Debug localhost, 127.0.0.1 and Android emulator 10.0.2.2 may use HTTP; enable cleartext only in the Android debug manifest if needed. WebSocket connections use the same server origin at `/ws/messaging/`.
 
-Still required before release: native platform/signing setup, Flutter SDK validation, complete pagination and offline synchronization, call media transport, attachment UI, payment-provider UI, device push delivery, accessibility/device QA and full account-data workflows in the UI. Live calls/payments are deliberately not simulated.
+For web, host the compiled app on the same origin as the API, or configure the backend's exact CORS allowlist for the frontend origin. Do not enable wildcard authenticated CORS. Proxy `/api/v1/` to Django and `/ws/messaging/` to ASGI, with WebSocket upgrade headers. Remove or redact query strings from proxy/access logs because the existing socket protocol uses short-lived access tokens during its handshake.
+
+```sh
+flutter build web --release --pwa-strategy=none \
+  --dart-define=API_BASE_URL=https://YOUR-SERVER/api/v1/
+```
+
+No offline service worker is enabled. Serve the web shell with `Cache-Control: no-store`; do not cache API/media responses. Configure TLS, the real app identifier and store signing before a release. Android needs `android.permission.INTERNET` in the main manifest; set `android:allowBackup="false"` and avoid broad storage/contact permissions. The OS file picker is used instead of scanning device storage or contacts.
+
+## Privacy and verification
+
+Tokens and private responses are memory-only. No analytics or advertising SDKs are included. API pagination and private downloads reject cross-origin URLs and redirects before credentials can leave the configured server. Revoked sessions return to sign-in and clear the image cache. Saving/sharing a file is an explicit user action that makes a copy outside the app.
+
+CI runs Dart formatting, Flutter analysis, client/widget tests and a release web compilation. The downloadable CI artifact has no server URL and is not a deployment. Backend contract tests cover privacy-masked identities, group member access and permission/capability flags. Native device behavior, file sharing, real OTP delivery, production WebSockets/proxies and accessibility still need staging/device verification. Native iOS signing and App Store/Play Store publication are not performed.

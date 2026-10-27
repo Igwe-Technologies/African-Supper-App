@@ -30,6 +30,7 @@ class SankofaApi extends ChangeNotifier {
   final String deviceId = const Uuid().v4();
   String? _access, _refresh;
   Future<void>? _refreshing;
+  int _sessionGeneration = 0;
   Json me = {};
   List<Json> countries = [];
   bool get signedIn => _access != null;
@@ -76,6 +77,7 @@ class SankofaApi extends ChangeNotifier {
 
   Future<http.Response> _send(String path, http.BaseRequest Function(Uri) make,
       {bool auth = true, bool retry = true}) async {
+    final generation = _sessionGeneration;
     final request = make(resolve(path))..followRedirects = false;
     request.headers['Accept'] = 'application/json';
     if (auth && _access != null)
@@ -84,6 +86,9 @@ class SankofaApi extends ChangeNotifier {
       final response = await http.Response.fromStream(
               await _client.send(request).timeout(const Duration(seconds: 30)))
           .timeout(const Duration(seconds: 60));
+      if (auth && generation != _sessionGeneration) {
+        throw ApiException("Your session changed. Please sign in again.");
+      }
       if (response.statusCode == 401 && auth && retry && _refresh != null) {
         _refreshing ??= _rotate();
         try {
@@ -134,12 +139,15 @@ class SankofaApi extends ChangeNotifier {
   }
 
   Future<void> _rotate() async {
+    final generation = _sessionGeneration;
     try {
       final data = await request('auth/token/refresh/',
           method: 'POST',
           data: {'refresh': _refresh},
           auth: false,
           retry: false);
+      if (generation != _sessionGeneration)
+        throw ApiException('Your session ended.');
       _access = data['access'];
       _refresh = data['refresh'];
     } on ApiException catch (e) {
@@ -173,6 +181,7 @@ class SankofaApi extends ChangeNotifier {
   }
 
   void clear() {
+    _sessionGeneration++;
     _access = null;
     _refresh = null;
     me = {};
@@ -209,6 +218,17 @@ class SankofaApi extends ChangeNotifier {
           ..files.add(http.MultipartFile.fromBytes(field, bytes,
               filename: name, contentType: MediaType.parse(mime))));
     return jsonDecode(response.body);
+  }
+
+  Future<Uri> messagingSocket() async {
+    await request('auth/me/'); // Refresh expired access before the handshake.
+    if (!signedIn) throw ApiException('Please sign in again.');
+    final base = resolve('');
+    return base.replace(
+        scheme: base.scheme == 'https' ? 'wss' : 'ws',
+        path: '/ws/messaging/',
+        queryParameters: {'token': _access!},
+        fragment: '');
   }
 
   Future<Uint8List> download(String path) async =>

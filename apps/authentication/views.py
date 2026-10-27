@@ -463,15 +463,7 @@ class EmailVerifyConfirmView(APIView):
         except IntegrityError:
             return Response({"detail": "Email unavailable.", "code": "email_taken"}, status=409)
 
-        data = dict(UserPublicSerializer(request.user).data)
-        data["capabilities"] = {
-            "moderation": request.user.has_perm("moderation.view_report"),
-            "moderation_change": request.user.has_perm("moderation.change_report"),
-            "hide_posts": request.user.has_perm("social.change_post"),
-            "hide_listings": request.user.has_perm("marketplace.change_listing"),
-            "analytics": request.user.is_superuser,
-        }
-        return Response(data, status=status.HTTP_200_OK)
+        return Response(UserPublicSerializer(request.user).data, status=status.HTTP_200_OK)
 
 
 # ---------------------------------------------------------------------------

@@ -12,7 +12,7 @@ This branch fixes the audited backend defects and adds working backend foundatio
 
 ## Engineering still required
 
-- Compile/analyze/test the Flutter integration client with the Flutter SDK; generate native Android/iOS targets. Complete media attachments, calls, payment screens, pagination/offline synchronization, notifications and account-data UI. This environment has no Flutter/Dart SDK; mobile changes are unverified source.
+- Configure the deployed API URL and verify the connected Flutter screens on real devices. Native signing, offline synchronization, built-in audio/video playback and recording, call media and device push remain. The frontend now implements pagination, file attachments, account-data controls and the working backend flows; see frontend-coverage.md and mobile/README.md. CI validates the client separately.
 - PostgreSQL/Redis concurrency and multi-worker tests plus full Docker/staging execution. Local checks use SQLite/in-memory backends; the workflow is configured for PostgreSQL. Local package installation for PostgreSQL was blocked by environment permissions.
 - Full portable data archive covering all product records/files, backup erasure and legal-hold workflows. Current export covers profile, authored posts, sent message text and contacts.
 - Independent security assessment; robust upload malware scanning; end-to-end encryption if required (not currently implemented); native permission/accessibility/device testing.

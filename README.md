@@ -49,3 +49,7 @@ The backend workflow runs checks against PostgreSQL. The Flutter client has sepa
 The confirmed product roadmap, including Afri Remind, Family Center and the **70/20/10** creator allocation, is preserved in [Product Master Plan](docs/product-master-plan.md). Gift sending remains unavailable until this split and its settlement rules are implemented.
 
 Read [deployment](docs/deployment.md), [security](docs/security.md), [API overview](docs/api.md), and [remaining work](docs/remaining-work.md) before use. No claim of end-to-end encryption, audited financial compliance, or production readiness is made.
+
+## Connected frontend
+
+See [mobile/README.md](mobile/README.md) for the Flutter client and [frontend coverage](docs/frontend-coverage.md) for supported screens and integration boundaries. Set `API_BASE_URL` when building for your server.

@@ -68,6 +68,14 @@ class MarketPage extends StatefulWidget {
 }
 
 class _MarketState extends State<MarketPage> {
+  @override
+  void initState() {
+    super.initState();
+    widget.api.allCountries().then((_) {
+      if (mounted) setState(() {});
+    }).catchError((_) {});
+  }
+
   final list = GlobalKey<PageListState>();
   @override
   Widget build(BuildContext c) => Stack(children: [

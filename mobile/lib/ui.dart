@@ -165,6 +165,42 @@ class PageListState extends State<PageList> {
     }
   }
 
+  void messageEvent(String type, Json payload) {
+    if (!mounted) return;
+    setState(() {
+      if (type == 'chat.message' ||
+          type == 'chat.message_edited' ||
+          type == 'chat.reaction') {
+        final index = items.indexWhere((m) => m['id'] == payload['id']);
+        if (index >= 0) {
+          items[index] = payload;
+        } else if (type == 'chat.message') {
+          items.add(payload);
+        }
+      } else if (type == 'chat.message_deleted') {
+        items = items
+            .map((m) => m['id'] == payload['message_id']
+                ? {
+                    ...m,
+                    'is_deleted': true,
+                    'body': '',
+                    'attachment': null,
+                    'reply_to': null,
+                    'reactions': []
+                  }
+                : m)
+            .toList();
+      } else if (type == 'chat.status') {
+        final ids = payload['message_ids'] as List? ?? [];
+        items = items
+            .map((m) => m['is_mine'] == true && ids.contains(m['id'])
+                ? {...m, 'status': payload['status']}
+                : m)
+            .toList();
+      }
+    });
+  }
+
   Future<void> more() async {
     if (busy || next == null) return;
     setState(() => busy = true);

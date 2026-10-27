@@ -123,10 +123,15 @@ class ProfileEditor extends StatefulWidget {
 
 class _ProfileEditorState extends State<ProfileEditor> {
   late Json p = widget.profile;
+  int avatarRevision = 0;
   bool busy = false;
   Future<void> reload() async {
     final d = obj(await widget.api.request('profiles/me/'));
-    if (mounted) setState(() => p = d);
+    if (mounted)
+      setState(() {
+        p = d;
+        avatarRevision++;
+      });
   }
 
   Future<void> avatar() async {
@@ -155,7 +160,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
           SizedBox(
               height: 180,
               child: PrivateImage(
-                  key: ValueKey(p['avatar_url']),
+                  key: ValueKey('${p['avatar_url']}-$avatarRevision'),
                   api: widget.api,
                   url: p['avatar_url'])),
         TextButton(

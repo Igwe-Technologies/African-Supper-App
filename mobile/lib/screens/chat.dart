@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'package:web_socket_channel/web_socket_channel.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:file_selector/file_selector.dart';
@@ -93,6 +95,80 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
   Timer? timer;
   bool sending = false, refreshing = false, foreground = true;
   Json? reply;
+  WebSocketChannel? socket;
+  StreamSubscription<dynamic>? socketSubscription;
+  bool connecting = false, connected = false, peerTyping = false;
+  Timer? typingExpiry;
+  DateTime lastTyping = DateTime.fromMillisecondsSinceEpoch(0);
+
+  Future<void> connectSocket() async {
+    if (widget.group ||
+        !foreground ||
+        connecting ||
+        socket != null ||
+        !widget.api.signedIn) return;
+    connecting = true;
+    try {
+      final uri = await widget.api.messagingSocket();
+      if (!mounted || !foreground) return;
+      final channel = WebSocketChannel.connect(uri);
+      socket = channel;
+      socketSubscription = channel.stream.listen((raw) {
+        if (!mounted || !foreground) return;
+        try {
+          final event = obj(jsonDecode(raw as String));
+          final payload = obj(event['payload']);
+          if (event['type'] == 'chat.joined') {
+            setState(() => connected = true);
+          } else if (event['type'] == 'chat.typing' &&
+              payload['user_id'] != widget.api.userId) {
+            setState(() => peerTyping = payload['is_typing'] == true);
+            typingExpiry?.cancel();
+            typingExpiry = Timer(const Duration(seconds: 5), () {
+              if (mounted) setState(() => peerTyping = false);
+            });
+          } else {
+            list.currentState?.messageEvent('${event['type']}', payload);
+          }
+        } catch (_) {
+          /* Ignore malformed frames without logging private data. */
+        }
+      }, onError: (_) => closeSocket(), onDone: closeSocket);
+      await channel.ready.timeout(const Duration(seconds: 10));
+      if (socket == channel && mounted && foreground)
+        channel.sink.add(jsonEncode(
+            {'action': 'join_conversation', 'conversation_id': widget.id}));
+    } catch (_) {
+      closeSocket();
+    } finally {
+      connecting = false;
+    }
+  }
+
+  void closeSocket() {
+    final old = socket;
+    socket = null;
+    socketSubscription?.cancel();
+    socketSubscription = null;
+    old?.sink.close();
+    if (mounted && connected)
+      setState(() {
+        connected = false;
+        peerTyping = false;
+      });
+  }
+
+  void typing(String value) {
+    if (!connected || DateTime.now().difference(lastTyping).inSeconds < 3)
+      return;
+    lastTyping = DateTime.now();
+    socket?.sink.add(jsonEncode({
+      'action': 'typing',
+      'conversation_id': widget.id,
+      'is_typing': value.isNotEmpty
+    }));
+  }
+
   String get path => widget.group
       ? 'groups/${widget.id}/messages/'
       : 'messaging/conversations/${widget.id}/messages/';
@@ -100,12 +176,16 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    connectSocket();
     timer = Timer.periodic(const Duration(seconds: 8), (_) => refresh());
   }
 
   @override
   void dispose() {
     timer?.cancel();
+    typingExpiry?.cancel();
+    connected = false;
+    closeSocket();
     WidgetsBinding.instance.removeObserver(this);
     text.dispose();
     super.dispose();
@@ -114,10 +194,17 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     foreground = state == AppLifecycleState.resumed;
-    if (foreground) refresh();
+    if (foreground) {
+      connectSocket();
+      refresh();
+    } else {
+      closeSocket();
+    }
   }
 
   Future<void> refresh() async {
+    if (foreground && mounted && (ModalRoute.of(context)?.isCurrent ?? false))
+      connectSocket();
     if (refreshing ||
         !foreground ||
         !mounted ||
@@ -220,10 +307,13 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
           PeoplePage(
               api: widget.api,
               select: (p) async {
-                await widget.api
+                final result = await widget.api
                     .request('${endpoint}forward/', method: 'POST', data: {
                   'recipient_user_ids': [p['user_id']]
                 });
+                if (rows(obj(result)['errors']).isNotEmpty)
+                  throw ApiException(
+                      'The recipient cannot receive this message.');
               }));
     } else if (v.startsWith('delete')) {
       if (!await confirm(
@@ -357,6 +447,16 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
               icon: const Icon(Icons.search))
       ],
       child: Column(children: [
+        if (!widget.group)
+          Padding(
+              padding: const EdgeInsets.all(6),
+              child: Text(
+                  peerTyping
+                      ? 'Typing…'
+                      : connected
+                          ? 'Connected'
+                          : 'Checking for messages periodically',
+                  style: const TextStyle(fontSize: 11, color: teal))),
         Expanded(
             child: PageList(
                 key: list,
@@ -399,6 +499,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                   Expanded(
                       child: TextField(
                           controller: text,
+                          onChanged: typing,
                           enabled: !sending,
                           minLines: 1,
                           maxLines: 5,

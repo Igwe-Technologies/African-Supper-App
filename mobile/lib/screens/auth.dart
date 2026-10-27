@@ -87,6 +87,37 @@ class _LoginState extends State<LoginPage> {
     });
   }
 
+  Future<void> reactivate() async {
+    String number = '';
+    final sent = await edit(context,
+        title: 'Reactivate account',
+        action: 'Send code',
+        fields: const [
+          Field('phone_number', 'Registered phone number',
+              type: TextInputType.phone)
+        ], save: (d) async {
+      number = d['phone_number'];
+      await widget.api.request('auth/account/reactivate/request/',
+          method: 'POST', data: d, auth: false);
+    });
+    if (!sent || !mounted) return;
+    Json? verification;
+    final ok = await edit(context,
+        title: 'Verify your phone',
+        action: 'Reactivate',
+        fields: const [Field('code', 'SMS verification code', max: 10)],
+        save: (d) async {
+      // Authentication notifies the root after this form has closed.
+      verification = {...d, 'phone_number': number};
+    });
+    if (ok && mounted && verification != null) {
+      await attempt(
+          context,
+          () => widget.api
+              .authenticate('auth/account/reactivate/confirm/', verification!));
+    }
+  }
+
   void change(String v) => setState(() {
         mode = v;
         sent = false;
@@ -208,6 +239,9 @@ class _LoginState extends State<LoginPage> {
                               TextButton(
                                   onPressed: busy ? null : reset,
                                   child: const Text('Forgot password?')),
+                            TextButton(
+                                onPressed: busy ? null : reactivate,
+                                child: const Text('Reactivate an account')),
                             Wrap(alignment: WrapAlignment.center, children: [
                               TextButton(
                                   onPressed: busy
