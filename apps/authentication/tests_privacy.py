@@ -87,7 +87,9 @@ class PrivacyRegressionTests(APITestCase):
         self.client.force_authenticate(self.b)
         r = self.client.get(url)
         self.assertEqual(r.status_code, 200)
-        r.close()
+        # Consume through the test client's wrapper so response cleanup preserves
+        # the surrounding test transaction, including on PostgreSQL.
+        self.assertEqual(b"".join(r.streaming_content), b"private")
 
     def test_deleted_attachment_not_serialized_or_downloadable(self):
         m, f = self.attachment()
