@@ -1,0 +1,32 @@
+name: Flutter
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart format lib test
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+      - name: Prepare web platform
+        run: flutter create --platforms=web --project-name=sankofa_connect .
+      - name: Compile web client (server URL is configured for deployment)
+        run: flutter build web --release --pwa-strategy=none
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sankofa-web-unconfigured
+          path: mobile/build/web
+          retention-days: 7

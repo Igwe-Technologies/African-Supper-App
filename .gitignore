@@ -12,3 +12,10 @@ media/
 .vscode/
 .idea/
 .DS_Store
+
+# Flutter generated files
+mobile/.dart_tool/
+mobile/build/
+mobile/.flutter-plugins*
+mobile/android/.gradle/
+mobile/android/local.properties

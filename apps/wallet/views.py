@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.conf import settings
 from django.db.models import Q
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
@@ -32,6 +33,10 @@ class WalletViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         return Wallet.objects.filter(user=self.request.user).order_by("created_at")
+
+    @action(detail=False, methods=["get"])
+    def capabilities(self, request):
+        return Response({"transfers_enabled": bool(getattr(settings, "WALLET_TRANSFERS_ENABLED", False))})
 
     @action(detail=False, methods=["post"])
     def send(self, request):
