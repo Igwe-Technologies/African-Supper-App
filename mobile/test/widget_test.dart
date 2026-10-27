@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sankofa_connect/main.dart';
+
 void main() {
   testWidgets('Starts at sign in, without requesting contacts', (tester) async {
     await tester.pumpWidget(const SankofaApp());

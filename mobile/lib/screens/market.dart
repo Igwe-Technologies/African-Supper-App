@@ -4,17 +4,389 @@ import '../api.dart';
 import '../ui.dart';
 import 'community.dart';
 import 'people.dart';
-Future<bool> listingForm(BuildContext c,SankofaApi api,[Json? p])async{
- final countries=await api.allCountries();final currencies=<String,String>{for(final c in countries)if(c['default_currency']!=null)'${c['default_currency']['id']}':'${c['default_currency']['code']}'};if(!c.mounted)return false;if(currencies.isEmpty){notice(c,'No active currencies are configured.');return false;}
- return edit(c,title:p==null?'Create listing':'Edit listing',description:'Listings start as drafts. Publish when your price and stock are ready.',fields:[Field('title','Item name',initial:'${p?['title']??''}'),Field('description','Description',initial:'${p?['description']??''}',required:false,max:4000,lines:4),Field('price','Price per item',initial:'${p?['price']??''}',type:const TextInputType.numberWithOptions(decimal:true),validate:(v)=>RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(v)?null:'Enter an amount with up to two decimals'),Field('currency','Currency',initial:'${p?['currency']??currencies.keys.first}',options:currencies),Field('stock','Available quantity',initial:'${p?['stock']??1}',type:TextInputType.number,validate:(v)=>int.tryParse(v)!=null&&int.parse(v)>=0?null:'Enter a whole number, 0 or more'),Field('is_published','Visibility',initial:'${p?['is_published']??false}',options:const{'false':'Draft · only you','true':'Published · marketplace'})],save:(d)async{await api.request('marketplace/listings/${p==null?'':'${p['id']}/'}',method:p==null?'POST':'PATCH',data:{...d,'stock':int.parse(d['stock']),'is_published':d['is_published']=='true'});});
+
+Future<bool> listingForm(BuildContext c, SankofaApi api, [Json? p]) async {
+  final countries = await api.allCountries();
+  final currencies = <String, String>{
+    for (final c in countries)
+      if (c['default_currency'] != null)
+        '${c['default_currency']['id']}': '${c['default_currency']['code']}'
+  };
+  if (!c.mounted) return false;
+  if (currencies.isEmpty) {
+    notice(c, 'No active currencies are configured.');
+    return false;
+  }
+  return edit(c,
+      title: p == null ? 'Create listing' : 'Edit listing',
+      description:
+          'Listings start as drafts. Publish when your price and stock are ready.',
+      fields: [
+        Field('title', 'Item name', initial: '${p?['title'] ?? ''}'),
+        Field('description', 'Description',
+            initial: '${p?['description'] ?? ''}',
+            required: false,
+            max: 4000,
+            lines: 4),
+        Field('price', 'Price per item',
+            initial: '${p?['price'] ?? ''}',
+            type: const TextInputType.numberWithOptions(decimal: true),
+            validate: (v) => RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(v)
+                ? null
+                : 'Enter an amount with up to two decimals'),
+        Field('currency', 'Currency',
+            initial: '${p?['currency'] ?? currencies.keys.first}',
+            options: currencies),
+        Field('stock', 'Available quantity',
+            initial: '${p?['stock'] ?? 1}',
+            type: TextInputType.number,
+            validate: (v) => int.tryParse(v) != null && int.parse(v) >= 0
+                ? null
+                : 'Enter a whole number, 0 or more'),
+        Field('is_published', 'Visibility',
+            initial: '${p?['is_published'] ?? false}',
+            options: const {
+              'false': 'Draft · only you',
+              'true': 'Published · marketplace'
+            })
+      ], save: (d) async {
+    await api.request('marketplace/listings/${p == null ? '' : '${p['id']}/'}',
+        method: p == null ? 'POST' : 'PATCH',
+        data: {
+          ...d,
+          'stock': int.parse(d['stock']),
+          'is_published': d['is_published'] == 'true'
+        });
+  });
 }
-class MarketPage extends StatefulWidget{const MarketPage({super.key,required this.api});final SankofaApi api;@override State<MarketPage> createState()=>_MarketState();}
-class _MarketState extends State<MarketPage>{final list=GlobalKey<PageListState>();@override Widget build(BuildContext c)=>Stack(children:[PageList(key:list,api:widget.api,path:'marketplace/listings/',header:Row(children:[Expanded(child:Text('Discover something local',style:Theme.of(c).textTheme.titleLarge)),TextButton(onPressed:()=>go(c,OrdersPage(api:widget.api)),child:const Text('Orders'))]),empty:'Your local marketplace',hint:'Create a listing to offer something to your community.',tile:(p,reload)=>Card(child:ListTile(contentPadding:const EdgeInsets.all(18),leading:Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:gold.withOpacity(.15),borderRadius:BorderRadius.circular(12)),child:const Icon(Icons.shopping_bag_outlined,color:navy)),title:Text('${p['title']}',style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text('${widget.api.currency(p['currency'])} ${p['price']}\n${p['stock']} available${p['is_published']==true?'':' · Draft'}'),isThreeLine:true,onTap:()async{await go(c,ListingPage(api:widget.api,id:p['id']));reload();}))),Positioned(right:20,bottom:20,child:FloatingActionButton.extended(onPressed:()=>attempt(c,()async{if(await listingForm(c,widget.api))list.currentState?.reload();}),icon:const Icon(Icons.add),label:const Text('Sell something')))]);}
-class ListingPage extends StatefulWidget{const ListingPage({super.key,required this.api,required this.id});final SankofaApi api;final String id;@override State<ListingPage> createState()=>_ListingState();}
-class _ListingState extends State<ListingPage>{Json? p;String? error;@override void initState(){super.initState();load();}Future<void> load()async{try{final d=obj(await widget.api.request('marketplace/listings/${widget.id}/'));if(mounted)setState((){p=d;error=null;});}catch(e){if(mounted)setState(()=>error='$e');}}
- Future<void> order()async{final key=const Uuid().v4();String? quantity;final ok=await edit(context,title:'Request an order',action:'Place order request',description:'${p!['title']} · ${widget.api.currency(p!['currency'])} ${p!['price']} each. This reserves stock. No payment is taken. The seller must accept.',fields:[Field('quantity','Quantity',initial:'1',type:TextInputType.number,validate:(v)=>int.tryParse(v)!=null&&int.parse(v)>0&&int.parse(v)<=1000?null:'Choose 1–1000')],save:(d)async{quantity??=d['quantity'];if(quantity!=d['quantity'])throw ApiException('An order may already have been submitted. Check Orders before changing the quantity.');await widget.api.request('orders/',method:'POST',data:{'listing':widget.id,'quantity':int.parse(d['quantity']),'idempotency_key':key});});if(ok&&mounted){notice(context,'Order requested. Track it in Orders.');await load();}}
- @override Widget build(BuildContext c)=>Frame(title:'Listing',child:p==null?Center(child:error==null?const CircularProgressIndicator():TextButton(onPressed:load,child:Text(error!))):ListView(padding:const EdgeInsets.all(24),children:[Container(height:140,decoration:BoxDecoration(color:gold.withOpacity(.12),borderRadius:BorderRadius.circular(24)),child:const Icon(Icons.storefront_outlined,size:64,color:navy)),const SizedBox(height:24),Text('${p!['title']}',style:Theme.of(c).textTheme.headlineMedium),Text('${widget.api.currency(p!['currency'])} ${p!['price']}',style:const TextStyle(fontSize:24,color:teal,fontWeight:FontWeight.bold)),const SizedBox(height:16),Text('${p!['description']}',style:const TextStyle(height:1.6)),const SizedBox(height:16),Text('${p!['stock']} in stock'),const SizedBox(height:24),if(p!['owner']==widget.api.userId)...[FilledButton(onPressed:()=>attempt(c,()async{if(await listingForm(c,widget.api,p))await load();}),child:const Text('Edit listing')),TextButton(onPressed:()async{if(await confirm(c,'Remove listing?','Existing orders remain in your history.')&&c.mounted)await attempt(c,()async{await widget.api.request('marketplace/listings/${widget.id}/',method:'DELETE');if(c.mounted)Navigator.pop(c);});},child:const Text('Remove listing'))]else...[FilledButton(onPressed:p!['stock']>0&&p!['is_published']==true?order:null,child:Text(p!['stock']>0?'Request order':'Out of stock')),OutlinedButton(onPressed:()=>go(c,PersonPage(api:widget.api,id:p!['owner'])),child:const Text('View seller')),TextButton(onPressed:()=>report(c,widget.api,'listing',widget.id),child:const Text('Report listing'))]]));
+
+class MarketPage extends StatefulWidget {
+  const MarketPage({super.key, required this.api});
+  final SankofaApi api;
+  @override
+  State<MarketPage> createState() => _MarketState();
 }
-class OrdersPage extends StatelessWidget{const OrdersPage({super.key,required this.api});final SankofaApi api;@override Widget build(BuildContext c)=>Frame(title:'Orders',child:PageList(api:api,path:'orders/',empty:'No orders yet',hint:'Your purchases and sales will appear here.',header:const Note('Order requests reserve stock. Payments are not processed in the app yet.'),tile:(o,reload)=>Card(child:Padding(padding:const EdgeInsets.all(18),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('${o['listing_title']??'Order'}',style:Theme.of(c).textTheme.titleMedium),Text('${o['buyer']==api.userId?'Purchase':'Sale'} · ${o['status']}'),Text('${o['quantity']} items · ${api.currency(o['currency'])} ${o['total']}'),Text(dateLabel(o['created_at'])),Wrap(children:[for(final status in[if(o['status']=='pending'&&o['seller']==api.userId)'accepted',if(o['status']=='accepted'&&o['buyer']==api.userId)'completed',if(['pending','accepted'].contains(o['status']))'cancelled'])TextButton(onPressed:()async{if(await confirm(c,'${{'accepted':'Accept order','completed':'Confirm receipt','cancelled':'Cancel order'}[status]}?',status=='completed'?'Confirm only after you have received your items.':status=='cancelled'?'The reserved stock becomes available again.':'You agree to fulfil this order.')&&c.mounted)await attempt(c,()async{await api.request('orders/${o['id']}/transition/',method:'POST',data:{'status':status});reload();});},child:Text('${{'accepted':'Accept','completed':'Received','cancelled':'Cancel'}[status]}'))])]))));}
-class BusinessesPage extends StatefulWidget{const BusinessesPage({super.key,required this.api});final SankofaApi api;@override State<BusinessesPage> createState()=>_BusinessState();}
-class _BusinessState extends State<BusinessesPage>{final list=GlobalKey<PageListState>();Future<void> form([Json? b])async{if(await edit(context,title:b==null?'Create business':'Edit business',fields:[Field('name','Business name',initial:'${b?['name']??''}'),Field('description','About your business',initial:'${b?['description']??''}',required:false,lines:5,max:4000),Field('is_published','Visibility',initial:'${b?['is_published']??false}',options:const{'false':'Draft','true':'Published'})],save:(d)async{await widget.api.request('businesses/${b==null?'':'${b['id']}/'}',method:b==null?'POST':'PATCH',data:{...d,'is_published':d['is_published']=='true'});}))list.currentState?.reload();}@override Widget build(BuildContext c)=>Frame(title:'Businesses',fab:FloatingActionButton.extended(onPressed:()=>form(),icon:const Icon(Icons.add),label:const Text('Add business')),child:PageList(key:list,api:widget.api,path:'businesses/',tile:(b,reload)=>Card(child:Padding(padding:const EdgeInsets.all(18),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('${b['name']}',style:Theme.of(c).textTheme.titleLarge),if(b['is_verified']==true)const Chip(label:Text('Verified')),Text('${b['description']}'),if(b['owner']==widget.api.userId)Wrap(children:[TextButton(onPressed:()=>form(b),child:Text(b['is_published']==true?'Edit published business':'Edit draft')),TextButton(onPressed:()async{if(await confirm(c,'Delete business?','This business profile will be removed.')&&c.mounted)await attempt(c,()async{await widget.api.request('businesses/${b['id']}/',method:'DELETE');reload();});},child:const Text('Delete'))])])))));}
+
+class _MarketState extends State<MarketPage> {
+  final list = GlobalKey<PageListState>();
+  @override
+  Widget build(BuildContext c) => Stack(children: [
+        PageList(
+            key: list,
+            api: widget.api,
+            path: 'marketplace/listings/',
+            header: Row(children: [
+              Expanded(
+                  child: Text('Discover something local',
+                      style: Theme.of(c).textTheme.titleLarge)),
+              TextButton(
+                  onPressed: () => go(c, OrdersPage(api: widget.api)),
+                  child: const Text('Orders'))
+            ]),
+            empty: 'Your local marketplace',
+            hint: 'Create a listing to offer something to your community.',
+            tile: (p, reload) => Card(
+                child: ListTile(
+                    contentPadding: const EdgeInsets.all(18),
+                    leading: Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                            color: gold.withOpacity(.15),
+                            borderRadius: BorderRadius.circular(12)),
+                        child: const Icon(Icons.shopping_bag_outlined,
+                            color: navy)),
+                    title: Text('${p['title']}',
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text(
+                        '${widget.api.currency(p['currency'])} ${p['price']}\n${p['stock']} available${p['is_published'] == true ? '' : ' · Draft'}'),
+                    isThreeLine: true,
+                    onTap: () async {
+                      await go(c, ListingPage(api: widget.api, id: p['id']));
+                      reload();
+                    }))),
+        Positioned(
+            right: 20,
+            bottom: 20,
+            child: FloatingActionButton.extended(
+                onPressed: () => attempt(c, () async {
+                      if (await listingForm(c, widget.api))
+                        list.currentState?.reload();
+                    }),
+                icon: const Icon(Icons.add),
+                label: const Text('Sell something')))
+      ]);
+}
+
+class ListingPage extends StatefulWidget {
+  const ListingPage({super.key, required this.api, required this.id});
+  final SankofaApi api;
+  final String id;
+  @override
+  State<ListingPage> createState() => _ListingState();
+}
+
+class _ListingState extends State<ListingPage> {
+  Json? p;
+  String? error;
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      final d =
+          obj(await widget.api.request('marketplace/listings/${widget.id}/'));
+      if (mounted)
+        setState(() {
+          p = d;
+          error = null;
+        });
+    } catch (e) {
+      if (mounted) setState(() => error = '$e');
+    }
+  }
+
+  Future<void> order() async {
+    final key = const Uuid().v4();
+    String? quantity;
+    final ok = await edit(context,
+        title: 'Request an order',
+        action: 'Place order request',
+        description:
+            '${p!['title']} · ${widget.api.currency(p!['currency'])} ${p!['price']} each. This reserves stock. No payment is taken. The seller must accept.',
+        fields: [
+          Field('quantity', 'Quantity',
+              initial: '1',
+              type: TextInputType.number,
+              validate: (v) => int.tryParse(v) != null &&
+                      int.parse(v) > 0 &&
+                      int.parse(v) <= 1000
+                  ? null
+                  : 'Choose 1–1000')
+        ], save: (d) async {
+      quantity ??= d['quantity'];
+      if (quantity != d['quantity'])
+        throw ApiException(
+            'An order may already have been submitted. Check Orders before changing the quantity.');
+      await widget.api.request('orders/', method: 'POST', data: {
+        'listing': widget.id,
+        'quantity': int.parse(d['quantity']),
+        'idempotency_key': key
+      });
+    });
+    if (ok && mounted) {
+      notice(context, 'Order requested. Track it in Orders.');
+      await load();
+    }
+  }
+
+  @override
+  Widget build(BuildContext c) => Frame(
+      title: 'Listing',
+      child: p == null
+          ? Center(
+              child: error == null
+                  ? const CircularProgressIndicator()
+                  : TextButton(onPressed: load, child: Text(error!)))
+          : ListView(padding: const EdgeInsets.all(24), children: [
+              Container(
+                  height: 140,
+                  decoration: BoxDecoration(
+                      color: gold.withOpacity(.12),
+                      borderRadius: BorderRadius.circular(24)),
+                  child: const Icon(Icons.storefront_outlined,
+                      size: 64, color: navy)),
+              const SizedBox(height: 24),
+              Text('${p!['title']}',
+                  style: Theme.of(c).textTheme.headlineMedium),
+              Text('${widget.api.currency(p!['currency'])} ${p!['price']}',
+                  style: const TextStyle(
+                      fontSize: 24, color: teal, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 16),
+              Text('${p!['description']}', style: const TextStyle(height: 1.6)),
+              const SizedBox(height: 16),
+              Text('${p!['stock']} in stock'),
+              const SizedBox(height: 24),
+              if (p!['owner'] == widget.api.userId) ...[
+                FilledButton(
+                    onPressed: () => attempt(c, () async {
+                          if (await listingForm(c, widget.api, p)) await load();
+                        }),
+                    child: const Text('Edit listing')),
+                TextButton(
+                    onPressed: () async {
+                      if (await confirm(c, 'Remove listing?',
+                              'Existing orders remain in your history.') &&
+                          c.mounted)
+                        await attempt(c, () async {
+                          await widget.api.request(
+                              'marketplace/listings/${widget.id}/',
+                              method: 'DELETE');
+                          if (c.mounted) Navigator.pop(c);
+                        });
+                    },
+                    child: const Text('Remove listing'))
+              ] else ...[
+                FilledButton(
+                    onPressed: p!['stock'] > 0 && p!['is_published'] == true
+                        ? order
+                        : null,
+                    child: Text(
+                        p!['stock'] > 0 ? 'Request order' : 'Out of stock')),
+                OutlinedButton(
+                    onPressed: () =>
+                        go(c, PersonPage(api: widget.api, id: p!['owner'])),
+                    child: const Text('View seller')),
+                TextButton(
+                    onPressed: () =>
+                        report(c, widget.api, 'listing', widget.id),
+                    child: const Text('Report listing'))
+              ]
+            ]));
+}
+
+class OrdersPage extends StatelessWidget {
+  const OrdersPage({super.key, required this.api});
+  final SankofaApi api;
+  @override
+  Widget build(BuildContext c) => Frame(
+      title: 'Orders',
+      child: PageList(
+          api: api,
+          path: 'orders/',
+          empty: 'No orders yet',
+          hint: 'Your purchases and sales will appear here.',
+          header: const Note(
+              'Order requests reserve stock. Payments are not processed in the app yet.'),
+          tile: (o, reload) => Card(
+              child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${o['listing_title'] ?? 'Order'}',
+                            style: Theme.of(c).textTheme.titleMedium),
+                        Text(
+                            '${o['buyer'] == api.userId ? 'Purchase' : 'Sale'} · ${o['status']}'),
+                        Text(
+                            '${o['quantity']} items · ${api.currency(o['currency'])} ${o['total']}'),
+                        Text(dateLabel(o['created_at'])),
+                        Wrap(children: [
+                          for (final status in [
+                            if (o['status'] == 'pending' &&
+                                o['seller'] == api.userId)
+                              'accepted',
+                            if (o['status'] == 'accepted' &&
+                                o['buyer'] == api.userId)
+                              'completed',
+                            if (['pending', 'accepted'].contains(o['status']))
+                              'cancelled'
+                          ])
+                            TextButton(
+                                onPressed: () async {
+                                  if (await confirm(
+                                          c,
+                                          '${{
+                                            'accepted': 'Accept order',
+                                            'completed': 'Confirm receipt',
+                                            'cancelled': 'Cancel order'
+                                          }[status]}?',
+                                          status == 'completed'
+                                              ? 'Confirm only after you have received your items.'
+                                              : status == 'cancelled'
+                                                  ? 'The reserved stock becomes available again.'
+                                                  : 'You agree to fulfil this order.') &&
+                                      c.mounted)
+                                    await attempt(c, () async {
+                                      await api.request(
+                                          'orders/${o['id']}/transition/',
+                                          method: 'POST',
+                                          data: {'status': status});
+                                      reload();
+                                    });
+                                },
+                                child: Text('${{
+                                  'accepted': 'Accept',
+                                  'completed': 'Received',
+                                  'cancelled': 'Cancel'
+                                }[status]}'))
+                        ])
+                      ])))));
+}
+
+class BusinessesPage extends StatefulWidget {
+  const BusinessesPage({super.key, required this.api});
+  final SankofaApi api;
+  @override
+  State<BusinessesPage> createState() => _BusinessState();
+}
+
+class _BusinessState extends State<BusinessesPage> {
+  final list = GlobalKey<PageListState>();
+  Future<void> form([Json? b]) async {
+    if (await edit(context,
+        title: b == null ? 'Create business' : 'Edit business',
+        fields: [
+          Field('name', 'Business name', initial: '${b?['name'] ?? ''}'),
+          Field('description', 'About your business',
+              initial: '${b?['description'] ?? ''}',
+              required: false,
+              lines: 5,
+              max: 4000),
+          Field('is_published', 'Visibility',
+              initial: '${b?['is_published'] ?? false}',
+              options: const {'false': 'Draft', 'true': 'Published'})
+        ], save: (d) async {
+      await widget.api.request('businesses/${b == null ? '' : '${b['id']}/'}',
+          method: b == null ? 'POST' : 'PATCH',
+          data: {...d, 'is_published': d['is_published'] == 'true'});
+    })) list.currentState?.reload();
+  }
+
+  @override
+  Widget build(BuildContext c) => Frame(
+      title: 'Businesses',
+      fab: FloatingActionButton.extended(
+          onPressed: () => form(),
+          icon: const Icon(Icons.add),
+          label: const Text('Add business')),
+      child: PageList(
+          key: list,
+          api: widget.api,
+          path: 'businesses/',
+          tile: (b, reload) => Card(
+              child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${b['name']}',
+                            style: Theme.of(c).textTheme.titleLarge),
+                        if (b['is_verified'] == true)
+                          const Chip(label: Text('Verified')),
+                        Text('${b['description']}'),
+                        if (b['owner'] == widget.api.userId)
+                          Wrap(children: [
+                            TextButton(
+                                onPressed: () => form(b),
+                                child: Text(b['is_published'] == true
+                                    ? 'Edit published business'
+                                    : 'Edit draft')),
+                            TextButton(
+                                onPressed: () async {
+                                  if (await confirm(c, 'Delete business?',
+                                          'This business profile will be removed.') &&
+                                      c.mounted)
+                                    await attempt(c, () async {
+                                      await widget.api.request(
+                                          'businesses/${b['id']}/',
+                                          method: 'DELETE');
+                                      reload();
+                                    });
+                                },
+                                child: const Text('Delete'))
+                          ])
+                      ])))));
+}

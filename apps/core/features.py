@@ -61,7 +61,17 @@ class PostSerializer(OwnedSerializer):
 
     class Meta:
         model = Post
-        fields = ["id", "author", "body", "audience", "created_at", "creator", "like_count", "comment_count", "liked_by_me"]
+        fields = [
+            "id",
+            "author",
+            "body",
+            "audience",
+            "created_at",
+            "creator",
+            "like_count",
+            "comment_count",
+            "liked_by_me",
+        ]
         read_only_fields = ["id", "author", "created_at"]
 
 
@@ -120,7 +130,15 @@ class PostViewSet(OwnedViewSet):
         qs = post.comments.exclude(author_id__in=blocked_ids(request.user)).order_by("-created_at")
         page = self.paginate_queryset(qs)
         return self.get_paginated_response(
-            [{"id": str(c.id), "author": str(c.author_id), "body": c.body, "creator": creator_data(c.author, request)} for c in page]
+            [
+                {
+                    "id": str(c.id),
+                    "author": str(c.author_id),
+                    "body": c.body,
+                    "creator": creator_data(c.author, request),
+                }
+                for c in page
+            ]
         )
 
     @action(detail=True, methods=["delete"], url_path="comments/(?P<comment_id>[^/.]+)")
@@ -209,9 +227,21 @@ class ListingViewSet(OwnedViewSet):
 
 class OrderSerializer(serializers.ModelSerializer):
     listing_title = serializers.CharField(source="listing.title", read_only=True)
+
     class Meta:
         model = Order
-        fields = ["id", "listing", "listing_title", "buyer", "seller", "quantity", "total", "currency", "status", "created_at"]
+        fields = [
+            "id",
+            "listing",
+            "listing_title",
+            "buyer",
+            "seller",
+            "quantity",
+            "total",
+            "currency",
+            "status",
+            "created_at",
+        ]
         read_only_fields = fields
 
 
@@ -309,13 +339,19 @@ class GroupViewSet(OwnedViewSet):
     @action(detail=True, methods=["get"])
     def members(self, request, pk=None):
         group = self.get_object()
-        qs = group.memberships.exclude(user_id__in=blocked_ids(request.user)).select_related("user__profile").order_by("created_at")
+        qs = (
+            group.memberships.exclude(user_id__in=blocked_ids(request.user))
+            .select_related("user__profile")
+            .order_by("created_at")
+        )
         if group.owner_id != request.user.id:
             qs = qs.filter(accepted=True)
-        return self.get_paginated_response([
-            {**creator_data(m.user, request), "id": str(m.id), "accepted": m.accepted}
-            for m in self.paginate_queryset(qs)
-        ])
+        return self.get_paginated_response(
+            [
+                {**creator_data(m.user, request), "id": str(m.id), "accepted": m.accepted}
+                for m in self.paginate_queryset(qs)
+            ]
+        )
 
     @action(detail=True, methods=["post"])
     def invite(self, request, pk=None):
@@ -378,7 +414,13 @@ class GroupViewSet(OwnedViewSet):
         qs = group.messages.exclude(author_id__in=blocked_ids(request.user)).order_by("-created_at")
         return self.get_paginated_response(
             [
-                {"id": str(m.id), "author": str(m.author_id), "body": m.body, "created_at": m.created_at, "creator": creator_data(m.author, request)}
+                {
+                    "id": str(m.id),
+                    "author": str(m.author_id),
+                    "body": m.body,
+                    "created_at": m.created_at,
+                    "creator": creator_data(m.author, request),
+                }
                 for m in self.paginate_queryset(qs)
             ]
         )

@@ -7,30 +7,538 @@ import 'package:share_plus/share_plus.dart';
 import '../api.dart';
 import '../ui.dart';
 import 'people.dart';
-class ChatsPage extends StatefulWidget{const ChatsPage({super.key,required this.api});final SankofaApi api;@override State<ChatsPage> createState()=>_ChatsState();}
-class _ChatsState extends State<ChatsPage>{final list=GlobalKey<PageListState>();@override Widget build(BuildContext c)=>Stack(children:[PageList(key:list,api:widget.api,path:'messaging/conversations/',empty:'Say hello',hint:'Start a conversation with someone you know.',tile:(p,reload){final person=obj(p['other_participant']),last=obj(p['last_message']);return Card(child:ListTile(contentPadding:const EdgeInsets.all(16),leading:Avatar(personName(person)),title:Text(personName(person),style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text(last['is_deleted']==true?'Message deleted':'${last['body']??''}'.isNotEmpty?'${last['body']}':last['attachment']!=null?'Attachment':'Start a conversation',maxLines:1,overflow:TextOverflow.ellipsis),trailing:(p['unread_count']??0)>0?Badge(label:Text('${p['unread_count']}')):null,onTap:()async{await go(c,ChatPage(api:widget.api,id:p['id'],title:personName(person),person:person));reload();}));}),Positioned(right:20,bottom:20,child:FloatingActionButton.extended(onPressed:()async{await go(c,PeoplePage(api:widget.api));list.currentState?.reload();},icon:const Icon(Icons.edit_outlined),label:const Text('New chat')))]);}
-class ChatPage extends StatefulWidget{const ChatPage({super.key,required this.api,required this.id,required this.title,this.group=false,this.person});final SankofaApi api;final String id,title;final bool group;final Json? person;@override State<ChatPage> createState()=>_ChatState();}
-class _ChatState extends State<ChatPage> with WidgetsBindingObserver{
- final text=TextEditingController();final list=GlobalKey<PageListState>();Timer? timer;bool sending=false,refreshing=false,foreground=true;Json? reply;
- String get path=>widget.group?'groups/${widget.id}/messages/':'messaging/conversations/${widget.id}/messages/';
- @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);timer=Timer.periodic(const Duration(seconds:8),(_)=>refresh());}
- @override void dispose(){timer?.cancel();WidgetsBinding.instance.removeObserver(this);text.dispose();super.dispose();}
- @override void didChangeAppLifecycleState(AppLifecycleState state){foreground=state==AppLifecycleState.resumed;if(foreground)refresh();}
- Future<void> refresh()async{if(refreshing||!foreground||!mounted||!(ModalRoute.of(context)?.isCurrent??false)||!widget.api.signedIn||(list.currentState?.items.length??0)>50)return;refreshing=true;try{await list.currentState?.reload();}finally{refreshing=false;}}
- Future<void> send()async{if(sending||text.text.trim().isEmpty)return;setState(()=>sending=true);try{await widget.api.request(path,method:'POST',data:{'body':text.text.trim(),if(reply!=null&&!widget.group)'reply_to':reply!['id']});text.clear();if(mounted)setState(()=>reply=null);await list.currentState?.reload();}catch(e){if(mounted)notice(context,e);}finally{if(mounted)setState(()=>sending=false);}}
- Future<void> attach()async{
-  final kind=await showModalBottomSheet<String>(context:context,builder:(c)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[for(final e in {'image':'Photo · 8 MB','video':'Video · 50 MB','document':'Document · 20 MB','voice_note':'Audio file · 10 MB'}.entries)ListTile(title:Text(e.value),onTap:()=>Navigator.pop(c,e.key))])));
-  if(kind==null||!mounted)return;setState(()=>sending=true);
-  try{final file=await openFile();if(file==null)return;final max={'image':8,'video':50,'document':20,'voice_note':10}[kind]!*1024*1024;if(await file.length()>max)throw ApiException('File exceeds the limit for this attachment type.');final bytes=await file.readAsBytes();final mime=lookupMimeType(file.name,headerBytes:bytes.take(32).toList())??'application/octet-stream';if(!mounted||!await confirm(context,'Send ${file.name}?','This file will be shared with this conversation.'))return;await widget.api.upload('${path}attachment/',bytes,file.name,mime,fields:{'message_type':kind,'body':text.text.trim(),if(reply!=null)'reply_to':reply!['id']});text.clear();if(mounted)setState(()=>reply=null);await list.currentState?.reload();}catch(e){if(mounted)notice(context,e);}finally{if(mounted)setState(()=>sending=false);}
- }
- Future<void> action(String v,Json m)async{final endpoint='messaging/messages/${m['id']}/';if(v=='reply'){setState(()=>reply=m);return;}if(v=='edit'){await edit(context,title:'Edit message',fields:[Field('body','Message',initial:'${m['body']}',max:4000,lines:4)],save:(d)async{await widget.api.request(endpoint,method:'PATCH',data:d);});}else if(v=='forward'){await go(context,PeoplePage(api:widget.api,select:(p)async{await widget.api.request('${endpoint}forward/',method:'POST',data:{'recipient_user_ids':[p['user_id']]});}));}else if(v.startsWith('delete')){if(!await confirm(context,v=='delete_all'?'Delete for everyone?':'Delete for you?',v=='delete_all'?'The message and attachment will be removed.':'The other person keeps their copy.'))return;await widget.api.request('$endpoint${v=='delete_me'?'?for_me=true':''}',method:'DELETE');}else{await widget.api.request('${endpoint}reactions/',method:'POST',data:{'emoji':v});}await list.currentState?.reload();}
- Widget bubble(Json m,VoidCallback reload){final mine=widget.group?m['author']==widget.api.userId:m['is_mine']==true,deleted=m['is_deleted']==true;final attachment=obj(m['attachment']);return Align(alignment:mine?Alignment.centerRight:Alignment.centerLeft,child:Container(constraints:const BoxConstraints(maxWidth:560),margin:const EdgeInsets.symmetric(vertical:5),padding:const EdgeInsets.fromLTRB(14,8,8,10),decoration:BoxDecoration(color:mine?const Color(0xffe2f1ee):Colors.white,borderRadius:BorderRadius.circular(18)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Row(mainAxisSize:MainAxisSize.min,children:[Flexible(child:Text(mine?'You':widget.group?personName(obj(m['creator'])):widget.title,style:const TextStyle(fontSize:11,fontWeight:FontWeight.bold,color:teal))),if(!widget.group)PopupMenuButton<String>(tooltip:'Message actions',onSelected:(v)=>attempt(context,()=>action(v,m)),itemBuilder:(_)=>[if(!deleted)...[const PopupMenuItem(value:'reply',child:Text('Reply')),const PopupMenuItem(value:'forward',child:Text('Forward')),const PopupMenuItem(value:'👍',child:Text('React 👍')),const PopupMenuItem(value:'❤️',child:Text('React ❤️')),if(mine&&m['message_type']=='text')const PopupMenuItem(value:'edit',child:Text('Edit'))],const PopupMenuItem(value:'delete_me',child:Text('Delete for me')),if(mine&&!deleted)const PopupMenuItem(value:'delete_all',child:Text('Delete for everyone'))])]),if(!deleted&&m['reply_to']!=null)Note(obj(m['reply_to'])['deleted']==true?'Original message deleted':'${obj(m['reply_to'])['body']??'Attachment'}'),if(!deleted&&attachment.isNotEmpty)OutlinedButton.icon(onPressed:()=>go(context,AttachmentPage(api:widget.api,attachment:attachment)),icon:const Icon(Icons.attach_file),label:Text('${attachment['file_name']}',overflow:TextOverflow.ellipsis)),SelectableText(deleted?'This message was deleted':'${m['body']??''}',style:TextStyle(fontSize:16,height:1.4,fontStyle:deleted?FontStyle.italic:FontStyle.normal)),Text('${dateLabel(m['created_at'])}${m['edited_at']!=null?' · edited':''}${mine&&!widget.group?' · ${m['status']??'sent'}':''}',style:const TextStyle(fontSize:10,color:Colors.black54)),if(!deleted)Wrap(children:[for(final r in rows(m['reactions']))TextButton(onPressed:()=>attempt(context,()async{await widget.api.request('messaging/messages/${m['id']}/reactions/',method:r['reacted_by_me']==true?'DELETE':'POST',data:{'emoji':r['emoji']});reload();}),child:Text('${r['emoji']} ${r['count']}'))])])));}
- @override Widget build(BuildContext c)=>Frame(title:widget.title,actions:[if(widget.person!=null)IconButton(tooltip:'View profile',onPressed:()=>go(c,PersonPage(api:widget.api,id:widget.person!['user_id'])),icon:const Icon(Icons.person_outline)),if(!widget.group)IconButton(tooltip:'Search messages',onPressed:()=>go(c,MessageSearchPage(api:widget.api,conversation:widget.id)),icon:const Icon(Icons.search))],child:Column(children:[Expanded(child:PageList(key:list,api:widget.api,path:path,olderFirst:!widget.group,empty:'Start with hello',hint:'Messages will appear here.',tile:bubble,header:widget.group?null:TextButton.icon(onPressed:()=>attempt(c,()async{await widget.api.request('messaging/conversations/${widget.id}/read/',method:'POST');await list.currentState?.reload();}),icon:const Icon(Icons.done_all),label:const Text('Mark conversation read')))),if(reply!=null)ListTile(title:Text('Replying: ${reply!['body']}',maxLines:1,overflow:TextOverflow.ellipsis),trailing:IconButton(tooltip:'Cancel reply',onPressed:()=>setState(()=>reply=null),icon:const Icon(Icons.close))),SafeArea(top:false,child:Padding(padding:const EdgeInsets.all(12),child:Row(crossAxisAlignment:CrossAxisAlignment.end,children:[if(!widget.group)IconButton(tooltip:'Attach a file',onPressed:sending?null:attach,icon:const Icon(Icons.add_circle_outline)),Expanded(child:TextField(controller:text,enabled:!sending,minLines:1,maxLines:5,maxLength:4000,decoration:const InputDecoration(hintText:'Write a message',counterText:''))),const SizedBox(width:8),IconButton.filled(tooltip:'Send message',onPressed:sending?null:send,icon:const Icon(Icons.send))])))]));
+
+class ChatsPage extends StatefulWidget {
+  const ChatsPage({super.key, required this.api});
+  final SankofaApi api;
+  @override
+  State<ChatsPage> createState() => _ChatsState();
 }
-class PrivateImage extends StatefulWidget{const PrivateImage({super.key,required this.api,required this.url});final SankofaApi api;final String url;@override State<PrivateImage> createState()=>_ImageState();}
-class _ImageState extends State<PrivateImage>{late Future<Uint8List> bytes;@override void initState(){super.initState();bytes=widget.api.download(widget.url);}@override void didUpdateWidget(covariant PrivateImage old){super.didUpdateWidget(old);if(old.url!=widget.url)bytes=widget.api.download(widget.url);}@override Widget build(BuildContext c)=>FutureBuilder<Uint8List>(future:bytes,builder:(c,s)=>s.hasData?Image.memory(s.data!,fit:BoxFit.contain,cacheWidth:800,errorBuilder:(_,__,___)=>const Text('Image unavailable')):s.hasError?const Text('Image unavailable'):const Center(child:CircularProgressIndicator()));}
-Future<void> shareBytes(BuildContext c,Uint8List bytes,String name,String mime)async{final box=c.findRenderObject() as RenderBox?;await Share.shareXFiles([XFile.fromData(bytes,name:name,mimeType:mime)],fileNameOverrides:[name],sharePositionOrigin:box==null?null:box.localToGlobal(Offset.zero)&box.size);}
-class AttachmentPage extends StatefulWidget{const AttachmentPage({super.key,required this.api,required this.attachment});final SankofaApi api;final Json attachment;@override State<AttachmentPage> createState()=>_AttachmentState();}
-class _AttachmentState extends State<AttachmentPage>{bool busy=false;@override Widget build(BuildContext c)=>Frame(title:'Attachment',child:ListView(padding:const EdgeInsets.all(24),children:[Text('${widget.attachment['file_name']}',style:Theme.of(c).textTheme.titleLarge),Text('${widget.attachment['content_type']} · ${((widget.attachment['file_size']??0)/1024).ceil()} KB'),const SizedBox(height:24),if('${widget.attachment['content_type']}'.startsWith('image/'))PrivateImage(api:widget.api,url:widget.attachment['file_url']),const Note('Saving or sharing creates a copy outside Sankofa. Only continue on a device you trust.'),FilledButton.icon(onPressed:busy?null:()async{setState(()=>busy=true);await attempt(c,()async{final bytes=await widget.api.download(widget.attachment['file_url']);if(c.mounted)await shareBytes(c,bytes,'${widget.attachment['file_name']}','${widget.attachment['content_type']}');});if(mounted)setState(()=>busy=false);},icon:const Icon(Icons.ios_share),label:Text(busy?'Preparing…':'Save or open a copy'))]));}
-class MessageSearchPage extends StatefulWidget{const MessageSearchPage({super.key,required this.api,required this.conversation});final SankofaApi api;final String conversation;@override State<MessageSearchPage> createState()=>_SearchState();}
-class _SearchState extends State<MessageSearchPage>{String query='';@override Widget build(BuildContext c)=>Frame(title:'Search this chat',child:Column(children:[Padding(padding:const EdgeInsets.all(16),child:TextField(decoration:const InputDecoration(labelText:'Search messages',suffixIcon:Icon(Icons.search)),onSubmitted:(v)=>setState(()=>query=v.trim()))),Expanded(child:query.length<2?const Empty('Find a message','Enter at least two characters, then press search.'):PageList(api:widget.api,path:'messaging/search/?q=${Uri.encodeQueryComponent(query)}&conversation_id=${widget.conversation}',empty:'No matches',hint:'Try another word.',tile:(m,_)=>Card(child:ListTile(title:Text('${m['body']}'),subtitle:Text(dateLabel(m['created_at']))))))]));}
+
+class _ChatsState extends State<ChatsPage> {
+  final list = GlobalKey<PageListState>();
+  @override
+  Widget build(BuildContext c) => Stack(children: [
+        PageList(
+            key: list,
+            api: widget.api,
+            path: 'messaging/conversations/',
+            empty: 'Say hello',
+            hint: 'Start a conversation with someone you know.',
+            tile: (p, reload) {
+              final person = obj(p['other_participant']),
+                  last = obj(p['last_message']);
+              return Card(
+                  child: ListTile(
+                      contentPadding: const EdgeInsets.all(16),
+                      leading: Avatar(personName(person)),
+                      title: Text(personName(person),
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                      subtitle: Text(
+                          last['is_deleted'] == true
+                              ? 'Message deleted'
+                              : '${last['body'] ?? ''}'.isNotEmpty
+                                  ? '${last['body']}'
+                                  : last['attachment'] != null
+                                      ? 'Attachment'
+                                      : 'Start a conversation',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis),
+                      trailing: (p['unread_count'] ?? 0) > 0
+                          ? Badge(label: Text('${p['unread_count']}'))
+                          : null,
+                      onTap: () async {
+                        await go(
+                            c,
+                            ChatPage(
+                                api: widget.api,
+                                id: p['id'],
+                                title: personName(person),
+                                person: person));
+                        reload();
+                      }));
+            }),
+        Positioned(
+            right: 20,
+            bottom: 20,
+            child: FloatingActionButton.extended(
+                onPressed: () async {
+                  await go(c, PeoplePage(api: widget.api));
+                  list.currentState?.reload();
+                },
+                icon: const Icon(Icons.edit_outlined),
+                label: const Text('New chat')))
+      ]);
+}
+
+class ChatPage extends StatefulWidget {
+  const ChatPage(
+      {super.key,
+      required this.api,
+      required this.id,
+      required this.title,
+      this.group = false,
+      this.person});
+  final SankofaApi api;
+  final String id, title;
+  final bool group;
+  final Json? person;
+  @override
+  State<ChatPage> createState() => _ChatState();
+}
+
+class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
+  final text = TextEditingController();
+  final list = GlobalKey<PageListState>();
+  Timer? timer;
+  bool sending = false, refreshing = false, foreground = true;
+  Json? reply;
+  String get path => widget.group
+      ? 'groups/${widget.id}/messages/'
+      : 'messaging/conversations/${widget.id}/messages/';
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    timer = Timer.periodic(const Duration(seconds: 8), (_) => refresh());
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    text.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    foreground = state == AppLifecycleState.resumed;
+    if (foreground) refresh();
+  }
+
+  Future<void> refresh() async {
+    if (refreshing ||
+        !foreground ||
+        !mounted ||
+        !(ModalRoute.of(context)?.isCurrent ?? false) ||
+        !widget.api.signedIn ||
+        (list.currentState?.items.length ?? 0) > 50) return;
+    refreshing = true;
+    try {
+      await list.currentState?.reload();
+    } finally {
+      refreshing = false;
+    }
+  }
+
+  Future<void> send() async {
+    if (sending || text.text.trim().isEmpty) return;
+    setState(() => sending = true);
+    try {
+      await widget.api.request(path, method: 'POST', data: {
+        'body': text.text.trim(),
+        if (reply != null && !widget.group) 'reply_to': reply!['id']
+      });
+      text.clear();
+      if (mounted) setState(() => reply = null);
+      await list.currentState?.reload();
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  Future<void> attach() async {
+    final kind = await showModalBottomSheet<String>(
+        context: context,
+        builder: (c) => SafeArea(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+              for (final e in {
+                'image': 'Photo · 8 MB',
+                'video': 'Video · 50 MB',
+                'document': 'Document · 20 MB',
+                'voice_note': 'Audio file · 10 MB'
+              }.entries)
+                ListTile(
+                    title: Text(e.value), onTap: () => Navigator.pop(c, e.key))
+            ])));
+    if (kind == null || !mounted) return;
+    setState(() => sending = true);
+    try {
+      final file = await openFile();
+      if (file == null) return;
+      final max = {
+            'image': 8,
+            'video': 50,
+            'document': 20,
+            'voice_note': 10
+          }[kind]! *
+          1024 *
+          1024;
+      if (await file.length() > max)
+        throw ApiException('File exceeds the limit for this attachment type.');
+      final bytes = await file.readAsBytes();
+      final mime =
+          lookupMimeType(file.name, headerBytes: bytes.take(32).toList()) ??
+              'application/octet-stream';
+      if (!mounted ||
+          !await confirm(context, 'Send ${file.name}?',
+              'This file will be shared with this conversation.')) return;
+      await widget.api
+          .upload('${path}attachment/', bytes, file.name, mime, fields: {
+        'message_type': kind,
+        'body': text.text.trim(),
+        if (reply != null) 'reply_to': reply!['id']
+      });
+      text.clear();
+      if (mounted) setState(() => reply = null);
+      await list.currentState?.reload();
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  Future<void> action(String v, Json m) async {
+    final endpoint = 'messaging/messages/${m['id']}/';
+    if (v == 'reply') {
+      setState(() => reply = m);
+      return;
+    }
+    if (v == 'edit') {
+      await edit(context, title: 'Edit message', fields: [
+        Field('body', 'Message', initial: '${m['body']}', max: 4000, lines: 4)
+      ], save: (d) async {
+        await widget.api.request(endpoint, method: 'PATCH', data: d);
+      });
+    } else if (v == 'forward') {
+      await go(
+          context,
+          PeoplePage(
+              api: widget.api,
+              select: (p) async {
+                await widget.api
+                    .request('${endpoint}forward/', method: 'POST', data: {
+                  'recipient_user_ids': [p['user_id']]
+                });
+              }));
+    } else if (v.startsWith('delete')) {
+      if (!await confirm(
+          context,
+          v == 'delete_all' ? 'Delete for everyone?' : 'Delete for you?',
+          v == 'delete_all'
+              ? 'The message and attachment will be removed.'
+              : 'The other person keeps their copy.')) return;
+      await widget.api.request(
+          '$endpoint${v == 'delete_me' ? '?for_me=true' : ''}',
+          method: 'DELETE');
+    } else {
+      await widget.api
+          .request('${endpoint}reactions/', method: 'POST', data: {'emoji': v});
+    }
+    await list.currentState?.reload();
+  }
+
+  Widget bubble(Json m, VoidCallback reload) {
+    final mine = widget.group
+            ? m['author'] == widget.api.userId
+            : m['is_mine'] == true,
+        deleted = m['is_deleted'] == true;
+    final attachment = obj(m['attachment']);
+    return Align(
+        alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+            constraints: const BoxConstraints(maxWidth: 560),
+            margin: const EdgeInsets.symmetric(vertical: 5),
+            padding: const EdgeInsets.fromLTRB(14, 8, 8, 10),
+            decoration: BoxDecoration(
+                color: mine ? const Color(0xffe2f1ee) : Colors.white,
+                borderRadius: BorderRadius.circular(18)),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Flexible(
+                    child: Text(
+                        mine
+                            ? 'You'
+                            : widget.group
+                                ? personName(obj(m['creator']))
+                                : widget.title,
+                        style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: teal))),
+                if (!widget.group)
+                  PopupMenuButton<String>(
+                      tooltip: 'Message actions',
+                      onSelected: (v) => attempt(context, () => action(v, m)),
+                      itemBuilder: (_) => [
+                            if (!deleted) ...[
+                              const PopupMenuItem(
+                                  value: 'reply', child: Text('Reply')),
+                              const PopupMenuItem(
+                                  value: 'forward', child: Text('Forward')),
+                              const PopupMenuItem(
+                                  value: '👍', child: Text('React 👍')),
+                              const PopupMenuItem(
+                                  value: '❤️', child: Text('React ❤️')),
+                              if (mine && m['message_type'] == 'text')
+                                const PopupMenuItem(
+                                    value: 'edit', child: Text('Edit'))
+                            ],
+                            const PopupMenuItem(
+                                value: 'delete_me',
+                                child: Text('Delete for me')),
+                            if (mine && !deleted)
+                              const PopupMenuItem(
+                                  value: 'delete_all',
+                                  child: Text('Delete for everyone'))
+                          ])
+              ]),
+              if (!deleted && m['reply_to'] != null)
+                Note(obj(m['reply_to'])['deleted'] == true
+                    ? 'Original message deleted'
+                    : '${obj(m['reply_to'])['body'] ?? 'Attachment'}'),
+              if (!deleted && attachment.isNotEmpty)
+                OutlinedButton.icon(
+                    onPressed: () => go(
+                        context,
+                        AttachmentPage(
+                            api: widget.api, attachment: attachment)),
+                    icon: const Icon(Icons.attach_file),
+                    label: Text('${attachment['file_name']}',
+                        overflow: TextOverflow.ellipsis)),
+              SelectableText(
+                  deleted ? 'This message was deleted' : '${m['body'] ?? ''}',
+                  style: TextStyle(
+                      fontSize: 16,
+                      height: 1.4,
+                      fontStyle:
+                          deleted ? FontStyle.italic : FontStyle.normal)),
+              Text(
+                  '${dateLabel(m['created_at'])}${m['edited_at'] != null ? ' · edited' : ''}${mine && !widget.group ? ' · ${m['status'] ?? 'sent'}' : ''}',
+                  style: const TextStyle(fontSize: 10, color: Colors.black54)),
+              if (!deleted)
+                Wrap(children: [
+                  for (final r in rows(m['reactions']))
+                    TextButton(
+                        onPressed: () => attempt(context, () async {
+                              await widget.api.request(
+                                  'messaging/messages/${m['id']}/reactions/',
+                                  method: r['reacted_by_me'] == true
+                                      ? 'DELETE'
+                                      : 'POST',
+                                  data: {'emoji': r['emoji']});
+                              reload();
+                            }),
+                        child: Text('${r['emoji']} ${r['count']}'))
+                ])
+            ])));
+  }
+
+  @override
+  Widget build(BuildContext c) => Frame(
+      title: widget.title,
+      actions: [
+        if (widget.person != null)
+          IconButton(
+              tooltip: 'View profile',
+              onPressed: () => go(c,
+                  PersonPage(api: widget.api, id: widget.person!['user_id'])),
+              icon: const Icon(Icons.person_outline)),
+        if (!widget.group)
+          IconButton(
+              tooltip: 'Search messages',
+              onPressed: () => go(c,
+                  MessageSearchPage(api: widget.api, conversation: widget.id)),
+              icon: const Icon(Icons.search))
+      ],
+      child: Column(children: [
+        Expanded(
+            child: PageList(
+                key: list,
+                api: widget.api,
+                path: path,
+                olderFirst: !widget.group,
+                empty: 'Start with hello',
+                hint: 'Messages will appear here.',
+                tile: bubble,
+                header: widget.group
+                    ? null
+                    : TextButton.icon(
+                        onPressed: () => attempt(c, () async {
+                              await widget.api.request(
+                                  'messaging/conversations/${widget.id}/read/',
+                                  method: 'POST');
+                              await list.currentState?.reload();
+                            }),
+                        icon: const Icon(Icons.done_all),
+                        label: const Text('Mark conversation read')))),
+        if (reply != null)
+          ListTile(
+              title: Text('Replying: ${reply!['body']}',
+                  maxLines: 1, overflow: TextOverflow.ellipsis),
+              trailing: IconButton(
+                  tooltip: 'Cancel reply',
+                  onPressed: () => setState(() => reply = null),
+                  icon: const Icon(Icons.close))),
+        SafeArea(
+            top: false,
+            child: Padding(
+                padding: const EdgeInsets.all(12),
+                child:
+                    Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  if (!widget.group)
+                    IconButton(
+                        tooltip: 'Attach a file',
+                        onPressed: sending ? null : attach,
+                        icon: const Icon(Icons.add_circle_outline)),
+                  Expanded(
+                      child: TextField(
+                          controller: text,
+                          enabled: !sending,
+                          minLines: 1,
+                          maxLines: 5,
+                          maxLength: 4000,
+                          decoration: const InputDecoration(
+                              hintText: 'Write a message', counterText: ''))),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                      tooltip: 'Send message',
+                      onPressed: sending ? null : send,
+                      icon: const Icon(Icons.send))
+                ])))
+      ]));
+}
+
+class PrivateImage extends StatefulWidget {
+  const PrivateImage({super.key, required this.api, required this.url});
+  final SankofaApi api;
+  final String url;
+  @override
+  State<PrivateImage> createState() => _ImageState();
+}
+
+class _ImageState extends State<PrivateImage> {
+  late Future<Uint8List> bytes;
+  @override
+  void initState() {
+    super.initState();
+    bytes = widget.api.download(widget.url);
+  }
+
+  @override
+  void didUpdateWidget(covariant PrivateImage old) {
+    super.didUpdateWidget(old);
+    if (old.url != widget.url) bytes = widget.api.download(widget.url);
+  }
+
+  @override
+  Widget build(BuildContext c) => FutureBuilder<Uint8List>(
+      future: bytes,
+      builder: (c, s) => s.hasData
+          ? Image.memory(s.data!,
+              fit: BoxFit.contain,
+              cacheWidth: 800,
+              errorBuilder: (_, __, ___) => const Text('Image unavailable'))
+          : s.hasError
+              ? const Text('Image unavailable')
+              : const Center(child: CircularProgressIndicator()));
+}
+
+Future<void> shareBytes(
+    BuildContext c, Uint8List bytes, String name, String mime) async {
+  final box = c.findRenderObject() as RenderBox?;
+  await Share.shareXFiles([XFile.fromData(bytes, name: name, mimeType: mime)],
+      fileNameOverrides: [name],
+      sharePositionOrigin:
+          box == null ? null : box.localToGlobal(Offset.zero) & box.size);
+}
+
+class AttachmentPage extends StatefulWidget {
+  const AttachmentPage(
+      {super.key, required this.api, required this.attachment});
+  final SankofaApi api;
+  final Json attachment;
+  @override
+  State<AttachmentPage> createState() => _AttachmentState();
+}
+
+class _AttachmentState extends State<AttachmentPage> {
+  bool busy = false;
+  @override
+  Widget build(BuildContext c) => Frame(
+      title: 'Attachment',
+      child: ListView(padding: const EdgeInsets.all(24), children: [
+        Text('${widget.attachment['file_name']}',
+            style: Theme.of(c).textTheme.titleLarge),
+        Text(
+            '${widget.attachment['content_type']} · ${((widget.attachment['file_size'] ?? 0) / 1024).ceil()} KB'),
+        const SizedBox(height: 24),
+        if ('${widget.attachment['content_type']}'.startsWith('image/'))
+          PrivateImage(api: widget.api, url: widget.attachment['file_url']),
+        const Note(
+            'Saving or sharing creates a copy outside Sankofa. Only continue on a device you trust.'),
+        FilledButton.icon(
+            onPressed: busy
+                ? null
+                : () async {
+                    setState(() => busy = true);
+                    await attempt(c, () async {
+                      final bytes = await widget.api
+                          .download(widget.attachment['file_url']);
+                      if (c.mounted)
+                        await shareBytes(
+                            c,
+                            bytes,
+                            '${widget.attachment['file_name']}',
+                            '${widget.attachment['content_type']}');
+                    });
+                    if (mounted) setState(() => busy = false);
+                  },
+            icon: const Icon(Icons.ios_share),
+            label: Text(busy ? 'Preparing…' : 'Save or open a copy'))
+      ]));
+}
+
+class MessageSearchPage extends StatefulWidget {
+  const MessageSearchPage(
+      {super.key, required this.api, required this.conversation});
+  final SankofaApi api;
+  final String conversation;
+  @override
+  State<MessageSearchPage> createState() => _SearchState();
+}
+
+class _SearchState extends State<MessageSearchPage> {
+  String query = '';
+  @override
+  Widget build(BuildContext c) => Frame(
+      title: 'Search this chat',
+      child: Column(children: [
+        Padding(
+            padding: const EdgeInsets.all(16),
+            child: TextField(
+                decoration: const InputDecoration(
+                    labelText: 'Search messages',
+                    suffixIcon: Icon(Icons.search)),
+                onSubmitted: (v) => setState(() => query = v.trim()))),
+        Expanded(
+            child: query.length < 2
+                ? const Empty('Find a message',
+                    'Enter at least two characters, then press search.')
+                : PageList(
+                    api: widget.api,
+                    path:
+                        'messaging/search/?q=${Uri.encodeQueryComponent(query)}&conversation_id=${widget.conversation}',
+                    empty: 'No matches',
+                    hint: 'Try another word.',
+                    tile: (m, _) => Card(
+                        child: ListTile(
+                            title: Text('${m['body']}'),
+                            subtitle: Text(dateLabel(m['created_at']))))))
+      ]));
+}

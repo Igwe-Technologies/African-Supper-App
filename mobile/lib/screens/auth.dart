@@ -1,37 +1,237 @@
 import 'package:flutter/material.dart';
 import '../api.dart';
 import '../ui.dart';
+
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key,required this.api});final SankofaApi api;
-  @override State<LoginPage> createState()=>_LoginState();
+  const LoginPage({super.key, required this.api});
+  final SankofaApi api;
+  @override
+  State<LoginPage> createState() => _LoginState();
 }
+
 class _LoginState extends State<LoginPage> {
-  final phone=TextEditingController(),password=TextEditingController(),code=TextEditingController();
-  bool busy=false,sent=false,email=false;String mode='password';String? error;
-  @override void dispose(){phone.dispose();password.dispose();code.dispose();super.dispose();}
+  final phone = TextEditingController(),
+      password = TextEditingController(),
+      code = TextEditingController();
+  bool busy = false, sent = false, email = false;
+  String mode = 'password';
+  String? error;
+  @override
+  void dispose() {
+    phone.dispose();
+    password.dispose();
+    code.dispose();
+    super.dispose();
+  }
+
   Future<void> submit() async {
-    setState((){busy=true;error=null;});
-    try{final identity={email?'email':'phone_number':phone.text.trim()};
-      if(mode!='password'&&!sent){await widget.api.request(mode=='register'?'auth/register/':email?'auth/email/otp/request/':'auth/otp/request/',method:'POST',data:identity,auth:false);if(mounted)setState(()=>sent=true);}
-      else{await widget.api.authenticate(mode=='register'?'auth/register/verify/':mode=='otp'?(email?'auth/email/otp/verify/':'auth/otp/verify/'):(email?'auth/email/login/':'auth/login/'),{...identity,if(mode!='otp')'password':password.text,if(sent)'code':code.text.trim()});password.clear();code.clear();}
-    }catch(e){if(mounted)setState(()=>error='$e');}finally{if(mounted)setState(()=>busy=false);}
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final identity = {email ? 'email' : 'phone_number': phone.text.trim()};
+      if (mode != 'password' && !sent) {
+        await widget.api.request(
+            mode == 'register'
+                ? 'auth/register/'
+                : email
+                    ? 'auth/email/otp/request/'
+                    : 'auth/otp/request/',
+            method: 'POST',
+            data: identity,
+            auth: false);
+        if (mounted) setState(() => sent = true);
+      } else {
+        await widget.api.authenticate(
+            mode == 'register'
+                ? 'auth/register/verify/'
+                : mode == 'otp'
+                    ? (email ? 'auth/email/otp/verify/' : 'auth/otp/verify/')
+                    : (email ? 'auth/email/login/' : 'auth/login/'),
+            {
+              ...identity,
+              if (mode != 'otp') 'password': password.text,
+              if (sent) 'code': code.text.trim()
+            });
+        password.clear();
+        code.clear();
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = '$e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
+
   Future<void> reset() async {
-    String number='';final ok=await edit(context,title:'Reset password',action:'Send code',fields:const[Field('phone_number','Registered phone number',type:TextInputType.phone)],save:(d)async{number=d['phone_number'];await widget.api.request('auth/password/reset/request/',method:'POST',data:d,auth:false);});
-    if(!ok||!mounted)return;
-    await edit(context,title:'Choose a new password',fields:const[Field('code','SMS code',max:10),Field('new_password','New password',secret:true,max:128)],save:(d)async{await widget.api.request('auth/password/reset/confirm/',method:'POST',data:{...d,'phone_number':number},auth:false);});
+    String number = '';
+    final ok = await edit(context,
+        title: 'Reset password',
+        action: 'Send code',
+        fields: const [
+          Field('phone_number', 'Registered phone number',
+              type: TextInputType.phone)
+        ], save: (d) async {
+      number = d['phone_number'];
+      await widget.api.request('auth/password/reset/request/',
+          method: 'POST', data: d, auth: false);
+    });
+    if (!ok || !mounted) return;
+    await edit(context, title: 'Choose a new password', fields: const [
+      Field('code', 'SMS code', max: 10),
+      Field('new_password', 'New password', secret: true, max: 128)
+    ], save: (d) async {
+      await widget.api.request('auth/password/reset/confirm/',
+          method: 'POST', data: {...d, 'phone_number': number}, auth: false);
+    });
   }
-  void change(String v)=>setState((){mode=v;sent=false;email=false;error=null;code.clear();password.clear();});
-  @override Widget build(BuildContext c)=>Scaffold(body:SafeArea(child:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(28),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:440),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    const Center(child:CircleAvatar(radius:38,backgroundColor:navy,child:Icon(Icons.diversity_2,color:gold,size:40))),const SizedBox(height:24),Text('Sankofa Connect',textAlign:TextAlign.center,style:Theme.of(c).textTheme.headlineMedium?.copyWith(color:navy,fontWeight:FontWeight.w800)),const Padding(padding:EdgeInsets.symmetric(vertical:20),child:Text('Your people. Your community.\nA place to belong.',textAlign:TextAlign.center)),
-    Text(mode=='register'?'Create your account':'Welcome back',style:Theme.of(c).textTheme.titleLarge),const SizedBox(height:20),TextField(controller:phone,enabled:!busy&&!sent,keyboardType:email?TextInputType.emailAddress:TextInputType.phone,decoration:InputDecoration(labelText:email?'Email address':'Phone number',hintText:email?'you@example.com':'+232…')),const SizedBox(height:16),
-    if(mode=='password'||(mode=='register'&&sent))TextField(controller:password,enabled:!busy,obscureText:true,autocorrect:false,enableSuggestions:false,decoration:const InputDecoration(labelText:'Password')),
-    if(sent)Padding(padding:const EdgeInsets.only(top:16),child:TextField(controller:code,enabled:!busy,keyboardType:TextInputType.number,autofillHints:const[AutofillHints.oneTimeCode],decoration:const InputDecoration(labelText:'Verification code'))),
-    if(mode=='register'&&sent)const Note('Use at least 10 characters, with uppercase, lowercase, a number and a symbol.'),if(error!=null)Note(error!),const SizedBox(height:20),FilledButton(onPressed:busy?null:submit,child:Text(busy?'Please wait…':mode=='password'?'Sign in':!sent?'Send verification code':mode=='register'?'Create account':'Verify and sign in')),
-    if(sent)TextButton(onPressed:busy?null:()=>setState((){sent=false;code.clear();}),child:const Text('Change number or request another code')),
-    if(!sent&&mode!='register')TextButton(onPressed:busy?null:()=>setState((){email=!email;phone.clear();}),child:Text(email?'Use phone number':'Use verified email')),
-    if(mode=='password')TextButton(onPressed:busy?null:reset,child:const Text('Forgot password?')),
-    Wrap(alignment:WrapAlignment.center,children:[TextButton(onPressed:busy?null:()=>change(mode=='register'?'password':'register'),child:Text(mode=='register'?'Sign in instead':'Create an account')),TextButton(onPressed:busy?null:()=>change(mode=='otp'?'password':'otp'),child:Text(mode=='otp'?'Use password':'Sign in with a code'))]),
-    const SizedBox(height:20),const Text('Sessions stay in memory. We never upload your address book automatically.',style:TextStyle(fontSize:12,color:Colors.black54),textAlign:TextAlign.center)
-  ]))))));
+
+  void change(String v) => setState(() {
+        mode = v;
+        sent = false;
+        email = false;
+        error = null;
+        code.clear();
+        password.clear();
+      });
+  @override
+  Widget build(BuildContext c) => Scaffold(
+      body: SafeArea(
+          child: Center(
+              child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(28),
+                  child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 440),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Center(
+                                child: CircleAvatar(
+                                    radius: 38,
+                                    backgroundColor: navy,
+                                    child: Icon(Icons.diversity_2,
+                                        color: gold, size: 40))),
+                            const SizedBox(height: 24),
+                            Text('Sankofa Connect',
+                                textAlign: TextAlign.center,
+                                style: Theme.of(c)
+                                    .textTheme
+                                    .headlineMedium
+                                    ?.copyWith(
+                                        color: navy,
+                                        fontWeight: FontWeight.w800)),
+                            const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 20),
+                                child: Text(
+                                    'Your people. Your community.\nA place to belong.',
+                                    textAlign: TextAlign.center)),
+                            Text(
+                                mode == 'register'
+                                    ? 'Create your account'
+                                    : 'Welcome back',
+                                style: Theme.of(c).textTheme.titleLarge),
+                            const SizedBox(height: 20),
+                            TextField(
+                                controller: phone,
+                                enabled: !busy && !sent,
+                                keyboardType: email
+                                    ? TextInputType.emailAddress
+                                    : TextInputType.phone,
+                                decoration: InputDecoration(
+                                    labelText: email
+                                        ? 'Email address'
+                                        : 'Phone number',
+                                    hintText:
+                                        email ? 'you@example.com' : '+232…')),
+                            const SizedBox(height: 16),
+                            if (mode == 'password' ||
+                                (mode == 'register' && sent))
+                              TextField(
+                                  controller: password,
+                                  enabled: !busy,
+                                  obscureText: true,
+                                  autocorrect: false,
+                                  enableSuggestions: false,
+                                  decoration: const InputDecoration(
+                                      labelText: 'Password')),
+                            if (sent)
+                              Padding(
+                                  padding: const EdgeInsets.only(top: 16),
+                                  child: TextField(
+                                      controller: code,
+                                      enabled: !busy,
+                                      keyboardType: TextInputType.number,
+                                      autofillHints: const [
+                                        AutofillHints.oneTimeCode
+                                      ],
+                                      decoration: const InputDecoration(
+                                          labelText: 'Verification code'))),
+                            if (mode == 'register' && sent)
+                              const Note(
+                                  'Use at least 10 characters, with uppercase, lowercase, a number and a symbol.'),
+                            if (error != null) Note(error!),
+                            const SizedBox(height: 20),
+                            FilledButton(
+                                onPressed: busy ? null : submit,
+                                child: Text(busy
+                                    ? 'Please wait…'
+                                    : mode == 'password'
+                                        ? 'Sign in'
+                                        : !sent
+                                            ? 'Send verification code'
+                                            : mode == 'register'
+                                                ? 'Create account'
+                                                : 'Verify and sign in')),
+                            if (sent)
+                              TextButton(
+                                  onPressed: busy
+                                      ? null
+                                      : () => setState(() {
+                                            sent = false;
+                                            code.clear();
+                                          }),
+                                  child: const Text(
+                                      'Change number or request another code')),
+                            if (!sent && mode != 'register')
+                              TextButton(
+                                  onPressed: busy
+                                      ? null
+                                      : () => setState(() {
+                                            email = !email;
+                                            phone.clear();
+                                          }),
+                                  child: Text(email
+                                      ? 'Use phone number'
+                                      : 'Use verified email')),
+                            if (mode == 'password')
+                              TextButton(
+                                  onPressed: busy ? null : reset,
+                                  child: const Text('Forgot password?')),
+                            Wrap(alignment: WrapAlignment.center, children: [
+                              TextButton(
+                                  onPressed: busy
+                                      ? null
+                                      : () => change(mode == 'register'
+                                          ? 'password'
+                                          : 'register'),
+                                  child: Text(mode == 'register'
+                                      ? 'Sign in instead'
+                                      : 'Create an account')),
+                              TextButton(
+                                  onPressed: busy
+                                      ? null
+                                      : () => change(
+                                          mode == 'otp' ? 'password' : 'otp'),
+                                  child: Text(mode == 'otp'
+                                      ? 'Use password'
+                                      : 'Sign in with a code'))
+                            ]),
+                            const SizedBox(height: 20),
+                            const Text(
+                                'Sessions stay in memory. We never upload your address book automatically.',
+                                style: TextStyle(
+                                    fontSize: 12, color: Colors.black54),
+                                textAlign: TextAlign.center)
+                          ]))))));
 }

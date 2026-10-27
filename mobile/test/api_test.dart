@@ -3,10 +3,101 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sankofa_connect/api.dart';
-void main(){
- test('rejects foreign pagination and media URLs before sending credentials',()async{var count=0;final api=SankofaApi(baseUrl:'https://sankofa.test/api/v1/',client:MockClient((r)async{count++;return http.Response('{}',200);}));expect(()=>api.resolve('https://other.test/api/v1/posts/'),throwsA(isA<ApiException>()));expect(()=>api.resolve('/admin/'),throwsA(isA<ApiException>()));expect(()=>api.resolve('https://user:pass@sankofa.test/api/v1/'),throwsA(isA<ApiException>()));expect(count,0);api.dispose();});
- test('rotates once and retries an expired authenticated request',()async{var refreshes=0;final requests=<http.Request>[];final api=SankofaApi(baseUrl:'https://sankofa.test/api/v1/',client:MockClient((r)async{requests.add(r);if(r.url.path.endsWith('/login/'))return http.Response(jsonEncode({'access':'old','refresh':'refresh1'}),200);if(r.url.path.endsWith('/me/'))return http.Response('{"id":"user"}',200);if(r.url.path.endsWith('/token/refresh/')){refreshes++;expect(r.headers.containsKey('Authorization'),false);return http.Response('{"access":"new","refresh":"refresh2"}',200);}if(r.headers['Authorization']=='Bearer old')return http.Response('{"detail":"expired"}',401);return http.Response('[]',200);}));await api.authenticate('auth/login/',{'phone_number':'+23276000000','password':'secret'});await api.request('contacts/');expect(refreshes,1);expect(requests.last.headers['Authorization'],'Bearer new');expect(requests.first.headers.containsKey('Authorization'),false);api.dispose();});
- test('revoked refresh clears the signed-in session',()async{final api=SankofaApi(baseUrl:'https://sankofa.test/api/v1/',client:MockClient((r)async{if(r.url.path.endsWith('/login/'))return http.Response('{"access":"a","refresh":"r"}',200);if(r.url.path.endsWith('/me/'))return http.Response('{"id":"user"}',200);return http.Response('{"detail":"Revoked"}',401);}));await api.authenticate('auth/login/',{});expect(api.signedIn,true);await expectLater(api.request('contacts/'),throwsA(isA<ApiException>()));expect(api.signedIn,false);expect(api.me,isEmpty);api.dispose();});
- test('surfaces field validation errors and does not retry writes on server errors',()async{var calls=0;final api=SankofaApi(baseUrl:'https://sankofa.test/api/v1/',client:MockClient((r)async{calls++;return http.Response('{"quantity":["Insufficient stock."]}',400);}));await expectLater(api.request('orders/',method:'POST',data:{'quantity':3}),throwsA(isA<ApiException>().having((e)=>e.message,'message',contains('Insufficient stock'))));expect(calls,1);api.dispose();});
- test('normalizes array and paginated responses',(){expect(rows([{'id':'a'}]).single['id'],'a');expect(rows({'results':[{'id':'b'}],'next':null}).single['id'],'b');});
+
+void main() {
+  test('rejects foreign pagination and media URLs before sending credentials',
+      () async {
+    var count = 0;
+    final api = SankofaApi(
+        baseUrl: 'https://sankofa.test/api/v1/',
+        client: MockClient((r) async {
+          count++;
+          return http.Response('{}', 200);
+        }));
+    expect(() => api.resolve('https://other.test/api/v1/posts/'),
+        throwsA(isA<ApiException>()));
+    expect(() => api.resolve('/admin/'), throwsA(isA<ApiException>()));
+    expect(() => api.resolve('https://user:pass@sankofa.test/api/v1/'),
+        throwsA(isA<ApiException>()));
+    expect(count, 0);
+    api.dispose();
+  });
+  test('rotates once and retries an expired authenticated request', () async {
+    var refreshes = 0;
+    final requests = <http.Request>[];
+    final api = SankofaApi(
+        baseUrl: 'https://sankofa.test/api/v1/',
+        client: MockClient((r) async {
+          requests.add(r);
+          if (r.url.path.endsWith('/login/'))
+            return http.Response(
+                jsonEncode({'access': 'old', 'refresh': 'refresh1'}), 200);
+          if (r.url.path.endsWith('/me/'))
+            return http.Response('{"id":"user"}', 200);
+          if (r.url.path.endsWith('/token/refresh/')) {
+            refreshes++;
+            expect(r.headers.containsKey('Authorization'), false);
+            return http.Response('{"access":"new","refresh":"refresh2"}', 200);
+          }
+          if (r.headers['Authorization'] == 'Bearer old')
+            return http.Response('{"detail":"expired"}', 401);
+          return http.Response('[]', 200);
+        }));
+    await api.authenticate(
+        'auth/login/', {'phone_number': '+23276000000', 'password': 'secret'});
+    await api.request('contacts/');
+    expect(refreshes, 1);
+    expect(requests.last.headers['Authorization'], 'Bearer new');
+    expect(requests.first.headers.containsKey('Authorization'), false);
+    api.dispose();
+  });
+  test('revoked refresh clears the signed-in session', () async {
+    final api = SankofaApi(
+        baseUrl: 'https://sankofa.test/api/v1/',
+        client: MockClient((r) async {
+          if (r.url.path.endsWith('/login/'))
+            return http.Response('{"access":"a","refresh":"r"}', 200);
+          if (r.url.path.endsWith('/me/'))
+            return http.Response('{"id":"user"}', 200);
+          return http.Response('{"detail":"Revoked"}', 401);
+        }));
+    await api.authenticate('auth/login/', {});
+    expect(api.signedIn, true);
+    await expectLater(api.request('contacts/'), throwsA(isA<ApiException>()));
+    expect(api.signedIn, false);
+    expect(api.me, isEmpty);
+    api.dispose();
+  });
+  test(
+      'surfaces field validation errors and does not retry writes on server errors',
+      () async {
+    var calls = 0;
+    final api = SankofaApi(
+        baseUrl: 'https://sankofa.test/api/v1/',
+        client: MockClient((r) async {
+          calls++;
+          return http.Response('{"quantity":["Insufficient stock."]}', 400);
+        }));
+    await expectLater(
+        api.request('orders/', method: 'POST', data: {'quantity': 3}),
+        throwsA(isA<ApiException>().having(
+            (e) => e.message, 'message', contains('Insufficient stock'))));
+    expect(calls, 1);
+    api.dispose();
+  });
+  test('normalizes array and paginated responses', () {
+    expect(
+        rows([
+          {'id': 'a'}
+        ]).single['id'],
+        'a');
+    expect(
+        rows({
+          'results': [
+            {'id': 'b'}
+          ],
+          'next': null
+        }).single['id'],
+        'b');
+  });
 }

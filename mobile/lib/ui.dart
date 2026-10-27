@@ -1,53 +1,351 @@
 import 'package:flutter/material.dart';
 import 'api.dart';
-const navy = Color(0xff142e59), teal = Color(0xff087f83), gold = Color(0xffe6af50);
-void notice(BuildContext c, Object e) => ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text('$e')));
-Future<T?> go<T>(BuildContext c, Widget page) => Navigator.of(c).push<T>(MaterialPageRoute(builder: (_) => page));
-String personName(Json p) => '${p['alias'] ?? ''}'.isNotEmpty ? '${p['alias']}' : '${p['display_name'] ?? ''}'.isNotEmpty ? '${p['display_name']}' : '@${p['username'] ?? 'member'}';
-String dateLabel(dynamic v) { final d = DateTime.tryParse('$v')?.toLocal(); return d == null ? '' : '${d.day}/${d.month}/${d.year} · ${d.hour.toString().padLeft(2,'0')}:${d.minute.toString().padLeft(2,'0')}'; }
-Future<bool> confirm(BuildContext c, String title, String message) async => await showDialog<bool>(context: c, builder: (d) => AlertDialog(title: Text(title), content: Text(message), actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Confirm'))])) ?? false;
-Future<void> attempt(BuildContext c, Future<void> Function() action) async { try { await action(); } catch (e) { if (c.mounted) notice(c, e); } }
+
+const navy = Color(0xff142e59),
+    teal = Color(0xff087f83),
+    gold = Color(0xffe6af50);
+void notice(BuildContext c, Object e) =>
+    ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text('$e')));
+Future<T?> go<T>(BuildContext c, Widget page) =>
+    Navigator.of(c).push<T>(MaterialPageRoute(builder: (_) => page));
+String personName(Json p) => '${p['alias'] ?? ''}'.isNotEmpty
+    ? '${p['alias']}'
+    : '${p['display_name'] ?? ''}'.isNotEmpty
+        ? '${p['display_name']}'
+        : '@${p['username'] ?? 'member'}';
+String dateLabel(dynamic v) {
+  final d = DateTime.tryParse('$v')?.toLocal();
+  return d == null
+      ? ''
+      : '${d.day}/${d.month}/${d.year} · ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+}
+
+Future<bool> confirm(BuildContext c, String title, String message) async =>
+    await showDialog<bool>(
+        context: c,
+        builder: (d) =>
+            AlertDialog(title: Text(title), content: Text(message), actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(d, false),
+                  child: const Text('Cancel')),
+              FilledButton(
+                  onPressed: () => Navigator.pop(d, true),
+                  child: const Text('Confirm'))
+            ])) ??
+    false;
+Future<void> attempt(BuildContext c, Future<void> Function() action) async {
+  try {
+    await action();
+  } catch (e) {
+    if (c.mounted) notice(c, e);
+  }
+}
+
 class Frame extends StatelessWidget {
-  const Frame({super.key, required this.title, required this.child, this.actions, this.fab}); final String title; final Widget child; final List<Widget>? actions; final Widget? fab;
-  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(title), actions: actions), body: SafeArea(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 850), child: child))), floatingActionButton: fab);
+  const Frame(
+      {super.key,
+      required this.title,
+      required this.child,
+      this.actions,
+      this.fab});
+  final String title;
+  final Widget child;
+  final List<Widget>? actions;
+  final Widget? fab;
+  @override
+  Widget build(BuildContext c) => Scaffold(
+      appBar: AppBar(title: Text(title), actions: actions),
+      body: SafeArea(
+          child: Center(
+              child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 850),
+                  child: child))),
+      floatingActionButton: fab);
 }
+
 class Note extends StatelessWidget {
-  const Note(this.text, {super.key}); final String text;
-  @override Widget build(BuildContext c) => Container(margin: const EdgeInsets.symmetric(vertical: 10), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: teal.withOpacity(.08), borderRadius: BorderRadius.circular(16)), child: Text(text, style: const TextStyle(height: 1.5)));
+  const Note(this.text, {super.key});
+  final String text;
+  @override
+  Widget build(BuildContext c) => Container(
+      margin: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+          color: teal.withOpacity(.08),
+          borderRadius: BorderRadius.circular(16)),
+      child: Text(text, style: const TextStyle(height: 1.5)));
 }
+
 class Avatar extends StatelessWidget {
-  const Avatar(this.name, {super.key}); final String name;
-  @override Widget build(BuildContext c) => CircleAvatar(backgroundColor: teal.withOpacity(.12), foregroundColor: teal, child: Text(name.replaceAll('@', '').isEmpty ? 'S' : name.replaceAll('@', '').characters.first.toUpperCase()));
+  const Avatar(this.name, {super.key});
+  final String name;
+  @override
+  Widget build(BuildContext c) => CircleAvatar(
+      backgroundColor: teal.withOpacity(.12),
+      foregroundColor: teal,
+      child: Text(name.replaceAll('@', '').isEmpty
+          ? 'S'
+          : name.replaceAll('@', '').characters.first.toUpperCase()));
 }
+
 class Empty extends StatelessWidget {
-  const Empty(this.title, this.message, {super.key}); final String title, message;
-  @override Widget build(BuildContext c) => Padding(padding: const EdgeInsets.symmetric(vertical: 50, horizontal: 24), child: Column(children: [const Icon(Icons.diversity_2_outlined, color: teal, size: 48), const SizedBox(height: 18), Text(title, style: Theme.of(c).textTheme.titleLarge, textAlign: TextAlign.center), const SizedBox(height: 10), Text(message, textAlign: TextAlign.center)]));
+  const Empty(this.title, this.message, {super.key});
+  final String title, message;
+  @override
+  Widget build(BuildContext c) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 50, horizontal: 24),
+      child: Column(children: [
+        const Icon(Icons.diversity_2_outlined, color: teal, size: 48),
+        const SizedBox(height: 18),
+        Text(title,
+            style: Theme.of(c).textTheme.titleLarge,
+            textAlign: TextAlign.center),
+        const SizedBox(height: 10),
+        Text(message, textAlign: TextAlign.center)
+      ]));
 }
+
 class PageList extends StatefulWidget {
-  const PageList({super.key, required this.api, required this.path, required this.tile, this.header, this.empty = 'Nothing here yet', this.hint = 'New items will appear here.', this.olderFirst = false});
-  final SankofaApi api; final String path, empty, hint; final Widget Function(Json, VoidCallback) tile; final Widget? header; final bool olderFirst;
-  @override State<PageList> createState() => PageListState();
+  const PageList(
+      {super.key,
+      required this.api,
+      required this.path,
+      required this.tile,
+      this.header,
+      this.empty = 'Nothing here yet',
+      this.hint = 'New items will appear here.',
+      this.olderFirst = false});
+  final SankofaApi api;
+  final String path, empty, hint;
+  final Widget Function(Json, VoidCallback) tile;
+  final Widget? header;
+  final bool olderFirst;
+  @override
+  State<PageList> createState() => PageListState();
 }
+
 class PageListState extends State<PageList> {
-  List<Json> items = []; String? next, error; bool loading = true, busy = false; int generation = 0;
-  @override void initState() { super.initState(); reload(); }
-  @override void didUpdateWidget(covariant PageList old) { super.didUpdateWidget(old); if (old.path != widget.path) { items = []; loading = true; reload(); } }
-  Future<void> reload() async { final gen = ++generation; try { final d = await widget.api.request(widget.path); if (mounted && gen == generation) setState(() { items = rows(d); next = obj(d)['next']; error = null; loading = false; }); } catch (e) { if (mounted && gen == generation) setState(() { error = '$e'; loading = false; }); } }
-  Future<void> more() async { if (busy || next == null) return; setState(() => busy = true); final gen = generation; try { final d = await widget.api.request(next!); if (mounted && gen == generation) setState(() { final extra = rows(d).where((r) => !items.any((i) => i['id'] == r['id'])).toList(); items = widget.olderFirst ? [...extra, ...items] : [...items, ...extra]; next = obj(d)['next']; }); } catch(e) { if (mounted) notice(context,e); } finally { if (mounted) setState(() => busy = false); } }
-  @override Widget build(BuildContext c) => loading ? const Center(child: CircularProgressIndicator()) : RefreshIndicator(onRefresh: reload, child: ListView(padding: const EdgeInsets.fromLTRB(16,8,16,90), physics: const AlwaysScrollableScrollPhysics(), children: [if (widget.header != null) widget.header!, if (error != null) ...[Note(error!), TextButton(onPressed: reload, child: const Text('Try again'))], if (items.isEmpty && error == null) Empty(widget.empty,widget.hint), if (widget.olderFirst && next != null) TextButton(onPressed: busy ? null : more, child: const Text('Earlier messages')), for (final i in items) widget.tile(i, () => reload()), if (!widget.olderFirst && next != null) OutlinedButton(onPressed: busy ? null : more, child: Text(busy ? 'Loading…' : 'Load more'))]));
+  List<Json> items = [];
+  String? next, error;
+  bool loading = true, busy = false;
+  int generation = 0;
+  @override
+  void initState() {
+    super.initState();
+    reload();
+  }
+
+  @override
+  void didUpdateWidget(covariant PageList old) {
+    super.didUpdateWidget(old);
+    if (old.path != widget.path) {
+      items = [];
+      loading = true;
+      reload();
+    }
+  }
+
+  Future<void> reload() async {
+    final gen = ++generation;
+    try {
+      final d = await widget.api.request(widget.path);
+      if (mounted && gen == generation)
+        setState(() {
+          items = rows(d);
+          next = obj(d)['next'];
+          error = null;
+          loading = false;
+        });
+    } catch (e) {
+      if (mounted && gen == generation)
+        setState(() {
+          error = '$e';
+          loading = false;
+        });
+    }
+  }
+
+  Future<void> more() async {
+    if (busy || next == null) return;
+    setState(() => busy = true);
+    final gen = generation;
+    try {
+      final d = await widget.api.request(next!);
+      if (mounted && gen == generation)
+        setState(() {
+          final extra = rows(d)
+              .where((r) => !items.any((i) => i['id'] == r['id']))
+              .toList();
+          items =
+              widget.olderFirst ? [...extra, ...items] : [...items, ...extra];
+          next = obj(d)['next'];
+        });
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext c) => loading
+      ? const Center(child: CircularProgressIndicator())
+      : RefreshIndicator(
+          onRefresh: reload,
+          child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 90),
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: [
+                if (widget.header != null) widget.header!,
+                if (error != null) ...[
+                  Note(error!),
+                  TextButton(onPressed: reload, child: const Text('Try again'))
+                ],
+                if (items.isEmpty && error == null)
+                  Empty(widget.empty, widget.hint),
+                if (widget.olderFirst && next != null)
+                  TextButton(
+                      onPressed: busy ? null : more,
+                      child: const Text('Earlier messages')),
+                for (final i in items) widget.tile(i, () => reload()),
+                if (!widget.olderFirst && next != null)
+                  OutlinedButton(
+                      onPressed: busy ? null : more,
+                      child: Text(busy ? 'Loading…' : 'Load more'))
+              ]));
 }
+
 class Field {
-  const Field(this.key, this.label, {this.initial = '', this.required = true, this.secret = false, this.max = 200, this.lines = 1, this.options, this.type, this.validate});
-  final String key, label, initial; final bool required, secret; final int max, lines; final Map<String,String>? options; final TextInputType? type; final String? Function(String)? validate;
+  const Field(this.key, this.label,
+      {this.initial = '',
+      this.required = true,
+      this.secret = false,
+      this.max = 200,
+      this.lines = 1,
+      this.options,
+      this.type,
+      this.validate});
+  final String key, label, initial;
+  final bool required, secret;
+  final int max, lines;
+  final Map<String, String>? options;
+  final TextInputType? type;
+  final String? Function(String)? validate;
 }
-Future<bool> edit(BuildContext c, {required String title, required List<Field> fields, required Future<void> Function(Json) save, String? description, String action = 'Save'}) async => await go<bool>(c, EditPage(title:title,fields:fields,save:save,description:description,action:action)) ?? false;
+
+Future<bool> edit(BuildContext c,
+        {required String title,
+        required List<Field> fields,
+        required Future<void> Function(Json) save,
+        String? description,
+        String action = 'Save'}) async =>
+    await go<bool>(
+        c,
+        EditPage(
+            title: title,
+            fields: fields,
+            save: save,
+            description: description,
+            action: action)) ??
+    false;
+
 class EditPage extends StatefulWidget {
-  const EditPage({super.key,required this.title,required this.fields,required this.save,this.description,this.action='Save'}); final String title,action; final String? description; final List<Field> fields; final Future<void> Function(Json) save;
-  @override State<EditPage> createState()=>_EditState();
+  const EditPage(
+      {super.key,
+      required this.title,
+      required this.fields,
+      required this.save,
+      this.description,
+      this.action = 'Save'});
+  final String title, action;
+  final String? description;
+  final List<Field> fields;
+  final Future<void> Function(Json) save;
+  @override
+  State<EditPage> createState() => _EditState();
 }
+
 class _EditState extends State<EditPage> {
-  final form=GlobalKey<FormState>(); late final inputs={for(final f in widget.fields) f.key:TextEditingController(text:f.initial)}; bool busy=false; String? error;
-  @override void dispose(){for(final c in inputs.values){c.dispose();}super.dispose();}
-  Future<void> save() async {if(!form.currentState!.validate())return;setState((){busy=true;error=null;});try{await widget.save({for(final f in widget.fields) f.key:f.secret?inputs[f.key]!.text:inputs[f.key]!.text.trim()});if(mounted)Navigator.pop(context,true);}catch(e){if(mounted)setState(()=>error='$e');}finally{if(mounted)setState(()=>busy=false);}}
-  @override Widget build(BuildContext c)=>Frame(title:widget.title,child:Form(key:form,child:ListView(padding:const EdgeInsets.all(24),children:[if(widget.description!=null)Note(widget.description!),for(final f in widget.fields)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:f.options!=null?DropdownButtonFormField<String>(value:f.options!.containsKey(inputs[f.key]!.text)?inputs[f.key]!.text:null,isExpanded:true,decoration:InputDecoration(labelText:f.label),items:f.options!.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),onChanged:busy?null:(v)=>inputs[f.key]!.text=v??'',validator:(v)=>f.required&&(v==null||v.isEmpty)?'Choose an option':null):TextFormField(controller:inputs[f.key],enabled:!busy,obscureText:f.secret,enableSuggestions:!f.secret,autocorrect:!f.secret,maxLength:f.max,maxLines:f.secret?1:f.lines,keyboardType:f.type,decoration:InputDecoration(labelText:f.label,alignLabelWithHint:true),validator:(v)=>f.required&&(v??'').trim().isEmpty?'This field is required':f.validate?.call(v??''))),if(error!=null)Note(error!),const SizedBox(height:16),FilledButton(onPressed:busy?null:save,child:Text(busy?'Please wait…':widget.action))])));
+  final form = GlobalKey<FormState>();
+  late final inputs = {
+    for (final f in widget.fields) f.key: TextEditingController(text: f.initial)
+  };
+  bool busy = false;
+  String? error;
+  @override
+  void dispose() {
+    for (final c in inputs.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> save() async {
+    if (!form.currentState!.validate()) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await widget.save({
+        for (final f in widget.fields)
+          f.key: f.secret ? inputs[f.key]!.text : inputs[f.key]!.text.trim()
+      });
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) setState(() => error = '$e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext c) => Frame(
+      title: widget.title,
+      child: Form(
+          key: form,
+          child: ListView(padding: const EdgeInsets.all(24), children: [
+            if (widget.description != null) Note(widget.description!),
+            for (final f in widget.fields)
+              Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: f.options != null
+                      ? DropdownButtonFormField<String>(
+                          value: f.options!.containsKey(inputs[f.key]!.text)
+                              ? inputs[f.key]!.text
+                              : null,
+                          isExpanded: true,
+                          decoration: InputDecoration(labelText: f.label),
+                          items: f.options!.entries
+                              .map((e) => DropdownMenuItem(
+                                  value: e.key, child: Text(e.value)))
+                              .toList(),
+                          onChanged: busy
+                              ? null
+                              : (v) => inputs[f.key]!.text = v ?? '',
+                          validator: (v) =>
+                              f.required && (v == null || v.isEmpty)
+                                  ? 'Choose an option'
+                                  : null)
+                      : TextFormField(
+                          controller: inputs[f.key],
+                          enabled: !busy,
+                          obscureText: f.secret,
+                          enableSuggestions: !f.secret,
+                          autocorrect: !f.secret,
+                          maxLength: f.max,
+                          maxLines: f.secret ? 1 : f.lines,
+                          keyboardType: f.type,
+                          decoration: InputDecoration(
+                              labelText: f.label, alignLabelWithHint: true),
+                          validator: (v) =>
+                              f.required && (v ?? '').trim().isEmpty
+                                  ? 'This field is required'
+                                  : f.validate?.call(v ?? ''))),
+            if (error != null) Note(error!),
+            const SizedBox(height: 16),
+            FilledButton(
+                onPressed: busy ? null : save,
+                child: Text(busy ? 'Please wait…' : widget.action))
+          ])));
 }
