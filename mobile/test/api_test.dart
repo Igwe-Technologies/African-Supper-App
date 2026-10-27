@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -99,5 +100,48 @@ void main() {
           'next': null
         }).single['id'],
         'b');
+  });
+  test('in-flight refresh cannot restore a signed-out session', () async {
+    final started = Completer<void>();
+    final response = Completer<http.Response>();
+    final api = SankofaApi(
+        baseUrl: 'https://sankofa.test/api/v1/',
+        client: MockClient((r) async {
+          if (r.url.path.endsWith('/login/'))
+            return http.Response('{"access":"a","refresh":"r"}', 200);
+          if (r.url.path.endsWith('/me/'))
+            return http.Response('{"id":"user"}', 200);
+          if (r.url.path.endsWith('/token/refresh/')) {
+            started.complete();
+            return response.future;
+          }
+          return http.Response('{"detail":"Expired"}', 401);
+        }));
+    await api.authenticate('auth/login/', {});
+    final request = api.request('contacts/');
+    final assertion = expectLater(request, throwsA(isA<ApiException>()));
+    await started.future;
+    api.clear();
+    response.complete(
+        http.Response('{"access":"new","refresh":"new-refresh"}', 200));
+    await assertion;
+    expect(api.signedIn, false);
+    api.dispose();
+  });
+  test('WebSocket URL stays on the configured secure origin', () async {
+    final api = SankofaApi(
+        baseUrl: 'https://sankofa.test/api/v1/',
+        client: MockClient((r) async {
+          if (r.url.path.endsWith('/login/'))
+            return http.Response('{"access":"access","refresh":"r"}', 200);
+          return http.Response('{"id":"user"}', 200);
+        }));
+    await api.authenticate('auth/login/', {});
+    final socket = await api.messagingSocket();
+    expect(socket.scheme, 'wss');
+    expect(socket.host, 'sankofa.test');
+    expect(socket.path, '/ws/messaging/');
+    expect(socket.queryParameters['token'], 'access');
+    api.dispose();
   });
 }

@@ -30,3 +30,34 @@ jobs:
           name: sankofa-web-unconfigured
           path: mobile/build/web
           retention-days: 7
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+          cache: true
+      - run: flutter create --platforms=android --org=org.sankofa --project-name=sankofa_connect .
+      - name: Configure Android network permission and disable backup
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text().replace('<application', '<uses-permission android:name="android.permission.INTERNET" />\n    <application android:allowBackup="false"')
+          p.write_text(s)
+          PY
+      - run: flutter build apk --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sankofa-android-debug-unconfigured
+          path: mobile/build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 7
