@@ -1,0 +1,61 @@
+name: Interface screenshots
+on:
+  push:
+    branches: [feat/connected-frontend]
+    paths:
+      - '.github/workflows/screenshots.yml'
+      - 'mobile/preview/**'
+      - 'tools/seed_visual_preview.py'
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    env:
+      DJANGO_SETTINGS_MODULE: config.settings.test
+      DATABASE_URL: sqlite:////tmp/sankofa-preview.sqlite3
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+          cache: true
+      - run: pip install -r requirements-dev.txt
+      - name: Start disposable Django backend from this repository
+        run: |
+          python manage.py migrate --noinput
+          python manage.py shell < tools/seed_visual_preview.py
+          python manage.py runserver localhost:8000 --noreload > /tmp/sankofa-preview-server.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl --silent --fail http://localhost:8000/api/v1/countries/ > /dev/null; then break; fi
+            sleep 1
+          done
+      - run: flutter pub get
+        working-directory: mobile
+      - name: Capture actual Flutter interfaces and verify API writes
+        run: flutter test preview/screenshots_live.dart --reporter expanded
+        working-directory: mobile
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-interface-screenshots
+          path: mobile/screenshots/*.png
+          retention-days: 14
+      - name: Export screenshot bytes for review
+        if: always()
+        run: |
+          python - <<'PY'
+          import base64
+          from pathlib import Path
+          for p in sorted(Path('mobile/screenshots').glob('*.png')):
+              print('SCREENSHOT_START ' + p.name)
+              data = base64.b64encode(p.read_bytes()).decode()
+              for i in range(0, len(data), 4096): print('PNG_DATA ' + data[i:i+4096])
+              print('SCREENSHOT_END')
+          PY
