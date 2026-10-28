@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -24,6 +23,8 @@ void main() {
       final font = File('${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf');
       final loader = FontLoader('Roboto')..addFont(font.readAsBytes().then((b) => b.buffer.asByteData()));
       await loader.load();
+      final icons = FontLoader('MaterialIcons')..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
+      await icons.load();
     });
     final frames = <String>[];
     Future<void> settle() async {
@@ -55,9 +56,10 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), 'Preview-Only-2026!');
     await tester.tap(find.text('Sign in'));
     await settle();
+    for (var i=0; i<5 && find.byType(NavigationBar).evaluate().isEmpty; i++) { await settle(); }
     expect(api.signedIn, true);
-    expect(find.text('Aminata · Demo'), findsOneWidget);
     await capture('02-chats');
+    expect(find.text('Aminata · Demo'), findsOneWidget);
     await tester.tap(find.text('Aminata · Demo'));
     await settle();
     await tester.enterText(find.byType(TextField).last, 'Looking forward to meeting everyone!');

@@ -102,7 +102,7 @@ class SankofaApi extends ChangeNotifier {
       if (response.statusCode >= 300) {
         dynamic data;
         try {
-          data = jsonDecode(response.body);
+          data = jsonDecode(utf8.decode(response.bodyBytes));
         } catch (_) {}
         throw ApiException(
             data == null
@@ -132,7 +132,7 @@ class SankofaApi extends ChangeNotifier {
     }, auth: auth, retry: retry);
     if (response.body.isEmpty) return null;
     try {
-      return jsonDecode(response.body);
+      return jsonDecode(utf8.decode(response.bodyBytes));
     } catch (_) {
       throw ApiException('Unexpected server response.');
     }
@@ -217,7 +217,7 @@ class SankofaApi extends ChangeNotifier {
           ..fields.addAll(fields.map((k, v) => MapEntry(k, '$v')))
           ..files.add(http.MultipartFile.fromBytes(field, bytes,
               filename: name, contentType: MediaType.parse(mime))));
-    return jsonDecode(response.body);
+    return jsonDecode(utf8.decode(response.bodyBytes));
   }
 
   Future<Uri> messagingSocket() async {
