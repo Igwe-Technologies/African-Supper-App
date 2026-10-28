@@ -5,6 +5,9 @@ on:
     paths:
       - '.github/workflows/screenshots.yml'
       - 'mobile/preview/**'
+      - 'mobile/lib/**'
+      - 'mobile/assets/**'
+      - 'mobile/pubspec.yaml'
       - 'tools/seed_visual_preview.py'
 permissions:
   contents: read

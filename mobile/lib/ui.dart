@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'api.dart';
 
-const navy = Color(0xff142e59),
-    teal = Color(0xff087f83),
-    gold = Color(0xffe6af50);
+export 'branding.dart';
+import 'branding.dart';
+
 void notice(BuildContext c, Object e) =>
     ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text('$e')));
 Future<T?> go<T>(BuildContext c, Widget page) =>
@@ -71,7 +71,7 @@ class Note extends StatelessWidget {
       margin: const EdgeInsets.symmetric(vertical: 10),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-          color: teal.withOpacity(.08),
+          color: AppColors.secondary.withOpacity(.08),
           borderRadius: BorderRadius.circular(16)),
       child: Text(text, style: const TextStyle(height: 1.5)));
 }
@@ -81,8 +81,8 @@ class Avatar extends StatelessWidget {
   final String name;
   @override
   Widget build(BuildContext c) => CircleAvatar(
-      backgroundColor: teal.withOpacity(.12),
-      foregroundColor: teal,
+      backgroundColor: AppColors.secondary.withOpacity(.12),
+      foregroundColor: AppColors.secondary,
       child: Text(name.replaceAll('@', '').isEmpty
           ? 'S'
           : name.replaceAll('@', '').characters.first.toUpperCase()));
@@ -95,7 +95,7 @@ class Empty extends StatelessWidget {
   Widget build(BuildContext c) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 50, horizontal: 24),
       child: Column(children: [
-        const Icon(Icons.diversity_2_outlined, color: teal, size: 48),
+        const Icon(Icons.diversity_2_outlined, color: AppColors.secondary, size: 48),
         const SizedBox(height: 18),
         Text(title,
             style: Theme.of(c).textTheme.titleLarge,

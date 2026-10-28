@@ -50,23 +50,7 @@ class _AppState extends State<SankofaApp> {
       navigatorKey: nav,
       title: 'Sankofa Connect',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-          useMaterial3: true,
-          colorScheme: ColorScheme.fromSeed(
-              seedColor: teal, primary: navy, secondary: teal),
-          scaffoldBackgroundColor: const Color(0xfff7f8fc),
-          appBarTheme: const AppBarTheme(
-              backgroundColor: Color(0xfff7f8fc), foregroundColor: navy),
-          cardTheme: CardTheme(
-              elevation: 0,
-              color: Colors.white,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18))),
-          inputDecorationTheme: InputDecorationTheme(
-              filled: true,
-              fillColor: Colors.white,
-              border:
-                  OutlineInputBorder(borderRadius: BorderRadius.circular(14)))),
+      theme: AppTheme.light,
       home: api.signedIn ? HomePage(api: api) : LoginPage(api: api));
 }
 
@@ -106,7 +90,7 @@ class _HomeState extends State<HomePage> {
         builder: (c, s) => Scaffold(
             appBar: AppBar(
                 title: Row(children: [
-                  const Icon(Icons.diversity_2, color: teal),
+                  const SankofaLogo(size: 44),
                   const SizedBox(width: 10),
                   Text(names[tab])
                 ]),

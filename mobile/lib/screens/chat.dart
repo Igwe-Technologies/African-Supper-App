@@ -360,7 +360,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                         style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
-                            color: teal))),
+                            color: AppColors.secondary))),
                 if (!widget.group)
                   PopupMenuButton<String>(
                       tooltip: 'Message actions',
@@ -456,7 +456,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                       : connected
                           ? 'Connected'
                           : 'Checking for messages periodically',
-                  style: const TextStyle(fontSize: 11, color: teal))),
+                  style: const TextStyle(fontSize: 11, color: AppColors.secondary))),
         Expanded(
             child: PageList(
                 key: list,

@@ -99,10 +99,10 @@ class _MarketState extends State<MarketPage> {
                     leading: Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                            color: gold.withOpacity(.15),
+                            color: AppColors.gold.withOpacity(.15),
                             borderRadius: BorderRadius.circular(12)),
                         child: const Icon(Icons.shopping_bag_outlined,
-                            color: navy)),
+                            color: AppColors.textPrimary)),
                     title: Text('${p['title']}',
                         style: const TextStyle(fontWeight: FontWeight.bold)),
                     subtitle: Text(
@@ -202,16 +202,16 @@ class _ListingState extends State<ListingPage> {
               Container(
                   height: 140,
                   decoration: BoxDecoration(
-                      color: gold.withOpacity(.12),
+                      color: AppColors.gold.withOpacity(.12),
                       borderRadius: BorderRadius.circular(24)),
                   child: const Icon(Icons.storefront_outlined,
-                      size: 64, color: navy)),
+                      size: 64, color: AppColors.textPrimary)),
               const SizedBox(height: 24),
               Text('${p!['title']}',
                   style: Theme.of(c).textTheme.headlineMedium),
               Text('${widget.api.currency(p!['currency'])} ${p!['price']}',
                   style: const TextStyle(
-                      fontSize: 24, color: teal, fontWeight: FontWeight.bold)),
+                      fontSize: 24, color: AppColors.secondary, fontWeight: FontWeight.bold)),
               const SizedBox(height: 16),
               Text('${p!['description']}', style: const TextStyle(height: 1.6)),
               const SizedBox(height: 16),

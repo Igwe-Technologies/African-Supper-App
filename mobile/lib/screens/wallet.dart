@@ -106,7 +106,7 @@ class _WalletState extends State<WalletPage> {
                             tile: (g, _) => Card(
                                 child: ListTile(
                                     leading: const Icon(Icons.card_giftcard,
-                                        color: teal),
+                                        color: AppColors.secondary),
                                     title: Text('${g['name']}'),
                                     subtitle: Text(
                                         '${widget.api.currency(g['currency'])} ${g['price']}')))))),
@@ -126,7 +126,7 @@ class _WalletState extends State<WalletPage> {
                             style: Theme.of(c)
                                 .textTheme
                                 .displaySmall
-                                ?.copyWith(color: navy)),
+                                ?.copyWith(color: AppColors.textPrimary)),
                         Text(w['is_frozen'] == true
                             ? 'Frozen'
                             : w['is_verified'] == true

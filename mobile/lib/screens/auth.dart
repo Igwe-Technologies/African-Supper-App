@@ -137,12 +137,7 @@ class _LoginState extends State<LoginPage> {
                       child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const Center(
-                                child: CircleAvatar(
-                                    radius: 38,
-                                    backgroundColor: navy,
-                                    child: Icon(Icons.diversity_2,
-                                        color: gold, size: 40))),
+                            const Center(child: SankofaLogo(size: 210)),
                             const SizedBox(height: 24),
                             Text('Sankofa Connect',
                                 textAlign: TextAlign.center,
@@ -150,7 +145,7 @@ class _LoginState extends State<LoginPage> {
                                     .textTheme
                                     .headlineMedium
                                     ?.copyWith(
-                                        color: navy,
+                                        color: AppColors.textPrimary,
                                         fontWeight: FontWeight.w800)),
                             const Padding(
                                 padding: EdgeInsets.symmetric(vertical: 20),

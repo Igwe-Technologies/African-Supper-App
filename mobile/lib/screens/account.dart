@@ -43,7 +43,7 @@ class _AccountState extends State<AccountPage> {
   }
 
   Widget link(IconData icon, String title, Widget page) => ListTile(
-      leading: Icon(icon, color: teal),
+      leading: Icon(icon, color: AppColors.secondary),
       title: Text(title),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => go(context, page));

@@ -19,7 +19,7 @@ class NotificationsPage extends StatelessWidget {
                       n['read_at'] == null
                           ? Icons.notifications_active_outlined
                           : Icons.notifications_none,
-                      color: teal),
+                      color: AppColors.secondary),
                   title: Text('${n['text']}'),
                   subtitle: Text(dateLabel(n['created_at'])),
                   trailing: n['read_at'] == null
@@ -66,7 +66,7 @@ class _RemindersState extends State<RemindersPage> {
               'Plan an activity, a call, or something you don’t want to forget.',
           tile: (r, reload) => Card(
               child: ListTile(
-                  leading: const Icon(Icons.alarm, color: teal),
+                  leading: const Icon(Icons.alarm, color: AppColors.secondary),
                   title: Text('${r['title']}'),
                   subtitle: Text(
                       '${dateLabel(r['due_at'])}${r['delivered_at'] != null ? ' · Delivered' : ''}'),

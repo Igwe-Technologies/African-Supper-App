@@ -182,7 +182,7 @@ class _PostState extends State<PostCard> {
                   style: TextStyle(
                       fontSize: widget.story ? 23 : 16,
                       height: 1.5,
-                      color: navy)),
+                      color: AppColors.textPrimary)),
               const SizedBox(height: 16),
               if (widget.story)
                 const Text('Story · expires at the time shown',
