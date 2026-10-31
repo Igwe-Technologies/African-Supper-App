@@ -47,3 +47,26 @@ class PushDelivery(BaseModel):
                 fields=["reminder", "device", "scheduled_for"], name="unique_reminder_push"
             )
         ]
+
+
+class SharedReminder(BaseModel):
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    title = models.CharField(max_length=200)
+    due_at = models.DateTimeField()
+    target_type = models.CharField(max_length=10, choices=[("chat", "Chat"), ("group", "Group")])
+    target_id = models.UUIDField()
+    cancelled = models.BooleanField(default=False)
+
+
+class ReminderInvitation(BaseModel):
+    shared = models.ForeignKey(SharedReminder, on_delete=models.CASCADE, related_name="invitations")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    status = models.CharField(
+        max_length=10,
+        default="pending",
+        choices=[("pending", "Pending"), ("accepted", "Accepted"), ("declined", "Declined")],
+    )
+    reminder = models.OneToOneField(Reminder, on_delete=models.SET_NULL, null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["shared", "user"], name="unique_reminder_invitation")]

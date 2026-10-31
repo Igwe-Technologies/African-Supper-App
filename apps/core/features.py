@@ -332,6 +332,10 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
         )
 
     def create(self, request):
+        from apps.profiles.family import family_allows
+
+        if not family_allows(request.user.id, "purchases_allowed"):
+            raise PermissionDenied("Purchases are restricted by your family settings.")
         inp = OrderRequest(data=request.data)
         inp.is_valid(raise_exception=True)
         d = inp.validated_data
@@ -398,12 +402,20 @@ class GroupViewSet(OwnedViewSet):
     serializer_class = GroupSerializer
 
     def get_queryset(self):
+        from apps.profiles.family import family_allows
+
+        if not family_allows(self.request.user.id, "groups_allowed"):
+            return Group.objects.none()
         return Group.objects.filter(memberships__user=self.request.user, memberships__accepted=True).order_by(
             "-created_at"
         )
 
     @transaction.atomic
     def perform_create(self, serializer):
+        from apps.profiles.family import family_allows
+
+        if not family_allows(self.request.user.id, "groups_allowed"):
+            raise PermissionDenied("Group access is restricted by your family settings.")
         group = serializer.save(owner=self.request.user)
         Membership.objects.create(group=group, user=self.request.user, accepted=True)
 
@@ -451,6 +463,10 @@ class GroupViewSet(OwnedViewSet):
 
     @action(detail=True, methods=["post"])
     def accept(self, request, pk=None):
+        from apps.profiles.family import family_allows
+
+        if not family_allows(request.user.id, "groups_allowed"):
+            raise PermissionDenied("Group access is restricted by your family settings.")
         membership = get_object_or_404(Membership, user=request.user, group_id=pk, accepted=False)
         if is_blocked_either_direction(request.user.id, membership.group.owner_id):
             raise PermissionDenied()

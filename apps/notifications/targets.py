@@ -25,6 +25,10 @@ def resolve_target(user, kind, ident):
         if chat:
             return {"type": "chat", "id": str(chat.id), "title": "Conversation"}
     elif kind in ("group", "group_message"):
+        from apps.profiles.family import family_allows
+
+        if not family_allows(user.id, "groups_allowed"):
+            return None
         groups = Group.objects.filter(
             pk__in=Membership.objects.filter(user=user, accepted=True).values("group_id")
         )

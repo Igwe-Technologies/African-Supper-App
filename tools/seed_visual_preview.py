@@ -38,6 +38,7 @@ for index, (name, handle, bio) in enumerate(
 ):
     user = User.objects.create_user(
         phone_number=f"+99900000000{index + 1}",
+        email=f"preview{index+1}@example.test",
         password="Preview-Only-2026!",
         phone_verified=True,
         country=country,

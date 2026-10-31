@@ -193,6 +193,12 @@ class PublicProfileSerializer(serializers.ModelSerializer):
             data["is_online"] = False
             data["last_seen_at"] = None
 
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        if not instance.last_seen_at or instance.last_seen_at < timezone.now() - timedelta(minutes=2):
+            data["is_online"] = False
         return data
 
 

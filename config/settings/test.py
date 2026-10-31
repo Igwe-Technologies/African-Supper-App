@@ -10,3 +10,6 @@ CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}
 MEDIA_ROOT = "/tmp/sankofa-test-media"
 ALLOWED_HOSTS = ["testserver", "localhost"]
 LOGGING = {"version": 1, "disable_existing_loggers": True}
+
+PHONE_OTP_ENABLED = True
+EMAIL_OTP_ENABLED = True

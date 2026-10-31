@@ -367,7 +367,7 @@ class EmailPasswordLoginView(APIView):
         data = serializer.validated_data
         email = data["email"]
 
-        user = User.objects.filter(email=email).first()
+        user = User.objects.filter(email__iexact=email).first()
         # Constant-shape error whether the account doesn't exist or the
         # password is wrong - avoids leaking which case occurred.
         generic_error = Response(
@@ -792,3 +792,39 @@ class AccountReactivateConfirmView(APIView):
             ip=get_client_ip(request),
         )
         return Response(_auth_success_payload(user, access, refresh), status=status.HTTP_200_OK)
+
+
+class EmailRegistrationView(APIView):
+    """Launch signup without OTP. Does NOT attest ownership of the email address."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [LoginThrottle]
+
+    def post(self, request):
+        from .serializers import EmailRegistrationSerializer
+
+        serializer = EmailRegistrationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        if User.objects.filter(email__iexact=data["email"]).exists():
+            return Response(
+                {"detail": "Unable to create this account. Try signing in or use another email."}, status=400
+            )
+        try:
+            with transaction.atomic():
+                user = User.objects.create_user(email=data["email"], password=data["password"])
+                user.profile.display_name = data["display_name"]
+                user.profile.save(update_fields=["display_name"])
+                access, refresh, _ = issue_tokens_for_device(
+                    user=user,
+                    device_id=data["device_id"],
+                    platform=data["platform"],
+                    device_name=data.get("device_name", ""),
+                    ip=get_client_ip(request),
+                )
+        except IntegrityError:
+            return Response(
+                {"detail": "Unable to create this account. Try signing in or use another email."}, status=400
+            )
+        return Response(_auth_success_payload(user, access, refresh), status=201)

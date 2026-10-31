@@ -10,6 +10,8 @@ import '../api.dart';
 import '../ui.dart';
 import 'people.dart';
 import 'organizer.dart';
+import 'voice.dart';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
 
 class ChatsPage extends StatefulWidget {
@@ -98,6 +100,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
   Timer? timer;
   bool sending = false, refreshing = false, foreground = true;
   Json? reply;
+  Json peerPresence = {};
   WebSocketChannel? socket;
   StreamSubscription<dynamic>? socketSubscription;
   bool connecting = false, connected = false, peerTyping = false;
@@ -217,6 +220,12 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
     refreshing = true;
     try {
       await list.currentState?.reload();
+      if (!widget.group && widget.person?['user_id'] != null) {
+        final profile = obj(await widget.api.request('profiles/${widget.person!['user_id']}/'));
+        if (mounted) setState(() => peerPresence = profile);
+      }
+    } catch (_) { /* A hidden or unavailable profile must not reveal presence. */
+      if (mounted) setState(() => peerPresence = {});
     } finally {
       refreshing = false;
     }
@@ -237,6 +246,30 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
       if (mounted) notice(context, e);
     } finally {
       if (mounted) setState(() => sending = false);
+    }
+  }
+
+  Future<void> voice() async {
+    final bytes = await go<Uint8List>(context, const VoiceRecorderPage());
+    if (bytes == null || !mounted) return;
+    setState(() => sending = true);
+    try {
+      await widget.api.upload('${path}attachment/', bytes, 'voice-message.wav', 'audio/wav', fields: {'message_type': 'voice_note'});
+      await list.currentState?.reload();
+    } catch (e) { if (mounted) notice(context, e); }
+    finally { if (mounted) setState(() => sending = false); }
+  }
+
+  Future<void> emoji() async {
+    final chosen = await showModalBottomSheet<String>(context: context, builder: (c) => SafeArea(child: Padding(padding: const EdgeInsets.all(20), child: Wrap(spacing: 10, children: [
+      for (final e in ['😀','😂','😍','🥰','😊','😢','🙏','👍','❤️','🎉','🔥','💪','👏','✅','🇸🇱','🌍'])
+        TextButton(onPressed: () => Navigator.pop(c, e), child: Text(e, style: const TextStyle(fontSize: 28)))
+    ]))));
+    if (chosen != null && mounted) {
+      final selection = text.selection;
+      final start = selection.isValid ? selection.start : text.text.length;
+      final end = selection.isValid ? selection.end : text.text.length;
+      text.value = TextEditingValue(text: text.text.replaceRange(start, end, chosen), selection: TextSelection.collapsed(offset: start + chosen.length));
     }
   }
 
@@ -495,6 +528,8 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                             }),
                         icon: const Icon(Icons.done_all),
                         label: const Text('Mark conversation read')))),
+        if (!widget.group && (peerPresence['is_online'] == true || peerPresence['last_seen_at'] != null))
+          Text(peerPresence['is_online'] == true ? 'Online' : 'Last seen ${dateLabel(peerPresence['last_seen_at'])}', style: const TextStyle(fontSize: 12, color: AppColors.secondary)),
         if (reply != null)
           ListTile(
               title: Text('Replying: ${reply!['body']}',
@@ -509,6 +544,8 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                 padding: const EdgeInsets.all(12),
                 child:
                     Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  IconButton(tooltip: 'Choose emoji', onPressed: sending ? null : emoji, icon: const Icon(Icons.emoji_emotions_outlined)),
+                  if (!widget.group) IconButton(tooltip: 'Record voice message', onPressed: sending ? null : () => attempt(c, voice), icon: const Icon(Icons.mic_none)),
                   if (!widget.group)
                     IconButton(
                         tooltip: 'Attach a file',
@@ -587,7 +624,10 @@ class AttachmentPage extends StatefulWidget {
 }
 
 class _AttachmentState extends State<AttachmentPage> {
+  final player = AudioPlayer();
   bool busy = false;
+  @override
+  void dispose() { player.dispose(); super.dispose(); }
   @override
   Widget build(BuildContext c) => Frame(
       title: 'Attachment',
@@ -597,6 +637,13 @@ class _AttachmentState extends State<AttachmentPage> {
         Text(
             '${widget.attachment['content_type']} · ${((widget.attachment['file_size'] ?? 0) / 1024).ceil()} KB'),
         const SizedBox(height: 24),
+        if ('${widget.attachment['content_type']}'.startsWith('audio/')) ...[
+          TextButton.icon(onPressed: () => attempt(c, () async {
+            final bytes = await widget.api.download(widget.attachment['file_url']);
+            if (mounted) await player.play(BytesSource(bytes, mimeType: widget.attachment['content_type']));
+          }), icon: const Icon(Icons.play_arrow), label: const Text('Play voice / audio')),
+          TextButton(onPressed: () => player.stop(), child: const Text('Stop playback')),
+        ],
         if ('${widget.attachment['content_type']}'.startsWith('image/'))
           PrivateImage(api: widget.api, url: widget.attachment['file_url']),
         const Note(

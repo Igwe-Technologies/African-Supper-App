@@ -52,7 +52,7 @@ void main() {
       Expanded(child:SankofaApp(api:api)),
     ]))));
     await capture('01-sign-in');
-    await tester.enterText(find.byType(TextField).at(0), '+999000000001');
+    await tester.enterText(find.byType(TextField).at(0), 'preview1@example.test');
     await tester.enterText(find.byType(TextField).at(1), 'Preview-Only-2026!');
     await tester.tap(find.text('Sign in'));
     await settle();

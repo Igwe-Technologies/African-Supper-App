@@ -5,6 +5,7 @@ from . import views
 app_name = "authentication"
 
 urlpatterns = [
+    path("email/register/", views.EmailRegistrationView.as_view(), name="email-register"),
     # Registration
     path("register/", views.RegisterRequestView.as_view(), name="register-request"),
     path("register/verify/", views.RegisterVerifyView.as_view(), name="register-verify"),

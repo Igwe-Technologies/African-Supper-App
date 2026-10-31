@@ -25,11 +25,13 @@ CORS_ALLOW_ALL_ORIGINS = False
 
 if SECRET_KEY == "unsafe-dev-only-change-me" or len(SECRET_KEY) < 50:  # noqa: F405
     raise ImproperlyConfigured("Set a unique DJANGO_SECRET_KEY of at least 50 characters.")
-if OTP_PROVIDER != "production":  # noqa: F405
+if (PHONE_OTP_ENABLED or EMAIL_OTP_ENABLED) and OTP_PROVIDER != "production":  # noqa: F405
     raise ImproperlyConfigured("Production requires OTP_PROVIDER=production.")
-if not all([TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER]):  # noqa: F405
+if PHONE_OTP_ENABLED and not all([TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER]):  # noqa: F405
     raise ImproperlyConfigured("Configure SMS delivery before starting production.")
-if EMAIL_BACKEND != "django.core.mail.backends.smtp.EmailBackend" or not EMAIL_HOST:  # noqa: F405
+if EMAIL_OTP_ENABLED and (  # noqa: F405
+    EMAIL_BACKEND != "django.core.mail.backends.smtp.EmailBackend" or not EMAIL_HOST  # noqa: F405
+):  # noqa: F405
     raise ImproperlyConfigured("Configure a real SMTP email backend and EMAIL_HOST.")
 # Only enable this behind a trusted reverse proxy which strips incoming forwarded headers.
 if env.bool("TRUST_PROXY_SSL_HEADER", default=False):  # noqa: F405

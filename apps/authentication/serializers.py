@@ -253,3 +253,12 @@ class AccountDeactivateSerializer(serializers.Serializer):
         if not check_password(value, user.password):
             raise serializers.ValidationError("Incorrect password.")
         return value
+
+
+class EmailRegistrationSerializer(DeviceContextSerializer):
+    email = serializers.EmailField()
+    password = serializers.CharField(write_only=True, validators=[validate_strong_password], max_length=128)
+    display_name = serializers.CharField(max_length=80)
+
+    def validate_email(self, value):
+        return value.strip().lower()

@@ -348,3 +348,6 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 2 * 1024 * 1024
 
 # Opt-in: requires Firebase server credentials and a scheduled delivery worker.
 REMINDER_PUSH_ENABLED = env.bool("REMINDER_PUSH_ENABLED", default=False)
+
+PHONE_OTP_ENABLED = env.bool("PHONE_OTP_ENABLED", default=False)
+EMAIL_OTP_ENABLED = env.bool("EMAIL_OTP_ENABLED", default=False)

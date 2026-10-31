@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'api.dart';
 import 'ui.dart';
@@ -18,7 +19,18 @@ class SankofaApp extends StatefulWidget {
   State<SankofaApp> createState() => _AppState();
 }
 
-class _AppState extends State<SankofaApp> {
+class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
+  Timer? presenceTimer;
+  bool foreground = true;
+  Future<void> presence() async {
+    if (!api.signedIn) return;
+    try { await api.request("profiles/me/presence/", method: foreground ? "POST" : "DELETE"); } catch (_) {}
+  }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    foreground = state == AppLifecycleState.resumed;
+    unawaited(presence());
+  }
   late final api = widget.api ?? SankofaApi();
   final nav = GlobalKey<NavigatorState>();
   bool wasSignedIn = false;
@@ -26,9 +38,12 @@ class _AppState extends State<SankofaApp> {
   void initState() {
     super.initState();
     api.addListener(changed);
+    WidgetsBinding.instance.addObserver(this);
+    presenceTimer = Timer.periodic(const Duration(seconds: 45), (_) { if (foreground) unawaited(presence()); });
   }
 
   void changed() {
+    if (api.signedIn && !wasSignedIn) unawaited(presence());
     if (!api.signedIn && wasSignedIn) {
       nav.currentState?.popUntil((r) => r.isFirst);
       PaintingBinding.instance.imageCache.clear();
@@ -40,6 +55,8 @@ class _AppState extends State<SankofaApp> {
 
   @override
   void dispose() {
+    presenceTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     api.removeListener(changed);
     if (widget.api == null) api.dispose();
     super.dispose();

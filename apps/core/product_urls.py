@@ -4,8 +4,10 @@ from rest_framework.routers import DefaultRouter
 from apps.administration.views import ModerationQueueView
 from apps.analytics.views import OverviewView
 from apps.gifts.views import GiftViewSet
+from apps.notifications.shared import SharedReminderViewSet
 from apps.payments.views import PaymentAvailabilityView
 from apps.profiles.data_rights import DeleteAccountView, DeletionCodeView, ExportDataView
+from apps.profiles.family import FamilyViewSet
 from apps.wallet.views import WalletViewSet
 
 from .features import (
@@ -22,6 +24,8 @@ from .features import (
 )
 
 router = DefaultRouter()
+router.register("family", FamilyViewSet, basename="family")
+router.register("shared-reminders", SharedReminderViewSet, basename="shared-reminders")
 for prefix, view in [
     ("social/posts", PostViewSet),
     ("stories", StoryViewSet),

@@ -159,3 +159,17 @@ class DeletionRequest(TimeStampedModel):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     requested_at = models.DateTimeField(auto_now_add=True)
     processed_at = models.DateTimeField(null=True, blank=True)
+
+
+class FamilyLink(TimeStampedModel):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    guardian = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="family_children"
+    )
+    child = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="family_guardian"
+    )
+    accepted = models.BooleanField(default=False)
+    contacts_only = models.BooleanField(default=True)
+    groups_allowed = models.BooleanField(default=False)
+    purchases_allowed = models.BooleanField(default=False)

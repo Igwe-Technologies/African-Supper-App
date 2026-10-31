@@ -69,16 +69,21 @@ class DeleteAccountView(APIView):
     throttle_classes = [OTPVerifyThrottle]
 
     def post(self, request):
-        code = serializers.CharField(max_length=10).run_validation(request.data.get("code"))
-        try:
-            verify_otp(
-                purpose=OTPPurpose.ACCOUNT_DELETION,
-                phone_number=request.user.phone_number,
-                code=code,
-                user=request.user,
-            )
-        except OTPVerificationError:
-            raise ValidationError("Invalid or expired verification code.")
+        if "password" in request.data:
+            password = serializers.CharField(max_length=128).run_validation(request.data.get("password"))
+            if not request.user.check_password(password):
+                raise ValidationError("Incorrect password.")
+        else:
+            code = serializers.CharField(max_length=10).run_validation(request.data.get("code"))
+            try:
+                verify_otp(
+                    purpose=OTPPurpose.ACCOUNT_DELETION,
+                    phone_number=request.user.phone_number,
+                    code=code,
+                    user=request.user,
+                )
+            except OTPVerificationError:
+                raise ValidationError("Invalid or expired verification code.")
         with transaction.atomic():
             user = get_user_model().objects.select_for_update().get(pk=request.user.pk)
             DeletionRequest.objects.get_or_create(user=user)

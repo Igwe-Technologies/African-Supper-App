@@ -64,6 +64,7 @@ class _RemindersState extends State<RemindersPage> {
           api: widget.api,
           path: 'reminders/',
           header: Column(children: [
+            TextButton.icon(icon: const Icon(Icons.group_outlined), label: const Text('Shared reminders and invitations'), onPressed: () => go(c, SharedRemindersPage(api: widget.api))),
             const Note('Times use your device’s local timezone. Reminders appear in your inbox when the server delivery job runs. Phone alerts require your permission and a configured notification service.'),
             TextButton.icon(icon: const Icon(Icons.notifications_active_outlined), label: const Text('Enable phone alerts'),
               onPressed: () => attempt(c, () => ReminderPush.enable(c, widget.api))),
@@ -109,7 +110,7 @@ class _ReminderEditorState extends State<ReminderEditor> {
   late DateTime due =
       DateTime.tryParse('${widget.reminder?['due_at']}')?.toLocal() ??
           DateTime.now().add(const Duration(hours: 1));
-  bool busy = false;
+  bool busy = false, shared = false;
   String? error;
   @override
   void dispose() {
@@ -140,7 +141,7 @@ class _ReminderEditorState extends State<ReminderEditor> {
     setState(() => busy = true);
     try {
       await widget.api.request(
-          'reminders/${widget.reminder == null ? '' : '${widget.reminder!['id']}/'}',
+          shared ? 'shared-reminders/' : 'reminders/${widget.reminder == null ? '' : '${widget.reminder!['id']}/'}',
           method: widget.reminder == null ? 'POST' : 'PATCH',
           data: {
             'title': title.text.trim(),
@@ -162,7 +163,10 @@ class _ReminderEditorState extends State<ReminderEditor> {
   Widget build(BuildContext c) => Frame(
       title: 'Your reminder',
       child: ListView(padding: const EdgeInsets.all(24), children: [
-        const Note('Private to you. Message text is not copied into this reminder.'),
+        const Note('Message text is not copied. Shared reminders invite the conversation’s current members; each person chooses whether to accept.'),
+        if (widget.reminder == null && ['chat', 'group'].contains(widget.targetType))
+          SwitchListTile(title: const Text('Invite everyone in this conversation'), value: shared,
+            onChanged: busy ? null : (v) => setState(() => shared = v)),
         if (widget.reminder?['target_type'] != null && widget.reminder?['target_type'] != '')
           TextButton.icon(
             icon: const Icon(Icons.open_in_new),
@@ -208,4 +212,28 @@ Future<void> remindAbout(BuildContext c, SankofaApi api, String type, String id)
   if (await go<bool>(c, ReminderEditor(api: api, targetType: type, targetId: id)) == true && c.mounted) {
     notice(c, 'Private reminder saved');
   }
+}
+
+
+class SharedRemindersPage extends StatelessWidget {
+  const SharedRemindersPage({super.key, required this.api});
+  final SankofaApi api;
+  @override
+  Widget build(BuildContext c) => Frame(title: 'Shared reminders', child: PageList(
+    api: api, path: 'shared-reminders/', empty: 'No shared reminders', hint: 'Create one from a chat’s reminder button.',
+    tile: (r, reload) => Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('${r['title']}', style: Theme.of(c).textTheme.titleMedium),
+      Text('${dateLabel(r['due_at'])} · ${r['cancelled'] == true ? 'Cancelled' : r['my_status']}'),
+      if (r['cancelled'] != true && r['my_status'] == 'pending')
+        Wrap(children: [for (final accept in [true, false]) TextButton(
+          onPressed: () => attempt(c, () async { await api.request('shared-reminders/${r['id']}/respond/', method: 'POST', data: {'accept': accept}); reload(); }),
+          child: Text(accept ? 'Accept reminder' : 'Decline'))]),
+      if (r['cancelled'] != true && r['owner'] == api.userId)
+        TextButton(onPressed: () => attempt(c, () async {
+          if (await confirm(c, 'Cancel for everyone?', 'Accepted reminders will also be removed.')) {
+            await api.request('shared-reminders/${r['id']}/', method: 'DELETE'); reload();
+          }
+        }), child: const Text('Cancel for everyone')),
+    ])))));
 }

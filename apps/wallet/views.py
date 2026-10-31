@@ -40,6 +40,12 @@ class WalletViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=False, methods=["post"])
     def send(self, request):
+        from rest_framework.exceptions import PermissionDenied
+
+        from apps.profiles.family import family_allows
+
+        if not family_allows(request.user.id, "purchases_allowed"):
+            raise PermissionDenied("Transfers are restricted by your family settings.")
         s = TransferRequest(data=request.data)
         s.is_valid(raise_exception=True)
         d = s.validated_data

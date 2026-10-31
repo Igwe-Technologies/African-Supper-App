@@ -12,6 +12,7 @@ import 'groups.dart';
 import 'organizer.dart';
 import 'wallet.dart';
 import 'staff.dart';
+import 'family.dart';
 
 class AccountPage extends StatefulWidget {
   const AccountPage({super.key, required this.api});
@@ -74,6 +75,7 @@ class _AccountState extends State<AccountPage> {
           TextButton(onPressed: load, child: Text(error!))
         else
           const LinearProgressIndicator(),
+        link(Icons.family_restroom, 'Family safety', FamilyPage(api: widget.api)),
         link(Icons.lock_outline, 'Privacy', PrivacyPage(api: widget.api)),
         link(
             Icons.contacts_outlined, 'Contacts', ContactsPage(api: widget.api)),
@@ -554,17 +556,16 @@ class SecurityPage extends StatelessWidget {
 
   Future<void> deletion(BuildContext c) async {
     if (!await confirm(c, 'Request account deletion?',
-        'Your account will be disabled immediately after SMS verification. Personal data deletion will be queued. Required transaction records are retained.'))
+        'Your account will be disabled after you confirm your password. Personal data deletion will be queued. Required transaction records are retained.'))
       return;
     if (!c.mounted) return;
     await attempt(c, () async {
-      await api.request('privacy/deletion/code/', method: 'POST');
       if (!c.mounted) return;
       final done = await edit(c,
           title: 'Verify deletion request',
           action: 'Disable and request deletion',
           fields: const [
-            Field('code', 'Code sent to your registered phone', max: 10)
+            Field('password', 'Current password', secret: true, max: 128)
           ], save: (d) async {
         await api.request('privacy/deletion/', method: 'POST', data: d);
       });
@@ -576,7 +577,7 @@ class SecurityPage extends StatelessWidget {
   Widget build(BuildContext c) => Frame(
       title: 'Account and data',
       child: ListView(padding: const EdgeInsets.all(16), children: [
-        ListTile(
+        if (const bool.fromEnvironment('ENABLE_EMAIL_OTP')) ListTile(
             title: const Text('Verify email address'),
             onTap: () => verifyEmail(c)),
         ListTile(

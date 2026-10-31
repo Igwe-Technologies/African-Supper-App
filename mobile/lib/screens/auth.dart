@@ -10,14 +10,16 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginState extends State<LoginPage> {
-  final phone = TextEditingController(),
+  final displayName = TextEditingController(),
+      phone = TextEditingController(),
       password = TextEditingController(),
       code = TextEditingController();
-  bool busy = false, sent = false, email = false;
+  bool busy = false, sent = false, email = true;
   String mode = 'password';
   String? error;
   @override
   void dispose() {
+    displayName.dispose();
     phone.dispose();
     password.dispose();
     code.dispose();
@@ -31,7 +33,13 @@ class _LoginState extends State<LoginPage> {
     });
     try {
       final identity = {email ? 'email' : 'phone_number': phone.text.trim()};
-      if (mode != 'password' && !sent) {
+      if (mode == 'register' && email) {
+        if (displayName.text.trim().isEmpty) throw ApiException('Enter your display name.');
+        await widget.api.authenticate('auth/email/register/', {
+          'email': phone.text.trim(), 'password': password.text, 'display_name': displayName.text.trim(),
+        });
+        password.clear();
+      } else if (mode != 'password' && !sent) {
         await widget.api.request(
             mode == 'register'
                 ? 'auth/register/'
@@ -121,7 +129,7 @@ class _LoginState extends State<LoginPage> {
   void change(String v) => setState(() {
         mode = v;
         sent = false;
-        email = false;
+        email = true;
         error = null;
         code.clear();
         password.clear();
@@ -158,6 +166,11 @@ class _LoginState extends State<LoginPage> {
                                     : 'Welcome back',
                                 style: Theme.of(c).textTheme.titleLarge),
                             const SizedBox(height: 20),
+                            if (mode == 'register' && email) ...[
+                              TextField(controller: displayName, enabled: !busy, maxLength: 80,
+                                decoration: const InputDecoration(labelText: 'Display name')),
+                              const SizedBox(height: 12),
+                            ],
                             TextField(
                                 controller: phone,
                                 enabled: !busy && !sent,
@@ -172,7 +185,7 @@ class _LoginState extends State<LoginPage> {
                                         email ? 'you@example.com' : '+232…')),
                             const SizedBox(height: 16),
                             if (mode == 'password' ||
-                                (mode == 'register' && sent))
+                                (mode == 'register' && (sent || email)))
                               TextField(
                                   controller: password,
                                   enabled: !busy,
@@ -193,7 +206,7 @@ class _LoginState extends State<LoginPage> {
                                       ],
                                       decoration: const InputDecoration(
                                           labelText: 'Verification code'))),
-                            if (mode == 'register' && sent)
+                            if (mode == 'register' && (sent || email))
                               const Note(
                                   'Use at least 10 characters, with uppercase, lowercase, a number and a symbol.'),
                             if (error != null) Note(error!),
@@ -204,6 +217,8 @@ class _LoginState extends State<LoginPage> {
                                     ? 'Please wait…'
                                     : mode == 'password'
                                         ? 'Sign in'
+                                        : mode == 'register' && email
+                                            ? 'Create account'
                                         : !sent
                                             ? 'Send verification code'
                                             : mode == 'register'
@@ -219,7 +234,7 @@ class _LoginState extends State<LoginPage> {
                                           }),
                                   child: const Text(
                                       'Change number or request another code')),
-                            if (!sent && mode != 'register')
+                            if (const bool.fromEnvironment('ENABLE_PHONE_AUTH') && !sent && mode != 'register')
                               TextButton(
                                   onPressed: busy
                                       ? null
@@ -229,12 +244,12 @@ class _LoginState extends State<LoginPage> {
                                           }),
                                   child: Text(email
                                       ? 'Use phone number'
-                                      : 'Use verified email')),
-                            if (mode == 'password')
+                                      : 'Use email address')),
+                            if (const bool.fromEnvironment('ENABLE_PHONE_AUTH') && mode == 'password')
                               TextButton(
                                   onPressed: busy ? null : reset,
                                   child: const Text('Forgot password?')),
-                            TextButton(
+                            if (const bool.fromEnvironment('ENABLE_PHONE_AUTH')) TextButton(
                                 onPressed: busy ? null : reactivate,
                                 child: const Text('Reactivate an account')),
                             Wrap(alignment: WrapAlignment.center, children: [
@@ -247,7 +262,7 @@ class _LoginState extends State<LoginPage> {
                                   child: Text(mode == 'register'
                                       ? 'Sign in instead'
                                       : 'Create an account')),
-                              TextButton(
+                              if (const bool.fromEnvironment('ENABLE_PHONE_AUTH')) TextButton(
                                   onPressed: busy
                                       ? null
                                       : () => change(
