@@ -44,7 +44,7 @@ Users can create a reminder for a personal activity, event, birthday, meeting, c
 
 Example: NLe 100 of eligible distributable virtual-gift revenue allocates NLe 70 / NLe 20 / NLe 10 respectively. **Open policy detail:** Define whether processor fees, applicable taxes, chargebacks and refunds are deducted before the split; this must be resolved before payouts. Do not promise gross-receipt distributions until the calculation basis is approved.
 
-The 10% fund supports eligible creator-performance rewards. It is **not** automatically paid to the same gift recipient and must be accounted for distinctly from creator payable balances and platform revenue. A creator earning two million likes is an illustration of potential scale, **not** a fixed payout promise.
+The 10% fund supports eligible creator-performance rewards, shared equally **per qualifying video, not per creator**, within each reward period. Performance determines qualification; each qualifying video receives the same share. A creator with three qualifying videos receives three shares. Watch quality, retention, genuine shares/saves/comments and authenticity must inform qualification rather than likes alone. Thresholds and reward period remain to be defined. It is **not** automatically paid to the same gift recipient and must be accounted for distinctly from creator payable balances and platform revenue. A creator earning two million likes is an illustration of potential scale, **not** a fixed payout promise.
 
 ### Performance monetization (planned)
 - Creator eligibility: identity/age and payout checks where legally required, account standing, originality, content-policy compliance and region eligibility.
