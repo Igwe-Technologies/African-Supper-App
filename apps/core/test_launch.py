@@ -130,3 +130,46 @@ class LaunchTests(APITestCase):
         self.assertEqual(self.client.delete(url).status_code, 204)
         self.assertFalse(FamilyLink.objects.exists())
         self.assertTrue(communication_allowed(self.b.id, self.c.id))
+
+    def test_group_reminder_excludes_pending_members_and_rechecks_membership(self):
+        from apps.groups.models import Group, Membership
+        from apps.notifications.models import ReminderInvitation
+
+        group = Group.objects.create(owner=self.a, name="Family group")
+        Membership.objects.create(group=group, user=self.a, accepted=True)
+        member = Membership.objects.create(group=group, user=self.b, accepted=True)
+        Membership.objects.create(group=group, user=self.c, accepted=False)
+        r = self.client.post(
+            "/api/v1/shared-reminders/",
+            {
+                "title": "Group call",
+                "due_at": (timezone.now() + timedelta(hours=1)).isoformat(),
+                "target_type": "group",
+                "target_id": str(group.id),
+            },
+            format="json",
+        )
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertFalse(ReminderInvitation.objects.filter(user=self.c).exists())
+        member.delete()
+        self.client.force_authenticate(self.b)
+        self.assertEqual(
+            self.client.post(
+                f"/api/v1/shared-reminders/{r.data['id']}/respond/", {"accept": True}, format="json"
+            ).status_code,
+            400,
+        )
+        self.assertFalse(Reminder.objects.filter(user=self.b).exists())
+
+    def test_disabled_otp_and_missing_phone_fail_without_server_error(self):
+        from apps.authentication.models import OTPPurpose
+        from apps.authentication.services import OTPRequestError, OTPVerificationError, issue_otp, verify_otp
+
+        with self.assertRaises(OTPRequestError):
+            issue_otp(purpose=OTPPurpose.LOGIN, phone_number="+232760000001")
+        with self.assertRaises(OTPVerificationError):
+            verify_otp(purpose=OTPPurpose.LOGIN, code="123456", phone_number="+232760000001")
+        self.assertEqual(self.client.post("/api/v1/privacy/deletion/code/").status_code, 400)
+        self.assertEqual(
+            self.client.post("/api/v1/privacy/deletion/", {"code": "123456"}, format="json").status_code, 400
+        )

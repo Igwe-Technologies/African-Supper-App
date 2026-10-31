@@ -49,9 +49,7 @@ EXPOSE 8000
 # (see /docs/deployment.md §7). Container orchestrators use this to
 # decide when the app is ready to receive traffic.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/')" || exit 1
+    CMD python tools/container_healthcheck.py
 
-# Gunicorn serves the WSGI app for plain HTTP API traffic. Real-time
-# (Channels/WebSocket) workers will run as a separate service/command
-# once the messaging/calls sprints introduce them (see /docs/architecture.md).
-CMD ["daphne", "-b", "0.0.0.0", "-p", "8000", "--access-log", "/dev/null", "config.asgi:application"]
+# ASGI serves HTTP and WebSockets; hosting platforms may supply PORT.
+CMD ["sh", "-c", "exec daphne -b 0.0.0.0 -p ${PORT:-8000} --access-log /dev/null config.asgi:application"]
