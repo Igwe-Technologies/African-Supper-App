@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import '../api.dart';
 import '../ui.dart';
+import 'chat.dart';
+import 'market.dart';
+import '../push.dart';
 
 class NotificationsPage extends StatelessWidget {
   const NotificationsPage({super.key, required this.api});
@@ -20,6 +23,7 @@ class NotificationsPage extends StatelessWidget {
                           ? Icons.notifications_active_outlined
                           : Icons.notifications_none,
                       color: AppColors.secondary),
+                  onTap: n['kind'] == 'reminder' ? () => go(c, RemindersPage(api: api)) : null,
                   title: Text('${n['text']}'),
                   subtitle: Text(dateLabel(n['created_at'])),
                   trailing: n['read_at'] == null
@@ -59,8 +63,12 @@ class _RemindersState extends State<RemindersPage> {
           key: list,
           api: widget.api,
           path: 'reminders/',
-          header: const Note(
-              'Times use your device’s local timezone. Reminders appear in your in-app inbox when the server delivery job runs. Device push notifications are not enabled yet.'),
+          header: Column(children: [
+            const Note('Times use your device’s local timezone. Reminders appear in your inbox when the server delivery job runs. Phone alerts require your permission and a configured notification service.'),
+            TextButton.icon(icon: const Icon(Icons.notifications_active_outlined), label: const Text('Enable phone alerts'),
+              onPressed: () => attempt(c, () => ReminderPush.enable(c, widget.api))),
+            TextButton(onPressed: () => attempt(c, () async { await ReminderPush.disable(widget.api); if(c.mounted) notice(c, 'Phone alerts disabled for this session'); }), child: const Text('Disable phone alerts')),
+          ]),
           empty: 'Make time for what matters',
           hint:
               'Plan an activity, a call, or something you don’t want to forget.',
@@ -69,7 +77,7 @@ class _RemindersState extends State<RemindersPage> {
                   leading: const Icon(Icons.alarm, color: AppColors.secondary),
                   title: Text('${r['title']}'),
                   subtitle: Text(
-                      '${dateLabel(r['due_at'])}${r['delivered_at'] != null ? ' · Delivered' : ''}'),
+                      '${dateLabel(r['due_at'])}${r['completed_at'] != null ? ' · Completed' : r['delivered_at'] != null ? ' · Delivered' : ''}'),
                   onTap: () => form(r),
                   trailing: IconButton(
                       tooltip: 'Delete reminder',
@@ -87,16 +95,17 @@ class _RemindersState extends State<RemindersPage> {
 }
 
 class ReminderEditor extends StatefulWidget {
-  const ReminderEditor({super.key, required this.api, this.reminder});
+  const ReminderEditor({super.key, required this.api, this.reminder, this.targetType, this.targetId});
   final SankofaApi api;
   final Json? reminder;
+  final String? targetType, targetId;
   @override
   State<ReminderEditor> createState() => _ReminderEditorState();
 }
 
 class _ReminderEditorState extends State<ReminderEditor> {
   late final title =
-      TextEditingController(text: widget.reminder?['title'] ?? '');
+      TextEditingController(text: widget.reminder?['title'] ?? (widget.targetType != null ? 'Follow up' : ''));
   late DateTime due =
       DateTime.tryParse('${widget.reminder?['due_at']}')?.toLocal() ??
           DateTime.now().add(const Duration(hours: 1));
@@ -135,7 +144,11 @@ class _ReminderEditorState extends State<ReminderEditor> {
           method: widget.reminder == null ? 'POST' : 'PATCH',
           data: {
             'title': title.text.trim(),
-            'due_at': due.toUtc().toIso8601String()
+            'due_at': due.toUtc().toIso8601String(),
+            if (widget.reminder == null && widget.targetType != null)
+              'target_type': widget.targetType,
+            if (widget.reminder == null && widget.targetId != null)
+              'target_id': widget.targetId
           });
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -149,6 +162,22 @@ class _ReminderEditorState extends State<ReminderEditor> {
   Widget build(BuildContext c) => Frame(
       title: 'Your reminder',
       child: ListView(padding: const EdgeInsets.all(24), children: [
+        const Note('Private to you. Message text is not copied into this reminder.'),
+        if (widget.reminder?['target_type'] != null && widget.reminder?['target_type'] != '')
+          TextButton.icon(
+            icon: const Icon(Icons.open_in_new),
+            label: Text(widget.reminder?['target'] == null ? 'Original item unavailable' : 'Open linked conversation or item'),
+            onPressed: widget.reminder?['target'] == null ? null : () {
+              final t = obj(widget.reminder!['target']);
+              go(c, t['type'] == 'listing'
+                ? ListingPage(api: widget.api, id: t['id'])
+                : ChatPage(api: widget.api, id: t['id'], title: t['title'], group: t['type'] == 'group'));
+            }),
+        Wrap(spacing: 8, children: [
+          for (final hours in [1, 24, 168])
+            ActionChip(label: Text(hours == 1 ? 'In one hour' : hours == 24 ? 'Tomorrow' : 'Next week'),
+              onPressed: busy ? null : () => setState(() => due = DateTime.now().add(Duration(hours: hours))))
+        ]),
         TextField(
             controller: title,
             enabled: !busy,
@@ -160,9 +189,23 @@ class _ReminderEditorState extends State<ReminderEditor> {
             title: Text(dateLabel(due.toIso8601String())),
             subtitle: Text('Local time · ${due.timeZoneName}'),
             onTap: busy ? null : pick),
+        if (widget.reminder != null && widget.reminder!['completed_at'] == null)
+          TextButton(onPressed: busy ? null : () => attempt(c, () async {
+            setState(() => busy = true);
+            try {
+              await widget.api.request('reminders/${widget.reminder!['id']}/complete/', method: 'POST');
+              if (c.mounted) Navigator.pop(c, true);
+            } finally { if (mounted) setState(() => busy = false); }
+          }), child: const Text('Mark completed')),
         if (error != null) Note(error!),
         FilledButton(
             onPressed: busy ? null : save,
             child: Text(busy ? 'Saving…' : 'Save reminder'))
       ]));
+}
+
+Future<void> remindAbout(BuildContext c, SankofaApi api, String type, String id) async {
+  if (await go<bool>(c, ReminderEditor(api: api, targetType: type, targetId: id)) == true && c.mounted) {
+    notice(c, 'Private reminder saved');
+  }
 }

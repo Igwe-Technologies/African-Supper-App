@@ -4,6 +4,7 @@ import '../api.dart';
 import '../ui.dart';
 import 'community.dart';
 import 'people.dart';
+import 'organizer.dart';
 
 Future<bool> listingForm(BuildContext c, SankofaApi api, [Json? p]) async {
   final countries = await api.allCountries();
@@ -20,7 +21,7 @@ Future<bool> listingForm(BuildContext c, SankofaApi api, [Json? p]) async {
   return edit(c,
       title: p == null ? 'Create listing' : 'Edit listing',
       description:
-          'Listings start as drafts. Publish when your price and stock are ready.',
+          'Listings start as drafts. Optional coordinates must be rounded to two decimals and describe a PUBLIC trading area, never your private home.',
       fields: [
         Field('title', 'Item name', initial: '${p?['title'] ?? ''}'),
         Field('description', 'Description',
@@ -28,6 +29,9 @@ Future<bool> listingForm(BuildContext c, SankofaApi api, [Json? p]) async {
             required: false,
             max: 4000,
             lines: 4),
+        Field('trading_area', 'Public trading area (optional)', initial: '${p?['trading_area'] ?? ''}', required: false, max: 100),
+        Field('latitude', 'Approximate trading latitude (optional)', initial: '${p?['latitude'] ?? ''}', required: false),
+        Field('longitude', 'Approximate trading longitude (optional)', initial: '${p?['longitude'] ?? ''}', required: false),
         Field('price', 'Price per item',
             initial: '${p?['price'] ?? ''}',
             type: const TextInputType.numberWithOptions(decimal: true),
@@ -54,6 +58,8 @@ Future<bool> listingForm(BuildContext c, SankofaApi api, [Json? p]) async {
         method: p == null ? 'POST' : 'PATCH',
         data: {
           ...d,
+          'latitude': '${d['latitude']}'.trim().isEmpty ? null : d['latitude'],
+          'longitude': '${d['longitude']}'.trim().isEmpty ? null : d['longitude'],
           'stock': int.parse(d['stock']),
           'is_published': d['is_published'] == 'true'
         });
@@ -68,6 +74,14 @@ class MarketPage extends StatefulWidget {
 }
 
 class _MarketState extends State<MarketPage> {
+  String query = '', area = '', lat = '', lon = '';
+  String get searchPath => Uri(path: 'marketplace/listings/', queryParameters: {
+    if (query.isNotEmpty) 'q': query,
+    if (area.isNotEmpty) 'area': area,
+    if (lat.isNotEmpty) 'lat': lat,
+    if (lon.isNotEmpty) 'lon': lon,
+  }).toString();
+
   @override
   void initState() {
     super.initState();
@@ -82,19 +96,40 @@ class _MarketState extends State<MarketPage> {
         PageList(
             key: list,
             api: widget.api,
-            path: 'marketplace/listings/',
-            header: Row(children: [
+            path: searchPath,
+            header: Column(children: [
+              TextField(decoration: const InputDecoration(labelText: 'Search items', suffixIcon: Icon(Icons.search)),
+                onSubmitted: (v) => setState(() => query = v.trim())),
+              TextButton.icon(icon: const Icon(Icons.location_on_outlined),
+                label: Text(lat.isEmpty ? 'Choose area / nearest first' : 'Nearest located items first'),
+                onPressed: () async {
+                  await edit(c, title: 'Search location', description: 'Enter a public area name to filter, or both approximate coordinates to sort by distance. No device location is collected. Clear all fields to show all listings.',
+                    fields: [Field('area', 'Area name', initial: area, required: false),
+                      Field('lat', 'Latitude (optional)', initial: lat, required: false),
+                      Field('lon', 'Longitude (optional)', initial: lon, required: false)],
+                    save: (d) async {
+                      final a = '${d['lat']}'.trim(), b = '${d['lon']}'.trim();
+                      if (a.isNotEmpty || b.isNotEmpty) {
+                        final x = double.tryParse(a), y = double.tryParse(b);
+                        if (x == null || y == null || !x.isFinite || !y.isFinite || x.abs() > 90 || y.abs() > 180) throw ApiException('Enter valid coordinates together.');
+                      }
+                      setState(() { area = '${d['area']}'.trim(); lat = a; lon = b; });
+                    });
+                }),
+              if (lat.isNotEmpty) const Text('Approximate distances. Listings without coordinates are excluded.'),
+              Row(children: [
               Expanded(
                   child: Text('Discover something local',
                       style: Theme.of(c).textTheme.titleLarge)),
               TextButton(
                   onPressed: () => go(c, OrdersPage(api: widget.api)),
                   child: const Text('Orders'))
-            ]),
+            ])]),
             empty: 'Your local marketplace',
             hint: 'Create a listing to offer something to your community.',
             tile: (p, reload) => Card(
                 child: ListTile(
+                    onLongPress: () => remindAbout(c, widget.api, 'listing', p['id']),
                     contentPadding: const EdgeInsets.all(18),
                     leading: Container(
                         padding: const EdgeInsets.all(14),
@@ -106,7 +141,7 @@ class _MarketState extends State<MarketPage> {
                     title: Text('${p['title']}',
                         style: const TextStyle(fontWeight: FontWeight.bold)),
                     subtitle: Text(
-                        '${widget.api.currency(p['currency'])} ${p['price']}\n${p['stock']} available${p['is_published'] == true ? '' : ' · Draft'}'),
+                        '${widget.api.currency(p['currency'])} ${p['price']}\n${p['stock']} available · ${p['trading_area'] ?? ''}${p['distance_km'] != null ? ' · ~${(p['distance_km'] as num).toStringAsFixed(1)} km' : ''}${p['is_published'] == true ? '' : ' · Draft'}'),
                     isThreeLine: true,
                     onTap: () async {
                       await go(c, ListingPage(api: widget.api, id: p['id']));

@@ -14,6 +14,10 @@ class Listing(BaseModel):
     is_published = models.BooleanField(default=False)
     is_hidden = models.BooleanField(default=False)
 
+    trading_area = models.CharField(max_length=100, blank=True)
+    latitude = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+
     class Meta:
         constraints = [
             models.CheckConstraint(condition=models.Q(price__gte=0), name="listing_price_nonnegative")

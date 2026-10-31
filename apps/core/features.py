@@ -193,11 +193,50 @@ class BusinessViewSet(OwnedViewSet):
 
 
 class ListingSerializer(OwnedSerializer):
+    latitude = serializers.DecimalField(
+        max_digits=4,
+        decimal_places=2,
+        min_value=Decimal(-90),
+        max_value=Decimal(90),
+        allow_null=True,
+        required=False,
+    )
+    longitude = serializers.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        min_value=Decimal(-180),
+        max_value=Decimal(180),
+        allow_null=True,
+        required=False,
+    )
+    distance_km = serializers.FloatField(read_only=True)
+
+    def validate(self, data):
+        data = super().validate(data)
+        lat = data.get("latitude", getattr(self.instance, "latitude", None))
+        lon = data.get("longitude", getattr(self.instance, "longitude", None))
+        if (lat is None) != (lon is None):
+            raise ValidationError("Provide both approximate trading coordinates or neither.")
+        return data
+
     price = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal(0))
 
     class Meta:
         model = Listing
-        fields = ["id", "owner", "title", "description", "price", "currency", "stock", "is_published"]
+        fields = [
+            "id",
+            "owner",
+            "title",
+            "description",
+            "price",
+            "currency",
+            "stock",
+            "is_published",
+            "trading_area",
+            "latitude",
+            "longitude",
+            "distance_km",
+        ]
         read_only_fields = ["id", "owner"]
 
     def validate_currency(self, value):
@@ -217,12 +256,44 @@ class ListingViewSet(OwnedViewSet):
     serializer_class = ListingSerializer
 
     def get_queryset(self):
-        return (
+        from math import isfinite
+
+        from django.db.models import F, FloatField, Value
+        from django.db.models.functions import ACos, Cast, Cos, Greatest, Least, Radians, Sin
+
+        qs = (
             Listing.objects.filter(is_hidden=False)
             .filter(Q(owner=self.request.user) | Q(is_published=True))
             .exclude(owner_id__in=blocked_ids(self.request.user))
-            .order_by("-created_at")
         )
+        params = self.request.query_params
+        term = params.get("q", "").strip()[:120]
+        if term:
+            qs = qs.filter(Q(title__icontains=term) | Q(description__icontains=term))
+        area = params.get("area", "").strip()[:100]
+        if area:
+            qs = qs.filter(trading_area__icontains=area)
+        if params.get("available") == "true":
+            qs = qs.filter(stock__gt=0)
+        if "lat" in params or "lon" in params:
+            try:
+                lat, lon = float(params["lat"]), float(params["lon"])
+                if not isfinite(lat) or not isfinite(lon) or not -90 <= lat <= 90 or not -180 <= lon <= 180:
+                    raise ValueError
+            except (ValueError, KeyError):
+                raise ValidationError("Supply valid latitude and longitude.") from None
+            a = Radians(Cast(F("latitude"), FloatField()))
+            b = Radians(Cast(F("longitude"), FloatField()))
+            angle = Sin(a) * Sin(Radians(Value(lat))) + Cos(a) * Cos(Radians(Value(lat))) * Cos(
+                b - Radians(Value(lon))
+            )
+            qs = qs.annotate(
+                distance_km=ACos(Least(Value(1.0), Greatest(Value(-1.0), angle))) * Value(6371.0)
+            )
+            # Unknown coordinates must never appear as zero distance.
+            qs = qs.filter(latitude__isnull=False, longitude__isnull=False)
+            return qs.order_by("distance_km", "-created_at", "id")
+        return qs.order_by("-created_at", "id")
 
 
 class OrderSerializer(serializers.ModelSerializer):
@@ -449,10 +520,38 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class ReminderSerializer(OwnedSerializer):
+    target = serializers.SerializerMethodField()
+
+    def get_target(self, obj):
+        from apps.notifications.targets import resolve_target
+
+        return resolve_target(obj.user, obj.target_type, obj.target_id)
+
+    def validate(self, data):
+        from apps.notifications.targets import resolve_target
+
+        data = super().validate(data)
+        kind = data.get("target_type", getattr(self.instance, "target_type", ""))
+        ident = data.get("target_id", getattr(self.instance, "target_id", None))
+        if bool(kind) != bool(ident):
+            raise ValidationError("Supply both target type and ID, or neither.")
+        if kind and not resolve_target(self.context["request"].user, kind, ident):
+            raise ValidationError("This reminder target is unavailable.")
+        return data
+
     class Meta:
         model = Reminder
-        fields = ["id", "title", "due_at", "delivered_at"]
-        read_only_fields = ["id", "delivered_at"]
+        fields = [
+            "id",
+            "title",
+            "due_at",
+            "delivered_at",
+            "target_type",
+            "target_id",
+            "completed_at",
+            "target",
+        ]
+        read_only_fields = ["id", "delivered_at", "completed_at", "target"]
 
     def validate_due_at(self, value):
         if value <= timezone.now():
@@ -464,12 +563,49 @@ class ReminderViewSet(OwnedViewSet):
     serializer_class = ReminderSerializer
     owner_field = "user"
 
+    @action(detail=False, methods=["get", "post", "delete"], url_path="push-device")
+    def push_device(self, request):
+        from django.conf import settings
+
+        from apps.authentication.models import Device
+
+        enabled = getattr(settings, "REMINDER_PUSH_ENABLED", False)
+        if request.method == "GET":
+            return Response({"available": enabled})
+        session_id = request.auth.get("session_id") if request.auth else None
+        device = Device.objects.filter(pk=session_id, user=request.user, is_revoked=False).first()
+        if not device:
+            raise PermissionDenied("Sign in again to manage this device.")
+        if request.method == "DELETE":
+            device.push_token = ""
+        else:
+            if not enabled:
+                raise ValidationError("Push notifications are not configured on this server.")
+            token = request.data.get("token", "")
+            if not isinstance(token, str) or not 20 <= len(token) <= 255 or any(c.isspace() for c in token):
+                raise ValidationError("Invalid notification registration.")
+            # One installation must never keep delivering for a previous account.
+            Device.objects.filter(push_token=token).exclude(pk=device.pk).update(push_token="")
+            device.push_token = token
+        device.save(update_fields=["push_token"])
+        return Response({"enabled": bool(device.push_token)})
+
     def get_queryset(self):
         return Reminder.objects.filter(user=self.request.user).order_by("due_at")
 
     def perform_update(self, serializer):
         self.check_owner(serializer.instance)
-        serializer.save(delivered_at=None)
+        if "due_at" in serializer.validated_data:
+            serializer.save(delivered_at=None, completed_at=None)
+        else:
+            serializer.save()
+
+    @action(detail=True, methods=["post"])
+    def complete(self, request, pk=None):
+        r = self.get_object()
+        r.completed_at = timezone.now()
+        r.save(update_fields=["completed_at"])
+        return Response(self.get_serializer(r).data)
 
 
 class ReportSerializer(serializers.ModelSerializer):

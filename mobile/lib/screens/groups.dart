@@ -3,6 +3,7 @@ import '../api.dart';
 import '../ui.dart';
 import 'chat.dart';
 import 'people.dart';
+import 'organizer.dart';
 
 class GroupsPage extends StatefulWidget {
   const GroupsPage({super.key, required this.api});
@@ -33,6 +34,7 @@ class _GroupsState extends State<GroupsPage> {
                 child: ListTile(
                     leading:
                         const CircleAvatar(child: Icon(Icons.groups_outlined)),
+                    onLongPress: () => remindAbout(c, widget.api, 'group', g['id']),
                     title: Text('${g['name']}'),
                     subtitle: Text(g['owner'] == widget.api.userId
                         ? 'You manage this group'

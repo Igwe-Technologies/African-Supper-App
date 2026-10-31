@@ -9,6 +9,8 @@ import 'package:share_plus/share_plus.dart';
 import '../api.dart';
 import '../ui.dart';
 import 'people.dart';
+import 'organizer.dart';
+import 'package:flutter/services.dart';
 
 class ChatsPage extends StatefulWidget {
   const ChatsPage({super.key, required this.api});
@@ -32,6 +34,7 @@ class _ChatsState extends State<ChatsPage> {
                   last = obj(p['last_message']);
               return Card(
                   child: ListTile(
+                      onLongPress: () => remindAbout(c, widget.api, 'chat', p['id']),
                       contentPadding: const EdgeInsets.all(16),
                       leading: Avatar(personName(person)),
                       title: Text(personName(person),
@@ -291,6 +294,14 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
 
   Future<void> action(String v, Json m) async {
     final endpoint = 'messaging/messages/${m['id']}/';
+    if (v == 'reminder') {
+      await remindAbout(context, widget.api, widget.group ? 'group_message' : 'message', m['id']);
+      return;
+    }
+    if (v == 'copy') {
+      await Clipboard.setData(ClipboardData(text: '${m['body'] ?? ''}'));
+      return;
+    }
     if (v == 'reply') {
       setState(() => reply = m);
       return;
@@ -332,13 +343,40 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
     await list.currentState?.reload();
   }
 
+  List<PopupMenuItem<String>> messageActions(Json m) => [
+    if (m['is_deleted'] != true) ...[
+      const PopupMenuItem(value: 'reminder', child: Text('Remind me about this')),
+      const PopupMenuItem(value: 'copy', child: Text('Copy text')),
+      if (!widget.group) ...[
+        const PopupMenuItem(value: 'reply', child: Text('Reply')),
+        const PopupMenuItem(value: 'forward', child: Text('Forward')),
+        const PopupMenuItem(value: '👍', child: Text('React 👍')),
+        const PopupMenuItem(value: '❤️', child: Text('React ❤️')),
+        if (m['is_mine'] == true && m['message_type'] == 'text')
+          const PopupMenuItem(value: 'edit', child: Text('Edit')),
+        if (m['is_mine'] == true)
+          const PopupMenuItem(value: 'delete_all', child: Text('Delete for everyone')),
+      ],
+    ],
+    if (!widget.group) const PopupMenuItem(value: 'delete_me', child: Text('Delete for me')),
+  ];
+
   Widget bubble(Json m, VoidCallback reload) {
     final mine = widget.group
             ? m['author'] == widget.api.userId
             : m['is_mine'] == true,
         deleted = m['is_deleted'] == true;
     final attachment = obj(m['attachment']);
-    return Align(
+    return GestureDetector(
+        onLongPress: () async {
+          final value = await showModalBottomSheet<String>(context: context,
+            builder: (c) => SafeArea(child: SingleChildScrollView(child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [for (final item in messageActions(m))
+                ListTile(title: item.child, onTap: () => Navigator.pop(c, item.value))]))));
+          if (value != null && mounted) await attempt(context, () => action(value, m));
+        },
+        child: Align(
         alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
         child: Container(
             constraints: const BoxConstraints(maxWidth: 560),
@@ -361,32 +399,10 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
                             color: AppColors.secondary))),
-                if (!widget.group)
-                  PopupMenuButton<String>(
-                      tooltip: 'Message actions',
-                      onSelected: (v) => attempt(context, () => action(v, m)),
-                      itemBuilder: (_) => [
-                            if (!deleted) ...[
-                              const PopupMenuItem(
-                                  value: 'reply', child: Text('Reply')),
-                              const PopupMenuItem(
-                                  value: 'forward', child: Text('Forward')),
-                              const PopupMenuItem(
-                                  value: '👍', child: Text('React 👍')),
-                              const PopupMenuItem(
-                                  value: '❤️', child: Text('React ❤️')),
-                              if (mine && m['message_type'] == 'text')
-                                const PopupMenuItem(
-                                    value: 'edit', child: Text('Edit'))
-                            ],
-                            const PopupMenuItem(
-                                value: 'delete_me',
-                                child: Text('Delete for me')),
-                            if (mine && !deleted)
-                              const PopupMenuItem(
-                                  value: 'delete_all',
-                                  child: Text('Delete for everyone'))
-                          ])
+                PopupMenuButton<String>(
+                  tooltip: 'Message actions',
+                  onSelected: (v) => attempt(context, () => action(v, m)),
+                  itemBuilder: (_) => messageActions(m))
               ]),
               if (!deleted && m['reply_to'] != null)
                 Note(obj(m['reply_to'])['deleted'] == true
@@ -401,7 +417,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                     icon: const Icon(Icons.attach_file),
                     label: Text('${attachment['file_name']}',
                         overflow: TextOverflow.ellipsis)),
-              SelectableText(
+              Text(
                   deleted ? 'This message was deleted' : '${m['body'] ?? ''}',
                   style: TextStyle(
                       fontSize: 16,
@@ -426,13 +442,15 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                             }),
                         child: Text('${r['emoji']} ${r['count']}'))
                 ])
-            ])));
+            ]))));
   }
 
   @override
   Widget build(BuildContext c) => Frame(
       title: widget.title,
       actions: [
+        IconButton(tooltip: 'Remind me to follow up', icon: const Icon(Icons.add_alarm),
+          onPressed: () => remindAbout(c, widget.api, widget.group ? 'group' : 'chat', widget.id)),
         if (widget.person != null)
           IconButton(
               tooltip: 'View profile',
