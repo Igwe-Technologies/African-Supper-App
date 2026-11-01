@@ -1,32 +1,33 @@
-# Sankofa Connect on Render
+# Free Sankofa Connect testing: Render + Neon
 
-The root `render.yaml` defines the initial deployment in **Archibald's workspace** (`tea-dbithq7b9u1s73cfkh20`). Source: `VNACI/African-Supper-App`, branch `feat/connected-frontend`. Both frontend and Django remain in this repository. This Blueprint deploys the backend; build the Flutter app with its live API URL after health verification.
+This configuration is for testing, not a production launch. The user has requested no paid hosting. The root `render.yaml` now contains only a **free Render web service** and **free Key Value cache**. It creates no paid database, upload disk, worker or cron job. Do not apply the earlier paid configuration.
 
-## Apply the Blueprint
+## Required connections
 
-1. Open https://dashboard.render.com/blueprint/new?repo=https://github.com/VNACI/African-Supper-App in Archibald's workspace.
-2. Authorize Render's GitHub access to the private repository if prompted.
-3. Select **feat/connected-frontend**, with Blueprint path **render.yaml**. The default `main` branch does not yet contain this work.
-4. Review the resources and displayed charges, then Apply/Create Blueprint. The API, persistent uploads, non-expiring Postgres plan, and cron job are paid resources. Redis uses the free cache plan. No resources are created merely by committing this file.
-5. Wait for the API deployment to become Live. Verify `/api/v1/health/` returns HTTP 200 with database/cache `ok`.
-6. Confirm a scheduled reminder run succeeds. On first provisioning the scheduler may run before the API's database migrations finish; its migration check safely fails until the database is ready.
+Render is connected to the confirmed Archibald's workspace (`tea-dbithq7b9u1s73cfkh20`). Neon still needs to be connected to provision its free PostgreSQL project. Keep Neon on its Free plan; do not enable paid upgrades. Connection credentials must pass through the connected provider or Render's protected environment fields, never chat or source control.
 
-Resources share Frankfurt for private connectivity. Postgres and Redis deny all external connections. There is no automatic account/admin creation, sample account or seeded chat data. Only country configuration and permission roles are seeded. OTP, push and transfers stay disabled.
+`DATABASE_URL` is a required secret from Neon, using the provider's recommended TLS connection string. The Blueprint prompts for it because it is an external database. There is no insecure SQLite fallback in this configuration. Render's generated secret seed stays in its environment group.
 
-## Runtime and secrets
+## Apply after Neon is ready
 
-Render's native Python runtime uses `.python-version` (`3.13`, latest corresponding patch). The build installs `requirements-render.txt` and collects static files. Pre-deploy applies migrations and seeds reference data. `tools/render-start.sh` checks the persistent media directory then starts Daphne on Render's assigned port. WhiteNoise serves only collected static assets; private media continues through authenticated Django download views.
+Open https://dashboard.render.com/blueprint/new?repo=https://github.com/VNACI/African-Supper-App in Archibald's workspace. Choose **feat/connected-frontend**, Blueprint path **render.yaml**, and verify both compute plans say **Free**. Authorize private GitHub repository access if prompted. No paid resource should appear.
 
-The shared environment group generates `SANKOFA_SECRET_SEED`. `config.settings.render` derives the same stable Django signing key for the API and cron job. Do not regenerate the seed during routine deploys; doing so invalidates sessions and changes cryptographic keys. No secret values are committed. The Render hostname is added to allowed hosts and CSRF origins; wildcard host/CORS access stays disabled. Custom domains require explicit configuration later.
+The API uses native Python 3.13, installs `requirements-render.txt`, and collects static assets. Free Render does not support a pre-deploy command, so startup applies migrations and seeds country/role reference data before starting Daphne. No test users, passwords or chats are seeded. Redis accepts internal connections only; Neon is external and must use TLS.
 
-The one-GB upload disk persists across deploys. A disk-bound web service has deploy interruptions and is limited to a single instance. Monitor capacity; increase storage before it fills. Free Redis is a small non-persistent cache: chats/accounts/reminders remain in Postgres, but cache/presence/rate-limit state can reset on restart. Upgrade Redis before significant public traffic.
+Disable Blueprint **Auto Sync** in its settings if changes should require manual review. Service auto-deploy is off, but Blueprint configuration changes can otherwise still sync. After merging the reviewed work, deliberately select the release branch for the Blueprint and service.
 
-Auto-deploy is off for this first rollout so edits to the working branch do not silently redeploy the public service. After the reviewed branches are merged, deliberately change both service branch fields and the Blueprint's source branch to the intended release branch. Deploy only reviewed, tested commits.
+## Test limitations
 
-## Verification and remaining setup
+- Free Render sleeps after inactivity; first access can be slow. This is not dependable always-on messaging infrastructure.
+- **Uploads are blocked** until private persistent object storage is connected. Documents, voice notes, images and videos must not silently save to ephemeral disk. Multipart/binary uploads return `503 storage_unavailable`; the storage backend also refuses writes. Existing recording/attachment UI receives that explanatory error. Text messages and JSON API actions remain available.
+- Reminder records and shared invitations remain usable. **Automatic background reminder delivery is not configured** because this setup has no paid cron/worker. Manual test delivery can run against the test database. Do not promise scheduled push alerts.
+- Firebase push, SMS/email OTP and money transfers remain disabled.
+- Free Redis is a small non-persistent cache; cache/presence/rate-limit state can reset. Durable account/chat/reminder records belong in Neon.
+- Neon and Render have free usage quotas. Keep free plans and confirm billing/spend settings before use; no promise of unlimited capacity is made.
+- Email-only password recovery and production retention/deletion scheduling still need completion before broad public launch.
 
-Local checks: current Render JSON Schema validation, production-settings startup, static asset collection, and regression tests. Render CLI validation was attempted but requires a separate CLI login; the connected MCP session does not authenticate the local CLI. Render's Blueprint page must finish platform validation before creation.
+After the API becomes Live, verify `/api/v1/health/`, signup/login, two-user text chat, groups, shared reminder invitations and family permissions. Then build the Flutter APK with its verified `API_BASE_URL`. Until then, no live service or functional phone login is claimed.
 
-After provisioning, verify email signup/login, a two-user chat and authenticated file upload/download, shared-reminder acceptance and delivery, family permissions, and persistence across a restart. Do not publish a working-phone download until `API_BASE_URL` points at the verified service. No live endpoint is claimed by this document.
+## Validation
 
-Live push still needs Firebase credentials/client configuration and its delivery worker. For account deletion/retention, schedule `process_deletions` and `purge_expired` from a runtime with access to the same media disk; a separate Render cron cannot mount the API's disk. These maintenance commands must be reviewed and configured before broad public launch. Email-only password recovery remains unavailable until a verified recovery channel is implemented.
+The free Blueprint is checked against Render's published JSON Schema. Local tests verify production settings, missing-secret rejection, explicit upload refusal, and continued JSON requests. Full CLI platform validation requires separate CLI authentication; the connected Render plugin does not authenticate the local CLI. Render will also validate the Blueprint before creating resources.

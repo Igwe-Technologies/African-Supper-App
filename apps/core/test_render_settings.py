@@ -49,3 +49,42 @@ class RenderSettingsTests(SimpleTestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(b"Configure the Render-generated SANKOFA_SECRET_SEED", result.stderr)
+
+
+class FreeHostingTests(SimpleTestCase):
+    def test_upload_rejected_before_reading_body(self):
+        from django.test import RequestFactory
+
+        from apps.core.free_hosting import UploadGuardMiddleware
+
+        middleware = UploadGuardMiddleware(lambda request: self.fail("Upload reached application"))
+        response = middleware(
+            RequestFactory().post(
+                "/api/v1/upload/", data=b"test", content_type="multipart/form-data; boundary=test"
+            )
+        )
+        self.assertEqual(response.status_code, 503)
+        self.assertIn(b"storage_unavailable", response.content)
+
+    def test_json_messages_still_work(self):
+        from django.http import HttpResponse
+        from django.test import RequestFactory
+
+        from apps.core.free_hosting import UploadGuardMiddleware
+
+        middleware = UploadGuardMiddleware(lambda request: HttpResponse(status=201))
+        self.assertEqual(
+            middleware(
+                RequestFactory().post("/api/v1/messages/", data="{}", content_type="application/json")
+            ).status_code,
+            201,
+        )
+
+    def test_storage_rejects_non_http_writes(self):
+        from django.core.exceptions import PermissionDenied
+        from django.core.files.base import ContentFile
+
+        from apps.core.free_hosting import DisabledUploadStorage
+
+        with self.assertRaises(PermissionDenied):
+            DisabledUploadStorage(location="/tmp/sankofa-free-test").save("test.txt", ContentFile(b"private"))
