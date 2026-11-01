@@ -1,0 +1,86 @@
+# Small initial deployment. Paid API/disk/Postgres/cron; Redis cache uses free plan.
+# Apply in Archibald's workspace. Select feat/connected-frontend as Blueprint branch.
+envVarGroups:
+  - name: sankofa-launch
+    envVars:
+      - key: DJANGO_SETTINGS_MODULE
+        value: config.settings.render
+      - key: SANKOFA_SECRET_SEED
+        generateValue: true
+      - key: PHONE_OTP_ENABLED
+        value: "False"
+      - key: EMAIL_OTP_ENABLED
+        value: "False"
+      - key: REMINDER_PUSH_ENABLED
+        value: "False"
+      - key: WALLET_TRANSFERS_ENABLED
+        value: "False"
+      - key: TRUST_PROXY_SSL_HEADER
+        value: "True"
+services:
+  - type: web
+    name: sankofa-connect-api
+    runtime: python
+    repo: https://github.com/VNACI/African-Supper-App
+    branch: feat/connected-frontend
+    region: frankfurt
+    plan: 0.5c-512mb
+    autoDeployTrigger: "off"
+    buildCommand: pip install -r requirements-render.txt && python manage.py collectstatic --noinput
+    preDeployCommand: python manage.py migrate --noinput && python manage.py seed_countries && python manage.py seed_roles
+    startCommand: bash tools/render-start.sh
+    healthCheckPath: /api/v1/health/
+    disk:
+      name: sankofa-private-uploads
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - fromGroup: sankofa-launch
+      - key: SANKOFA_MEDIA_ROOT
+        value: /var/data/media
+      - key: DATABASE_URL
+        fromDatabase:
+          name: sankofa-connect-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          name: sankofa-connect-cache
+          type: keyvalue
+          property: connectionString
+  - type: keyvalue
+    name: sankofa-connect-cache
+    region: frankfurt
+    plan: free
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
+  - type: cron
+    name: sankofa-connect-reminders
+    runtime: python
+    repo: https://github.com/VNACI/African-Supper-App
+    branch: feat/connected-frontend
+    region: frankfurt
+    plan: 0.5c-512mb
+    autoDeployTrigger: "off"
+    schedule: "* * * * *"
+    buildCommand: pip install -r requirements-render.txt
+    startCommand: python manage.py migrate --check && python manage.py deliver_reminders
+    envVars:
+      - fromGroup: sankofa-launch
+      - key: DATABASE_URL
+        fromDatabase:
+          name: sankofa-connect-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          name: sankofa-connect-cache
+          type: keyvalue
+          property: connectionString
+databases:
+  - name: sankofa-connect-db
+    databaseName: sankofa
+    user: sankofa
+    region: frankfurt
+    plan: 0.1c-256mb
+    postgresMajorVersion: "17"
+    diskSizeGB: 1
+    ipAllowList: []
