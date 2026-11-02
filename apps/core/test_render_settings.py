@@ -88,3 +88,67 @@ class FreeHostingTests(SimpleTestCase):
 
         with self.assertRaises(PermissionDenied):
             DisabledUploadStorage(location="/tmp/sankofa-free-test").save("test.txt", ContentFile(b"private"))
+
+
+class PrivateMediaConfigurationTests(SimpleTestCase):
+    def environment(self):
+        environment = {
+            **os.environ,
+            "DJANGO_SETTINGS_MODULE": "config.settings.render_free",
+            "SANKOFA_SECRET_SEED": "test-only-generated-seed-never-use-in-production-1234",
+            "PHONE_OTP_ENABLED": "False",
+            "EMAIL_OTP_ENABLED": "False",
+        }
+        for key in list(environment):
+            if key.startswith("MEDIA_S3_") or key == "MEDIA_STORAGE_ENABLED":
+                del environment[key]
+        return environment
+
+    def test_uploads_remain_disabled_by_default(self):
+        subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from django.conf import settings as s; "
+                "assert s.STORAGES['default']['BACKEND'].endswith('DisabledUploadStorage'); "
+                "assert 'apps.core.free_hosting.UploadGuardMiddleware' in s.MIDDLEWARE",
+            ],
+            env=self.environment(),
+            check=True,
+            capture_output=True,
+            timeout=30,
+        )
+
+    def test_enabled_without_credentials_fails_closed(self):
+        result = subprocess.run(
+            [sys.executable, "-c", "from django.conf import settings; print(settings.DEBUG)"],
+            env={**self.environment(), "MEDIA_STORAGE_ENABLED": "True"},
+            capture_output=True,
+            timeout=30,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"MEDIA_S3_ENDPOINT", result.stderr)
+
+    def test_complete_configuration_enables_private_storage(self):
+        environment = {
+            **self.environment(),
+            "MEDIA_STORAGE_ENABLED": "True",
+            "MEDIA_S3_ENDPOINT": "https://storage.example.test",
+            "MEDIA_S3_REGION": "eu-central-1",
+            "MEDIA_S3_BUCKET": "private-test",
+            "MEDIA_S3_ACCESS_KEY": "test-key",
+            "MEDIA_S3_SECRET_KEY": "test-secret",
+        }
+        subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from django.conf import settings as s; "
+                "assert s.STORAGES['default']['BACKEND'].endswith('PrivateMediaStorage'); "
+                "assert 'apps.core.free_hosting.UploadGuardMiddleware' not in s.MIDDLEWARE",
+            ],
+            env=environment,
+            check=True,
+            capture_output=True,
+            timeout=30,
+        )

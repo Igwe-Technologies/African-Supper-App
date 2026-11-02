@@ -493,3 +493,59 @@ class MessagingConsumerTests(TransactionTestCase):
         from channels.db import database_sync_to_async
 
         return await database_sync_to_async(Message.objects.count)()
+
+
+class PrivateMediaFlowTests(MessagingTestCase):
+    def setUp(self):
+        super().setUp()
+        self.sender = _make_user("+23276300901")
+        self.recipient = _make_user("+23276300902")
+        self.outsider = _make_user("+23276300903")
+        self.conv = Conversation.get_or_create_direct(self.sender.id, self.recipient.id)
+        self.client.force_authenticate(self.sender)
+
+    def upload(self, kind, content, mime):
+        return self.client.post(
+            reverse("messaging:message-attachment-upload", args=[self.conv.id]),
+            {"message_type": kind, "file": SimpleUploadedFile("upload", content, content_type=mime)},
+            format="multipart",
+        )
+
+    def test_photo_access_and_deletion(self):
+        response = self.upload("image", _png_bytes().getvalue(), "image/png")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["attachment"]["content_type"], "image/jpeg")
+        url = response.data["attachment"]["file_url"]
+        self.client.force_authenticate(self.recipient)
+        downloaded = self.client.get(url)
+        self.assertEqual(downloaded.status_code, 200)
+        self.assertEqual(downloaded["Cache-Control"], "private, no-store")
+        content = b"".join(downloaded.streaming_content)
+        with Image.open(io.BytesIO(content)) as photo:
+            self.assertEqual(photo.format, "JPEG")
+        downloaded.close()
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(url).status_code, 401)
+        message = Message.objects.get(pk=response.data["id"])
+        message.is_deleted = True
+        message.save(update_fields=["is_deleted"])
+        self.client.force_authenticate(self.recipient)
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_recorded_voice_roundtrip(self):
+        from apps.core.test_media import wave_bytes
+
+        voice = wave_bytes(2)
+        response = self.upload("voice_note", voice, "audio/wav")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["attachment"]["duration_seconds"], 2)
+        self.client.force_authenticate(self.recipient)
+        downloaded = self.client.get(response.data["attachment"]["file_url"])
+        self.assertEqual(b"".join(downloaded.streaming_content), voice)
+        downloaded.close()
+
+    def test_forged_voice_rejected(self):
+        self.assertEqual(self.upload("voice_note", b"not audio", "audio/wav").status_code, 400)
+        self.assertFalse(Message.objects.filter(conversation=self.conv).exists())

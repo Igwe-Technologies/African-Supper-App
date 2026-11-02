@@ -35,3 +35,37 @@ Before inviting more testers, verify `/api/v1/health/`, signup/login, two-user t
 ## Validation
 
 The free Blueprint is checked against Render's published JSON Schema. Local tests verify production settings, missing-secret rejection, explicit upload refusal, and continued JSON requests. Full CLI platform validation requires separate CLI authentication; the connected Render plugin does not authenticate the local CLI. Render will also validate the Blueprint before creating resources.
+
+## Private media update (prepared November 2, 2026)
+
+The `sankofa-private-media` Neon bucket is private in the existing Frankfurt
+project. The upload implementation is prepared but **not enabled in the live
+service** until the storage credential transfer to Render is explicitly approved.
+No secrets are committed to the repository or included in the Flutter build.
+
+Configure the existing Render service with `MEDIA_S3_ENDPOINT`, `MEDIA_S3_REGION`,
+`MEDIA_S3_BUCKET`, `MEDIA_S3_ACCESS_KEY`, and `MEDIA_S3_SECRET_KEY`; then set
+`MEDIA_STORAGE_ENABLED=True` and deploy the tested branch. Incomplete settings
+fail startup; the default continues to reject uploads. Do not remove the guard
+without connecting durable storage. To disable new uploads again, remove the
+flag and redeploy (stored objects remain in Neon).
+
+The storage adapter uses SigV4 and path-style addressing. It never returns a
+public object URL; authenticated Django downloads retain chat membership and
+message deletion checks. UUID keys hide original filenames. Chat photos and
+avatars are decoded and re-encoded as JPEG with EXIF/GPS metadata removed,
+resized to 1600 pixels (avatars 800). Animated images become still photos.
+Photo uploads remain capped at 8 MB; profile photos at 5 MB. In-app voice notes
+are mono PCM WAV, up to 60 seconds; the server verifies the WAV structure,
+complete audio data and duration. Other imported audio formats retain MIME/size
+validation and are not decoded by the backend. Existing document/video uploads
+retain their current validation; malware scanning is not provided.
+
+Neon documentation checked November 2 lists 5 GB free object storage per project,
+with a shared 5 GB monthly transfer allowance. This is a limited test deployment;
+provider quota exhaustion can interrupt uploads/downloads. No paid plan was enabled.
+Sources: https://neon.com/docs/storage/overview and https://neon.com/pricing.
+
+Group media uploads remain out of scope. Automatic reminder delivery, push,
+OTP and financial settlement remain disabled. Physical-device microphone and
+playback testing remains necessary after installing the Android build.

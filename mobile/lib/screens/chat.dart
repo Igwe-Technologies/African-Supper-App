@@ -306,9 +306,25 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
       final mime =
           lookupMimeType(file.name, headerBytes: bytes.take(32).toList()) ??
               'application/octet-stream';
-      if (!mounted ||
-          !await confirm(context, 'Send ${file.name}?',
-              'This file will be shared with this conversation.')) return;
+      if (!mounted) return;
+      final approved = kind == 'image'
+          ? await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+              title: const Text('Send photo?'),
+              content: Column(mainAxisSize: MainAxisSize.min, children: [
+                ConstrainedBox(constraints: const BoxConstraints(maxHeight: 300),
+                  child: Image.memory(bytes, cacheWidth: 800, fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => const Text('Cannot preview this image.'))),
+                const SizedBox(height: 12),
+                const Text('Photos are compressed and location metadata is removed before sharing.'),
+              ]),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+                FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Send photo')),
+              ],
+            )) ?? false
+          : await confirm(context, 'Send ${file.name}?',
+              'This file will be shared with this conversation.');
+      if (!approved || !mounted) return;
       await widget.api
           .upload('${path}attachment/', bytes, file.name, mime, fields: {
         'message_type': kind,

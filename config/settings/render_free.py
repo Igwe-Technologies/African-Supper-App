@@ -8,3 +8,13 @@ STORAGES = {
     **STORAGES,  # noqa: F405
     "default": {"BACKEND": "apps.core.free_hosting.DisabledUploadStorage"},
 }
+
+# Fail closed unless durable private storage is explicitly configured.
+if env.bool("MEDIA_STORAGE_ENABLED", default=False):  # noqa: F405
+    MEDIA_S3_ENDPOINT = env("MEDIA_S3_ENDPOINT")  # noqa: F405
+    MEDIA_S3_REGION = env("MEDIA_S3_REGION")  # noqa: F405
+    MEDIA_S3_BUCKET = env("MEDIA_S3_BUCKET")  # noqa: F405
+    MEDIA_S3_ACCESS_KEY = env("MEDIA_S3_ACCESS_KEY")  # noqa: F405
+    MEDIA_S3_SECRET_KEY = env("MEDIA_S3_SECRET_KEY")  # noqa: F405
+    MIDDLEWARE.remove("apps.core.free_hosting.UploadGuardMiddleware")
+    STORAGES["default"] = {"BACKEND": "apps.core.media_storage.PrivateMediaStorage"}

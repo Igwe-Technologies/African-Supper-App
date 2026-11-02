@@ -208,15 +208,18 @@ class MessageAttachmentUploadView(APIView):
         )
         if message_type == MessageType.IMAGE:
             try:
-                from PIL import Image
+                from apps.core.media_validation import clean_photo
 
-                with Image.open(uploaded_file) as image:
-                    if image.width * image.height > 20_000_000:
-                        raise ValueError()
-                    image.verify()
-                uploaded_file.seek(0)
+                uploaded_file = clean_photo(uploaded_file)
             except Exception:
                 return Response({"detail": "Invalid image."}, status=400)
+        if message_type == MessageType.VOICE_NOTE and uploaded_file.content_type == "audio/wav":
+            from apps.core.media_validation import validate_recorded_wave
+
+            try:
+                duration = validate_recorded_wave(uploaded_file)
+            except ValueError as exc:
+                return Response({"detail": str(exc)}, status=400)
         reply_to = None
         reply_to_id = request.data.get("reply_to")
         if reply_to_id:
