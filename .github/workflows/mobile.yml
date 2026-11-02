@@ -2,6 +2,8 @@ name: Flutter
 on:
   push:
   pull_request:
+env:
+  API_BASE_URL: https://sankofa-connect-api.onrender.com/api/v1/
 permissions:
   contents: read
 jobs:
@@ -24,10 +26,10 @@ jobs:
       - name: Prepare web platform
         run: flutter create --platforms=web --project-name=sankofa_connect .
       - name: Compile web client (server URL is configured for deployment)
-        run: flutter build web --release --pwa-strategy=none
+        run: flutter build web --release --pwa-strategy=none --dart-define=API_BASE_URL="$API_BASE_URL"
       - uses: actions/upload-artifact@v4
         with:
-          name: sankofa-web-unconfigured
+          name: sankofa-web-test
           path: mobile/build/web
           retention-days: 7
   android:
@@ -58,9 +60,9 @@ jobs:
           gradle = Path('android/app/build.gradle')
           gradle.write_text(gradle.read_text().replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 35').replace('minSdk = flutter.minSdkVersion', 'minSdk = 23'))
           PY
-      - run: flutter build apk --debug
+      - run: flutter build apk --debug --dart-define=API_BASE_URL="$API_BASE_URL"
       - uses: actions/upload-artifact@v4
         with:
-          name: sankofa-android-debug-unconfigured
+          name: sankofa-android-debug-test
           path: mobile/build/app/outputs/flutter-apk/app-debug.apk
           retention-days: 7
