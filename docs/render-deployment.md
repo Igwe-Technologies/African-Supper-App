@@ -2,19 +2,23 @@
 
 This configuration is for testing, not a production launch. The user has requested no paid hosting. The root `render.yaml` now contains only a **free Render web service** and **free Key Value cache**. It creates no paid database, upload disk, worker or cron job. Do not apply the earlier paid configuration.
 
-## Required connections
+## Live test deployment — November 2, 2026
 
-Render is connected to the confirmed Archibald's workspace (`tea-dbithq7b9u1s73cfkh20`). Neon still needs to be connected to provision its free PostgreSQL project. Keep Neon on its Free plan; do not enable paid upgrades. Connection credentials must pass through the connected provider or Render's protected environment fields, never chat or source control.
+Created directly through the connected Render and Neon tools with the user's explicit permission to store database credentials and the Django signing seed in Render's environment settings. No credentials are committed here.
 
-`DATABASE_URL` is a required secret from Neon, using the provider's recommended TLS connection string. The Blueprint prompts for it because it is an external database. There is no insecure SQLite fallback in this configuration. Render's generated secret seed stays in its environment group.
+- Render workspace: Archibald's workspace (`tea-dbithq7b9u1s73cfkh20`).
+- Free API service: `srv-dbjvatqjnfac73955ps0` — https://sankofa-connect-api.onrender.com
+- Successful deploy: `dep-dbjvau2jnfac73955qog`, application commit `259334aac96a49a26e229098380312d3100a4cb3`.
+- Free Redis cache: `red-dbjv9t8u01pc738jriig`, Frankfurt, external IP allow list empty.
+- Neon project: `young-cloud-12284776` (`sankofa-connect-test`), PostgreSQL 17, AWS Frankfurt, in Archibald's Free organization.
 
-## Apply after Neon is ready
+The public `/api/v1/health/` returned HTTP 200 with database and cache healthy. The GitHub Deployment smoke check independently confirmed health and HTTP 401 on unauthenticated `/api/v1/auth/me/`. This verifies readiness and the authentication boundary, not every feature or physical phone behaviour.
 
-Open https://dashboard.render.com/blueprint/new?repo=https://github.com/VNACI/African-Supper-App in Archibald's workspace. Choose **feat/connected-frontend**, Blueprint path **render.yaml**, and verify both compute plans say **Free**. Authorize private GitHub repository access if prompted. No paid resource should appear.
+These resources are managed directly, **not by an applied Blueprint**. `render.yaml` is a reference for recreating the free setup. Do not apply it blindly over this deployment or create duplicate services. Preserve the existing environment values when making changes. Auto-deploy is off; source changes require an explicit deploy after review.
 
-The API uses native Python 3.13, installs `requirements-render.txt`, and collects static assets. Free Render does not support a pre-deploy command, so startup applies migrations and seeds country/role reference data before starting Daphne. No test users, passwords or chats are seeded. Redis accepts internal connections only; Neon is external and must use TLS.
+The service uses native Python 3.13, installs `requirements-render.txt`, and collects static assets. Startup applies migrations and seeds country/role reference data before starting Daphne. No demo users, passwords or chats were seeded. PostgreSQL uses the Neon TLS connection string; Redis is internal. The shared secret seed must stay stable across deploys.
 
-Disable Blueprint **Auto Sync** in its settings if changes should require manual review. Service auto-deploy is off, but Blueprint configuration changes can otherwise still sync. After merging the reviewed work, deliberately select the release branch for the Blueprint and service.
+The Flutter CI builds now include `API_BASE_URL=https://sankofa-connect-api.onrender.com/api/v1/`. Download the `sankofa-android-debug-test` artifact from a successful Flutter run. Artifacts expire after seven days; old `unconfigured` artifacts still cannot connect. The API root is not a frontend webpage; use the health path to check backend readiness.
 
 ## Test limitations
 
@@ -26,7 +30,7 @@ Disable Blueprint **Auto Sync** in its settings if changes should require manual
 - Neon and Render have free usage quotas. Keep free plans and confirm billing/spend settings before use; no promise of unlimited capacity is made.
 - Email-only password recovery and production retention/deletion scheduling still need completion before broad public launch.
 
-After the API becomes Live, verify `/api/v1/health/`, signup/login, two-user text chat, groups, shared reminder invitations and family permissions. Then build the Flutter APK with its verified `API_BASE_URL`. Until then, no live service or functional phone login is claimed.
+Before inviting more testers, verify `/api/v1/health/`, signup/login, two-user text chat, groups, shared reminder invitations and family permissions. Phone microphone, uploads and live push have not been verified; upload and push features remain disabled for this free test deployment.
 
 ## Validation
 
