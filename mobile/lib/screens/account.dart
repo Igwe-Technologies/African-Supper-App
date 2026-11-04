@@ -318,7 +318,7 @@ class _PrivacyState extends State<PrivacyPage> {
               SwitchListTile(
                   title: const Text('Find me by phone number'),
                   subtitle: const Text(
-                      'People must already have your number. Off by default.'),
+                      'Allow exact-number search. Numbers are not ownership-verified without OTP. Off by default.'),
                   value: p!['discoverable_by_phone'] == true,
                   onChanged:
                       busy ? null : (v) => change('discoverable_by_phone', v)),
@@ -486,7 +486,7 @@ class _DiscoverState extends State<DiscoverPage> {
         for (final p in matches)
           ListTile(
               title: Text('@${p['username']}'),
-              subtitle: Text('${p['phone_number']}'),
+              subtitle: Text('${p['phone_number']}${p['phone_verified'] == true ? '' : ' · Unverified number'}'),
               trailing: TextButton(
                   onPressed: () => attempt(c, () async {
                         await widget.api.request('contacts/',
@@ -577,6 +577,9 @@ class SecurityPage extends StatelessWidget {
   Widget build(BuildContext c) => Frame(
       title: 'Account and data',
       child: ListView(padding: const EdgeInsets.all(16), children: [
+        ListTile(title: const Text('Phone number and email'),
+          subtitle: const Text('Link another way to sign in to this account'),
+          onTap: () => go(c, LinkedIdentityPage(api: api))),
         if (const bool.fromEnvironment('ENABLE_EMAIL_OTP')) ListTile(
             title: const Text('Verify email address'),
             onTap: () => verifyEmail(c)),
@@ -736,4 +739,51 @@ class CallHistoryPage extends StatelessWidget {
                               }),
                           child: const Text('Dismiss'))
                       : null))));
+}
+
+
+class LinkedIdentityPage extends StatefulWidget {
+  const LinkedIdentityPage({super.key, required this.api});
+  final SankofaApi api;
+  @override
+  State<LinkedIdentityPage> createState() => _LinkedIdentityState();
+}
+
+class _LinkedIdentityState extends State<LinkedIdentityPage> {
+  Json? identity;
+  String? error;
+  @override
+  void initState() { super.initState(); load(); }
+  Future<void> load() async {
+    try {
+      final value = obj(await widget.api.request('auth/identities/'));
+      if (mounted) setState(() { identity = value; error = null; });
+    } catch (e) { if (mounted) setState(() => error = '$e'); }
+  }
+  Future<void> link(String field) async {
+    final phone = field == 'phone_number';
+    final done = await edit(context, title: phone ? 'Link phone number' : 'Link email address',
+      action: 'Link to my account', fields: [
+        Field(field, phone ? 'Full phone number (e.g. +23276000000)' : 'Email address',
+          type: phone ? TextInputType.phone : TextInputType.emailAddress),
+        const Field('current_password', 'Current account password', secret: true, max: 128),
+      ], save: (d) async { await widget.api.request('auth/identities/', method: 'POST', data: d); });
+    if (done) await load();
+  }
+  @override
+  Widget build(BuildContext c) => Frame(title: 'Phone number and email',
+    child: ListView(padding: const EdgeInsets.all(20), children: [
+      const Note('Use your own phone number and email. No OTP is sent yet, so newly linked details are unverified. Sign in with either linked detail and your existing password. Accounts cannot be merged here.'),
+      if (error != null) ...[Note(error!), TextButton(onPressed: load, child: const Text('Retry'))],
+      if (identity == null && error == null) const Center(child: CircularProgressIndicator()),
+      if (identity != null) ...[
+        for (final entry in {'phone_number': 'Phone number', 'email': 'Email address'}.entries)
+          Card(child: ListTile(title: Text(entry.value),
+            subtitle: Text(identity![entry.key] == null || identity![entry.key] == ''
+              ? 'Not linked' : '${identity![entry.key]} · ${identity![entry.key == 'email' ? 'email_verified' : 'phone_verified'] == true ? 'Verified' : 'Unverified'}'),
+            trailing: identity![entry.key] == null || identity![entry.key] == ''
+              ? TextButton(onPressed: () => link(entry.key), child: const Text('Link')) : null)),
+        const Note('To be found by your number, enable “Find me by phone number” in Privacy settings. Your phone number and email are not added to username search results.'),
+      ],
+    ]));
 }

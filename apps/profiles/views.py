@@ -247,10 +247,18 @@ class SearchView(APIView):
             BlockedUser.objects.filter(blocker_id=request.user.id).values_list("blocked_id", flat=True)
         ) | set(BlockedUser.objects.filter(blocked_id=request.user.id).values_list("blocker_id", flat=True))
 
+        if query.startswith(("+", "00")):
+            from apps.authentication.identity import normalize_phone
+
+            phone = normalize_phone(query)
+            matches = Q(user__phone_number=phone, discoverable_by_phone=True)
+        else:
+            normalized = normalized.lstrip("@")
+            if len(normalized) < 2:
+                return Response({"detail": "Enter at least two username characters."}, status=400)
+            matches = Q(username__istartswith=normalized) | Q(display_name__icontains=normalized)
         qs = (
-            Profile.objects.filter(
-                Q(username__istartswith=normalized) | Q(display_name__icontains=normalized)
-            )
+            Profile.objects.filter(matches, user__is_active=True)
             .exclude(user_id=request.user.id)
             .exclude(user_id__in=blocked_ids)
             .select_related("user")

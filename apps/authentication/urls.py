@@ -1,10 +1,13 @@
 from django.urls import path
 
 from . import views
+from .identity import LinkedIdentityView
 
 app_name = "authentication"
 
 urlpatterns = [
+    path("phone/register/", views.PhonePasswordRegistrationView.as_view(), name="phone-password-register"),
+    path("identities/", LinkedIdentityView.as_view(), name="linked-identities"),
     path("email/register/", views.EmailRegistrationView.as_view(), name="email-register"),
     # Registration
     path("register/", views.RegisterRequestView.as_view(), name="register-request"),

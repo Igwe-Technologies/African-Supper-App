@@ -33,10 +33,10 @@ class _LoginState extends State<LoginPage> {
     });
     try {
       final identity = {email ? 'email' : 'phone_number': phone.text.trim()};
-      if (mode == 'register' && email) {
+      if (mode == 'register') {
         if (displayName.text.trim().isEmpty) throw ApiException('Enter your display name.');
-        await widget.api.authenticate('auth/email/register/', {
-          'email': phone.text.trim(), 'password': password.text, 'display_name': displayName.text.trim(),
+        await widget.api.authenticate(email ? 'auth/email/register/' : 'auth/phone/register/', {
+          ...identity, 'password': password.text, 'display_name': displayName.text.trim(),
         });
         password.clear();
       } else if (mode != 'password' && !sent) {
@@ -166,7 +166,7 @@ class _LoginState extends State<LoginPage> {
                                     : 'Welcome back',
                                 style: Theme.of(c).textTheme.titleLarge),
                             const SizedBox(height: 20),
-                            if (mode == 'register' && email) ...[
+                            if (mode == 'register') ...[
                               TextField(controller: displayName, enabled: !busy, maxLength: 80,
                                 decoration: const InputDecoration(labelText: 'Display name')),
                               const SizedBox(height: 12),
@@ -185,7 +185,7 @@ class _LoginState extends State<LoginPage> {
                                         email ? 'you@example.com' : '+232…')),
                             const SizedBox(height: 16),
                             if (mode == 'password' ||
-                                (mode == 'register' && (sent || email)))
+                                mode == 'register')
                               TextField(
                                   controller: password,
                                   enabled: !busy,
@@ -206,7 +206,7 @@ class _LoginState extends State<LoginPage> {
                                       ],
                                       decoration: const InputDecoration(
                                           labelText: 'Verification code'))),
-                            if (mode == 'register' && (sent || email))
+                            if (mode == 'register')
                               const Note(
                                   'Use at least 10 characters, with uppercase, lowercase, a number and a symbol.'),
                             if (error != null) Note(error!),
@@ -217,7 +217,7 @@ class _LoginState extends State<LoginPage> {
                                     ? 'Please wait…'
                                     : mode == 'password'
                                         ? 'Sign in'
-                                        : mode == 'register' && email
+                                        : mode == 'register'
                                             ? 'Create account'
                                         : !sent
                                             ? 'Send verification code'
@@ -234,7 +234,7 @@ class _LoginState extends State<LoginPage> {
                                           }),
                                   child: const Text(
                                       'Change number or request another code')),
-                            if (const bool.fromEnvironment('ENABLE_PHONE_AUTH') && !sent && mode != 'register')
+                            if (!sent && mode != 'otp')
                               TextButton(
                                   onPressed: busy
                                       ? null

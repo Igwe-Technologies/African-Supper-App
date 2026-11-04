@@ -35,7 +35,6 @@ class DiscoverContactsView(APIView):
             Profile.objects.filter(
                 discoverable_by_phone=True,
                 user__is_active=True,
-                user__phone_verified=True,
                 user__phone_number__in=set(s.validated_data["phone_numbers"]),
             )
             .exclude(user_id=request.user.id)
@@ -45,7 +44,12 @@ class DiscoverContactsView(APIView):
         return Response(
             {
                 "matches": [
-                    {"phone_number": p.user.phone_number, "user_id": str(p.user_id), "username": p.username}
+                    {
+                        "phone_number": p.user.phone_number,
+                        "phone_verified": p.user.phone_verified,
+                        "user_id": str(p.user_id),
+                        "username": p.username,
+                    }
                     for p in profiles
                 ]
             }

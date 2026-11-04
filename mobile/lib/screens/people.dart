@@ -44,7 +44,7 @@ class _PeopleState extends State<PeoplePage> {
             child: TextField(
                 controller: query,
                 decoration: InputDecoration(
-                    labelText: 'Search by username',
+                    labelText: 'Username or full phone number',
                     suffixIcon: IconButton(
                         tooltip: 'Search',
                         onPressed: search,
@@ -55,7 +55,7 @@ class _PeopleState extends State<PeoplePage> {
                 api: widget.api,
                 path: path,
                 empty: 'Find your people',
-                hint: 'Search a username or add someone from their profile.',
+                hint: 'Use a username or full number, such as +23276000000. Phone matches require discovery to be enabled; unverified numbers do not prove identity.',
                 tile: (p, reload) => Card(
                     child: ListTile(
                         leading: Avatar(personName(p)),

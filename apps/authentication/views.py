@@ -244,7 +244,12 @@ class PasswordLoginView(APIView):
     throttle_classes = [LoginThrottle]
 
     def post(self, request):
-        serializer = PasswordLoginSerializer(data=request.data)
+        from .identity import normalize_phone
+
+        payload = request.data.copy()
+        if isinstance(payload.get("phone_number"), str):
+            payload["phone_number"] = normalize_phone(payload["phone_number"])
+        serializer = PasswordLoginSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         phone_number = data["phone_number"]
@@ -801,19 +806,34 @@ class EmailRegistrationView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [LoginThrottle]
 
-    def post(self, request):
+    identity_field = "email"
+
+    def registration_serializer(self):
         from .serializers import EmailRegistrationSerializer
 
-        serializer = EmailRegistrationSerializer(data=request.data)
+        return EmailRegistrationSerializer
+
+    def post(self, request):
+        serializer = self.registration_serializer()(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        if User.objects.filter(email__iexact=data["email"]).exists():
+        if User.objects.filter(
+            **{
+                self.identity_field
+                + ("__iexact" if self.identity_field == "email" else ""): data[self.identity_field]
+            }
+        ).exists():
             return Response(
-                {"detail": "Unable to create this account. Try signing in or use another email."}, status=400
+                {
+                    "detail": "Unable to create this account. Try signing in or use another phone number or email."
+                },
+                status=400,
             )
         try:
             with transaction.atomic():
-                user = User.objects.create_user(email=data["email"], password=data["password"])
+                user = User.objects.create_user(
+                    **{self.identity_field: data[self.identity_field]}, password=data["password"]
+                )
                 user.profile.display_name = data["display_name"]
                 user.profile.save(update_fields=["display_name"])
                 access, refresh, _ = issue_tokens_for_device(
@@ -825,6 +845,20 @@ class EmailRegistrationView(APIView):
                 )
         except IntegrityError:
             return Response(
-                {"detail": "Unable to create this account. Try signing in or use another email."}, status=400
+                {
+                    "detail": "Unable to create this account. Try signing in or use another phone number or email."
+                },
+                status=400,
             )
         return Response(_auth_success_payload(user, access, refresh), status=201)
+
+
+class PhonePasswordRegistrationView(EmailRegistrationView):
+    """Signup with a phone and password; no OTP or ownership assertion."""
+
+    identity_field = "phone_number"
+
+    def registration_serializer(self):
+        from .identity import PhoneRegistrationSerializer
+
+        return PhoneRegistrationSerializer
