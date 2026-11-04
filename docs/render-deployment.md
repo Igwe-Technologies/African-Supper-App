@@ -23,24 +23,29 @@ The Flutter CI builds now include `API_BASE_URL=https://sankofa-connect-api.onre
 ## Test limitations
 
 - Free Render sleeps after inactivity; first access can be slow. This is not dependable always-on messaging infrastructure.
-- **Uploads are blocked** until private persistent object storage is connected. Documents, voice notes, images and videos must not silently save to ephemeral disk. Multipart/binary uploads return `503 storage_unavailable`; the storage backend also refuses writes. Existing recording/attachment UI receives that explanatory error. Text messages and JSON API actions remain available.
+- Private Neon media storage is enabled as of November 4. Direct-chat photo and voice-note uploads/downloads passed live verification. Group attachments remain out of scope.
 - Reminder records and shared invitations remain usable. **Automatic background reminder delivery is not configured** because this setup has no paid cron/worker. Manual test delivery can run against the test database. Do not promise scheduled push alerts.
 - Firebase push, SMS/email OTP and money transfers remain disabled.
 - Free Redis is a small non-persistent cache; cache/presence/rate-limit state can reset. Durable account/chat/reminder records belong in Neon.
 - Neon and Render have free usage quotas. Keep free plans and confirm billing/spend settings before use; no promise of unlimited capacity is made.
 - Email-only password recovery and production retention/deletion scheduling still need completion before broad public launch.
 
-Before inviting more testers, verify `/api/v1/health/`, signup/login, two-user text chat, groups, shared reminder invitations and family permissions. Phone microphone, uploads and live push have not been verified; upload and push features remain disabled for this free test deployment.
+Before inviting more testers, verify `/api/v1/health/`, signup/login, two-user text chat, groups, shared reminder invitations and family permissions. Live direct-chat uploads are verified. Physical-phone microphone/playback still need device testing; push remains disabled.
 
 ## Validation
 
 The free Blueprint is checked against Render's published JSON Schema. Local tests verify production settings, missing-secret rejection, explicit upload refusal, and continued JSON requests. Full CLI platform validation requires separate CLI authentication; the connected Render plugin does not authenticate the local CLI. Render will also validate the Blueprint before creating resources.
 
-## Private media update (prepared November 2, 2026)
+## Private media update (deployed November 4, 2026)
 
 The `sankofa-private-media` Neon bucket is private in the existing Frankfurt
-project. The upload implementation is prepared but **not enabled in the live
-service** until the storage credential transfer to Render is explicitly approved.
+project. Following explicit user approval, its dedicated storage credential was
+saved in Render environment settings and `MEDIA_STORAGE_ENABLED=True` was set.
+Application commit `7118b305cdcea827a03d961f4e26b1f89bd9c8b1` is deployed.
+Live synthetic tests verified photo sanitization, voice-note byte roundtrip,
+recipient downloads, outsider/anonymous denial, and denial after message deletion.
+Test attachments were deleted and all three temporary accounts deactivated.
+The 261-test backend suite passed locally and in PostgreSQL CI; Android/web builds passed.
 No secrets are committed to the repository or included in the Flutter build.
 
 Configure the existing Render service with `MEDIA_S3_ENDPOINT`, `MEDIA_S3_REGION`,
