@@ -523,7 +523,6 @@ class PrivateMediaFlowTests(MessagingTestCase):
         content = b"".join(downloaded.streaming_content)
         with Image.open(io.BytesIO(content)) as photo:
             self.assertEqual(photo.format, "JPEG")
-        downloaded.close()
         self.client.force_authenticate(self.outsider)
         self.assertEqual(self.client.get(url).status_code, 403)
         self.client.force_authenticate(None)
@@ -544,7 +543,6 @@ class PrivateMediaFlowTests(MessagingTestCase):
         self.client.force_authenticate(self.recipient)
         downloaded = self.client.get(response.data["attachment"]["file_url"])
         self.assertEqual(b"".join(downloaded.streaming_content), voice)
-        downloaded.close()
 
     def test_forged_voice_rejected(self):
         self.assertEqual(self.upload("voice_note", b"not audio", "audio/wav").status_code, 400)
