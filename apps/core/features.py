@@ -222,9 +222,10 @@ class ListingSerializer(OwnedSerializer):
 
     def get_seller_rating(self, listing):
         cache = self.context.setdefault("seller_ratings", {})
-        if listing.owner_id not in cache:
-            cache[listing.owner_id] = reputation(listing.owner_id)
-        return cache[listing.owner_id]
+        key = (listing.owner_id, listing.business_id)
+        if key not in cache:
+            cache[key] = reputation(*key)
+        return cache[key]
 
     def validate_business(self, value):
         if self.instance and self.instance.business_id != getattr(value, "pk", None):
@@ -291,12 +292,15 @@ class ListingSerializer(OwnedSerializer):
 class ListingViewSet(OwnedViewSet):
     @transaction.atomic
     def perform_create(self, serializer):
-        check_posting(self.request.user)
+        business = serializer.validated_data.get("business")
+        check_posting(self.request.user, business.pk if business else None)
         super().perform_create(serializer)
 
     @transaction.atomic
     def update(self, request, *args, **kwargs):
-        check_posting(request.user)
+        listing = self.get_object()
+        self.check_owner(listing)
+        check_posting(request.user, listing.business_id)
         return super().update(request, *args, **kwargs)
 
     def perform_destroy(self, obj):
@@ -477,9 +481,13 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
                 raise ValidationError("You already rated this order.")
             return Response({"stars": rating.stars})
         summary = reputation(order.seller_id)
+        posted = Listing.objects.filter(owner_id=order.seller_id, is_published=True)
         if summary["restricted"]:
-            Listing.objects.filter(owner_id=order.seller_id, is_published=True).update(is_published=False)
+            posted.update(is_published=False)
             notice = "Marketplace posting is paused and your listings were taken down because of low buyer ratings."
+        elif reputation(order.seller_id, order.listing.business_id)["restricted"]:
+            posted.filter(business_id=order.listing.business_id).update(is_published=False)
+            notice = "Posting for this seller profile is paused and its listings were taken down because of low buyer ratings."
         else:
             notice = "A buyer rated their completed marketplace order."
         Notification.objects.create(user_id=order.seller_id, kind="rating", text=notice)

@@ -98,3 +98,28 @@ class MarketplaceReputationTests(APITestCase):
         self.assertEqual(self.client.get("/api/v1/notifications/unread/").data["count"], 1)
         self.seller.refresh_from_db()
         self.assertTrue(self.seller.is_business_account)
+
+    def test_low_business_score_is_enforced_even_when_overall_score_is_high(self):
+        personal = Listing.objects.create(
+            owner=self.seller,
+            currency=self.currency,
+            title="Personal",
+            description="Used",
+            stock=1,
+            price=1,
+            is_published=True,
+        )
+        for buyer in self.buyers:
+            strong = self.order(buyer)
+            strong.listing = personal
+            strong.save(update_fields=["listing"])
+            self.assertEqual(self.rate(buyer, strong, 5).status_code, 201)
+            self.assertEqual(self.rate(buyer, self.order(buyer), 1).status_code, 201)
+        self.assertFalse(reputation(self.seller.id)["restricted"])
+        self.assertTrue(reputation(self.seller.id, self.shop.id)["restricted"])
+        personal.refresh_from_db()
+        self.listing.refresh_from_db()
+        self.assertTrue(personal.is_published)
+        self.assertFalse(self.listing.is_published)
+        self.client.force_authenticate(self.seller)
+        self.assertEqual(self.client.post("/api/v1/marketplace/listings/", self.payload).status_code, 403)
