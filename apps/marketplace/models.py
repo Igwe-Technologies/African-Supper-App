@@ -6,6 +6,7 @@ from apps.core.models import BaseModel
 
 class Listing(BaseModel):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    business = models.ForeignKey("businesses.Business", on_delete=models.PROTECT, null=True, blank=True)
     title = models.CharField(max_length=120)
     description = models.TextField(max_length=4000)
     price = models.DecimalField(max_digits=14, decimal_places=2)

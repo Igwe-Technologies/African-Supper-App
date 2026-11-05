@@ -116,11 +116,7 @@ class _HomeState extends State<HomePage> {
                       tooltip: 'Reminders',
                       onPressed: () => go(c, RemindersPage(api: widget.api)),
                       icon: const Icon(Icons.alarm_outlined)),
-                  IconButton(
-                      tooltip: 'Notifications',
-                      onPressed: () =>
-                          go(c, NotificationsPage(api: widget.api)),
-                      icon: const Icon(Icons.notifications_outlined))
+                  InboxBell(key: ValueKey(widget.api.userId), api: widget.api)
                 ]),
             body: Row(children: [
               if (s.maxWidth >= 800)

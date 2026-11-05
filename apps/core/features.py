@@ -18,9 +18,10 @@ from apps.calls.models import Call
 from apps.core.access import blocked_ids, visible_content
 from apps.groups.models import Group, GroupMessage, Membership
 from apps.marketplace.models import Listing
+from apps.marketplace.reputation import check_posting, reputation
 from apps.moderation.models import Report
 from apps.notifications.models import Notification, Reminder
-from apps.orders.models import Order
+from apps.orders.models import Order, SellerRating
 from apps.profiles.permissions import can_call, can_message, is_blocked_either_direction
 from apps.profiles.serializers import PublicProfileSerializer
 from apps.social.models import Comment, Like, Post
@@ -175,13 +176,36 @@ class StoryViewSet(OwnedViewSet):
 
 
 class BusinessSerializer(OwnedSerializer):
+    rating = serializers.SerializerMethodField()
+
+    def get_rating(self, business):
+        return reputation(business.owner_id, business.id)
+
     class Meta:
         model = Business
-        fields = ["id", "owner", "name", "description", "is_published", "is_verified"]
+        fields = ["id", "owner", "name", "description", "is_published", "is_verified", "rating"]
         read_only_fields = ["id", "owner", "is_verified"]
 
 
 class BusinessViewSet(OwnedViewSet):
+    @transaction.atomic
+    def perform_create(self, serializer):
+        user = self.request.user
+        type(user).objects.select_for_update().get(pk=user.pk)
+        super().perform_create(serializer)
+        type(user).objects.filter(pk=user.pk).update(is_business_account=True)
+
+    @transaction.atomic
+    def perform_destroy(self, obj):
+        self.check_owner(obj)
+        if Listing.objects.filter(business=obj).exists():
+            raise ValidationError("Unpublish this business to hide its listings and preserve order history.")
+        owner = self.request.user
+        type(owner).objects.select_for_update().get(pk=owner.pk)
+        super().perform_destroy(obj)
+        if not Business.objects.filter(owner=owner).exists():
+            type(owner).objects.filter(pk=owner.pk).update(is_business_account=False)
+
     serializer_class = BusinessSerializer
 
     def get_queryset(self):
@@ -193,6 +217,22 @@ class BusinessViewSet(OwnedViewSet):
 
 
 class ListingSerializer(OwnedSerializer):
+    business_name = serializers.CharField(source="business.name", read_only=True, default=None)
+    seller_rating = serializers.SerializerMethodField()
+
+    def get_seller_rating(self, listing):
+        cache = self.context.setdefault("seller_ratings", {})
+        if listing.owner_id not in cache:
+            cache[listing.owner_id] = reputation(listing.owner_id)
+        return cache[listing.owner_id]
+
+    def validate_business(self, value):
+        if self.instance and self.instance.business_id != getattr(value, "pk", None):
+            raise ValidationError("The seller of an existing listing cannot change.")
+        if value and (value.owner_id != self.context["request"].user.id or not value.is_published):
+            raise ValidationError("Choose your own published business.")
+        return value
+
     latitude = serializers.DecimalField(
         max_digits=4,
         decimal_places=2,
@@ -226,6 +266,9 @@ class ListingSerializer(OwnedSerializer):
         fields = [
             "id",
             "owner",
+            "business",
+            "business_name",
+            "seller_rating",
             "title",
             "description",
             "price",
@@ -246,6 +289,16 @@ class ListingSerializer(OwnedSerializer):
 
 
 class ListingViewSet(OwnedViewSet):
+    @transaction.atomic
+    def perform_create(self, serializer):
+        check_posting(self.request.user)
+        super().perform_create(serializer)
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        check_posting(request.user)
+        return super().update(request, *args, **kwargs)
+
     def perform_destroy(self, obj):
         self.check_owner(obj)
         # Preserve purchased listing references and order audit integrity.
@@ -263,7 +316,11 @@ class ListingViewSet(OwnedViewSet):
 
         qs = (
             Listing.objects.filter(is_hidden=False)
-            .filter(Q(owner=self.request.user) | Q(is_published=True))
+            .filter(
+                Q(owner=self.request.user)
+                | (Q(is_published=True) & (Q(business__isnull=True) | Q(business__is_published=True)))
+            )
+            .select_related("business")
             .exclude(owner_id__in=blocked_ids(self.request.user))
         )
         params = self.request.query_params
@@ -297,6 +354,7 @@ class ListingViewSet(OwnedViewSet):
 
 
 class OrderSerializer(serializers.ModelSerializer):
+    stars = serializers.IntegerField(source="rating.stars", read_only=True, default=None)
     listing_title = serializers.CharField(source="listing.title", read_only=True)
 
     class Meta:
@@ -305,6 +363,7 @@ class OrderSerializer(serializers.ModelSerializer):
             "id",
             "listing",
             "listing_title",
+            "stars",
             "buyer",
             "seller",
             "quantity",
@@ -327,8 +386,10 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
     pagination_class = Pages
 
     def get_queryset(self):
-        return Order.objects.filter(Q(buyer=self.request.user) | Q(seller=self.request.user)).order_by(
-            "-created_at"
+        return (
+            Order.objects.filter(Q(buyer=self.request.user) | Q(seller=self.request.user))
+            .select_related("rating", "listing")
+            .order_by("-created_at")
         )
 
     def create(self, request):
@@ -350,6 +411,11 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
             listing = get_object_or_404(
                 Listing.objects.select_for_update(), pk=d["listing"], is_published=True, is_hidden=False
             )
+            if (
+                listing.business_id
+                and not Business.objects.filter(pk=listing.business_id, is_published=True).exists()
+            ):
+                raise ValidationError("Business is unpublished.")
             if listing.owner_id == request.user.id or is_blocked_either_direction(
                 request.user.id, listing.owner_id
             ):
@@ -366,6 +432,9 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
                 total=listing.price * d["quantity"],
                 currency=listing.currency,
                 idempotency_key=d["idempotency_key"],
+            )
+            Notification.objects.create(
+                user_id=order.seller_id, kind="order", text="You received a marketplace order."
             )
         return Response(OrderSerializer(order).data, status=201)
 
@@ -388,7 +457,33 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
                 listing.save(update_fields=["stock"])
             order.status = state
             order.save(update_fields=["status"])
+            recipient = order.buyer_id if request.user.id == order.seller_id else order.seller_id
+            Notification.objects.create(
+                user_id=recipient, kind="order", text=f"Your marketplace order was {state}."
+            )
         return Response(OrderSerializer(order).data)
+
+    @action(detail=True, methods=["post"])
+    @transaction.atomic
+    def rate(self, request, pk=None):
+        order = self.get_object()
+        if order.buyer_id != request.user.pk or order.status != "completed":
+            raise PermissionDenied("Only the buyer of a completed order can rate the seller.")
+        stars = serializers.IntegerField(min_value=1, max_value=5).run_validation(request.data.get("stars"))
+        type(request.user).objects.select_for_update().get(pk=order.seller_id)
+        rating, created = SellerRating.objects.get_or_create(order=order, defaults={"stars": stars})
+        if not created:
+            if stars != rating.stars:
+                raise ValidationError("You already rated this order.")
+            return Response({"stars": rating.stars})
+        summary = reputation(order.seller_id)
+        if summary["restricted"]:
+            Listing.objects.filter(owner_id=order.seller_id, is_published=True).update(is_published=False)
+            notice = "Marketplace posting is paused and your listings were taken down because of low buyer ratings."
+        else:
+            notice = "A buyer rated their completed marketplace order."
+        Notification.objects.create(user_id=order.seller_id, kind="rating", text=notice)
+        return Response({"stars": stars}, status=201)
 
 
 class GroupSerializer(OwnedSerializer):
@@ -526,6 +621,16 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         return Notification.objects.filter(user=self.request.user).order_by("-created_at")
+
+    @action(detail=False, methods=["get"])
+    def unread(self, request):
+        items = self.get_queryset()
+        return Response(
+            {
+                "count": items.filter(read_at__isnull=True).count(),
+                "latest": items.values_list("pk", flat=True).first(),
+            }
+        )
 
     @action(detail=True, methods=["post"])
     def read(self, request, pk=None):

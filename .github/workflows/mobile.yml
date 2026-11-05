@@ -60,7 +60,31 @@ jobs:
           gradle = Path('android/app/build.gradle')
           gradle.write_text(gradle.read_text().replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 35').replace('minSdk = flutter.minSdkVersion', 'minSdk = 23'))
           PY
+      - name: Apply Sankofa Connect launcher logo
+        run: |
+          python3 -m venv "$RUNNER_TEMP/sankofa-brand"
+          "$RUNNER_TEMP/sankofa-brand/bin/pip" install Pillow==11.1.0
+          "$RUNNER_TEMP/sankofa-brand/bin/python" ../tools/android_brand.py
       - run: flutter build apk --debug --dart-define=API_BASE_URL="$API_BASE_URL"
+      - name: Verify packaged Android launcher artwork
+        run: |
+          apk=build/app/outputs/flutter-apk/app-debug.apk
+          aapt=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
+          "$aapt" dump badging "$apk" > "$RUNNER_TEMP/sankofa-manifest.txt"
+          "$RUNNER_TEMP/sankofa-brand/bin/python" - <<'PYANDROID'
+          import io, os, re, zipfile
+          from pathlib import Path
+          from PIL import Image, ImageChops
+          info = (Path(os.environ['RUNNER_TEMP']) / 'sankofa-manifest.txt').read_text()
+          assert "application-label:'Sankofa Connect'" in info
+          icons = re.findall(r"application-icon-(\d+):'([^']+)'", info)
+          assert icons, "APK launcher icon was not resolved"
+          with zipfile.ZipFile('build/app/outputs/flutter-apk/app-debug.apk') as apk:
+              for density, path in icons:
+                  with Image.open(io.BytesIO(apk.read(path))) as icon, Image.open('assets/branding/sankofa-connect.png') as logo:
+                      expected = logo.resize(icon.size, Image.Resampling.LANCZOS).convert("RGB")
+                      assert ImageChops.difference(icon.convert("RGB"), expected).getbbox() is None, path
+          PYANDROID
       - uses: actions/upload-artifact@v4
         with:
           name: sankofa-android-debug-test

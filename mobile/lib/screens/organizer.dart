@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../api.dart';
 import '../ui.dart';
@@ -5,14 +6,83 @@ import 'chat.dart';
 import 'market.dart';
 import '../push.dart';
 
-class NotificationsPage extends StatelessWidget {
+class InboxBell extends StatefulWidget {
+  const InboxBell({super.key, required this.api});
+  final SankofaApi api;
+  @override
+  State<InboxBell> createState() => _InboxBellState();
+}
+
+class _InboxBellState extends State<InboxBell> with WidgetsBindingObserver {
+  Timer? timer;
+  final inbox = GlobalKey<_InboxState>();
+  int count = 0;
+  String? latest;
+  bool busy = false;
+  bool active = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    timer = Timer.periodic(const Duration(seconds: 10), (_) => sync());
+    sync();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    active = state == AppLifecycleState.resumed;
+    if (active) sync();
+  }
+
+  Future<void> sync() async {
+    if (busy || !active || !widget.api.signedIn) return;
+    busy = true;
+    try {
+      final data = obj(await widget.api.request('notifications/unread/'));
+      if (!mounted) return;
+      final next = data['count'] as int;
+      if (count != next || latest != data['latest']) {
+        setState(() { count = next; latest = data['latest']; });
+        await inbox.currentState?.refresh();
+      }
+    } catch (_) {
+      // The next foreground refresh retries after connectivity returns.
+    } finally { busy = false; }
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext c) => IconButton(
+    tooltip: 'Notifications',
+    onPressed: () async { await go(c, NotificationsPage(key: inbox, api: widget.api)); if (mounted) await sync(); },
+    icon: Badge(label: Text(count > 99 ? '99+' : '$count'), isLabelVisible: count > 0,
+      child: const Icon(Icons.notifications_outlined)));
+}
+
+class NotificationsPage extends StatefulWidget {
   const NotificationsPage({super.key, required this.api});
   final SankofaApi api;
+  @override
+  State<NotificationsPage> createState() => _InboxState();
+}
+
+class _InboxState extends State<NotificationsPage> {
+  final list = GlobalKey<PageListState>();
+  SankofaApi get api => widget.api;
+  Future<void> refresh() async { await list.currentState?.reload(); }
   @override
   Widget build(BuildContext c) => Frame(
       title: 'Notifications',
       child: PageList(
           api: api,
+          key: list,
           path: 'notifications/',
           empty: 'You’re all caught up',
           hint: 'Your in-app updates appear here.',
@@ -23,7 +93,16 @@ class NotificationsPage extends StatelessWidget {
                           ? Icons.notifications_active_outlined
                           : Icons.notifications_none,
                       color: AppColors.secondary),
-                  onTap: n['kind'] == 'reminder' ? () => go(c, RemindersPage(api: api)) : null,
+                  onTap: () => attempt(c, () async {
+                    if (n['read_at'] == null) {
+                      await api.request('notifications/${n['id']}/read/', method: 'POST');
+                      reload();
+                    }
+                    if (!c.mounted) return;
+                    if (n['kind'] == 'reminder') await go(c, RemindersPage(api: api));
+                    if (n['kind'] == 'order' || n['kind'] == 'rating') await go(c, OrdersPage(api: api));
+                    if (n['kind'] == 'chat') await go(c, ChatsPage(api: api));
+                  }),
                   title: Text('${n['text']}'),
                   subtitle: Text(dateLabel(n['created_at'])),
                   trailing: n['read_at'] == null

@@ -6,7 +6,7 @@ import 'community.dart';
 import 'people.dart';
 import 'organizer.dart';
 
-Future<bool> listingForm(BuildContext c, SankofaApi api, [Json? p]) async {
+Future<bool> listingForm(BuildContext c, SankofaApi api, [Json? p, Json? business]) async {
   final countries = await api.allCountries();
   final currencies = <String, String>{
     for (final c in countries)
@@ -19,7 +19,7 @@ Future<bool> listingForm(BuildContext c, SankofaApi api, [Json? p]) async {
     return false;
   }
   return edit(c,
-      title: p == null ? 'Create listing' : 'Edit listing',
+      title: business != null ? 'Post for ${business['name']}' : p == null ? 'Create listing' : 'Edit listing',
       description:
           'Listings start as drafts. Optional coordinates must be rounded to two decimals and describe a PUBLIC trading area, never your private home.',
       fields: [
@@ -58,6 +58,7 @@ Future<bool> listingForm(BuildContext c, SankofaApi api, [Json? p]) async {
         method: p == null ? 'POST' : 'PATCH',
         data: {
           ...d,
+          if (business != null) 'business': business['id'],
           'latitude': '${d['latitude']}'.trim().isEmpty ? null : d['latitude'],
           'longitude': '${d['longitude']}'.trim().isEmpty ? null : d['longitude'],
           'stock': int.parse(d['stock']),
@@ -242,6 +243,8 @@ class _ListingState extends State<ListingPage> {
                   child: const Icon(Icons.storefront_outlined,
                       size: 64, color: AppColors.textPrimary)),
               const SizedBox(height: 24),
+              if (p!['business_name'] != null) Text('Sold by ${p!['business_name']}'),
+              if (p!['seller_rating']?['average'] != null) Text('Seller rating: ${p!['seller_rating']['average']} / 5 · ${p!['seller_rating']['buyers']} buyers'),
               Text('${p!['title']}',
                   style: Theme.of(c).textTheme.headlineMedium),
               Text('${widget.api.currency(p!['currency'])} ${p!['price']}',
@@ -317,6 +320,14 @@ class OrdersPage extends StatelessWidget {
                             '${o['quantity']} items · ${api.currency(o['currency'])} ${o['total']}'),
                         Text(dateLabel(o['created_at'])),
                         Wrap(children: [
+                          if (o['stars'] != null) Text('Rated ${o['stars']} / 5'),
+                          if (o['status'] == 'completed' && o['buyer'] == api.userId && o['stars'] == null)
+                            TextButton(onPressed: () async {
+                              final saved = await edit(c, title: 'Rate this seller', action: 'Submit rating',
+                                fields: const [Field('stars', 'Your rating', options: {'1':'1 · Very poor','2':'2 · Poor','3':'3 · Fair','4':'4 · Good','5':'5 · Excellent'})],
+                                save: (d) async { await api.request('orders/${o['id']}/rate/', method: 'POST', data: {'stars': int.parse(d['stars'])}); });
+                              if (saved) reload();
+                            }, child: const Text('Rate seller')),
                           for (final status in [
                             if (o['status'] == 'pending' &&
                                 o['seller'] == api.userId)
@@ -407,6 +418,9 @@ class _BusinessState extends State<BusinessesPage> {
                       children: [
                         Text('${b['name']}',
                             style: Theme.of(c).textTheme.titleLarge),
+                        if (b['rating']?['average'] != null) Text('Business rating: ${b['rating']['average']} / 5'),
+                        if (b['owner'] == widget.api.userId && b['is_published'] == true)
+                          TextButton.icon(onPressed: () => attempt(c, () async { await listingForm(c, widget.api, null, b); }), icon: const Icon(Icons.storefront), label: const Text('Post to marketplace')),
                         if (b['is_verified'] == true)
                           const Chip(label: Text('Verified')),
                         Text('${b['description']}'),
