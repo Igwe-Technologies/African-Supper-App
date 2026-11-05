@@ -25,6 +25,19 @@ class ReminderTests(APITestCase):
         self.chat = Conversation.get_or_create_direct(self.a.id, self.b.id)
         self.msg = Message.objects.create(conversation=self.chat, sender=self.b, body="Private message")
 
+    def test_direct_message_alert_is_private_and_read_count_updates(self):
+        inbox = "/api/v1/notifications/"
+        response = self.client.get(inbox)
+        alert = response.data["results"][0]
+        self.assertEqual(alert["kind"], "chat")
+        self.assertNotIn(self.msg.body, alert["text"])
+        self.assertEqual(self.client.get(inbox + "unread/").data["count"], 1)
+        self.client.force_authenticate(self.c)
+        self.assertEqual(self.client.post(inbox + f"{alert['id']}/read/").status_code, 404)
+        self.client.force_authenticate(self.a)
+        self.assertEqual(self.client.post(inbox + f"{alert['id']}/read/").status_code, 200)
+        self.assertEqual(self.client.get(inbox + "unread/").data["count"], 0)
+
     def create(self, kind="message", ident=None):
         return self.client.post(
             "/api/v1/reminders/",
@@ -65,7 +78,7 @@ class ReminderTests(APITestCase):
         self.assertEqual(self.client.post(f"/api/v1/reminders/{r['id']}/complete/").status_code, 200)
         Reminder.objects.filter(pk=r["id"]).update(due_at=timezone.now() - timedelta(seconds=1))
         call_command("deliver_reminders", verbosity=0)
-        self.assertEqual(Notification.objects.count(), 0)
+        self.assertEqual(Notification.objects.filter(kind="reminder").count(), 0)
         response = self.client.patch(
             f"/api/v1/reminders/{r['id']}/",
             {"due_at": (timezone.now() + timedelta(days=1)).isoformat()},
@@ -83,7 +96,7 @@ class ReminderTests(APITestCase):
         )
         call_command("deliver_reminders", verbosity=0)
         call_command("deliver_reminders", verbosity=0)
-        self.assertEqual(Notification.objects.count(), 1)
+        self.assertEqual(Notification.objects.filter(kind="reminder").count(), 1)
         self.assertEqual(PushDelivery.objects.count(), 1)
         device.is_revoked = True
         device.save()
@@ -111,7 +124,7 @@ class ReminderTests(APITestCase):
             call_command("send_reminder_push", verbosity=0)
             send.assert_called_once()
         self.assertIsNotNone(PushDelivery.objects.get().sent_at)
-        self.assertEqual(Notification.objects.count(), 1)
+        self.assertEqual(Notification.objects.filter(kind="reminder").count(), 1)
 
     @override_settings(REMINDER_PUSH_ENABLED=True)
     def test_push_registration_uses_authenticated_session_only(self):
