@@ -521,7 +521,7 @@ class DevicesPage extends StatelessWidget {
                             await api.request('auth/devices/${d['id']}/',
                                 method: 'DELETE');
                             if (d['is_current'] == true)
-                              api.clear();
+                              await api.clear();
                             else
                               reload();
                           });
@@ -569,7 +569,7 @@ class SecurityPage extends StatelessWidget {
           ], save: (d) async {
         await api.request('privacy/deletion/', method: 'POST', data: d);
       });
-      if (done) api.clear();
+      if (done) await api.clear();
     });
   }
 
@@ -594,7 +594,7 @@ class SecurityPage extends StatelessWidget {
               ], save: (d) async {
                 await api.request('auth/password/change/',
                     method: 'POST', data: d);
-              })) api.clear();
+              })) await api.clear();
             }),
         ListTile(
             title: const Text('Export your data'),
@@ -614,7 +614,7 @@ class SecurityPage extends StatelessWidget {
                   ], save: (d) async {
                 await api.request('auth/account/deactivate/',
                     method: 'POST', data: d);
-              })) api.clear();
+              })) await api.clear();
             }),
         ListTile(
             title: const Text('Delete account'),

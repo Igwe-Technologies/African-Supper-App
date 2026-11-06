@@ -135,6 +135,50 @@ void main() {
     api.dispose();
   });
 
+  test('logout queues deletion after a pending credential write', () async {
+    final store = DelayedStore();
+    final api = SankofaApi(baseUrl: server, sessionStore: store,
+      client: MockClient((r) async => ok('{"access":"a1","refresh":"r1"}')));
+    final signingIn = api.authenticate('auth/email/login/', {});
+    final assertion = expectLater(signingIn, throwsA(isA<ApiException>()));
+    await store.started.future;
+    final clearing = api.clear();
+    store.release.complete();
+    await clearing;
+    await assertion;
+    expect(store.values, isEmpty);
+    expect(api.signedIn, false);
+    api.dispose();
+  });
+
+  test('concurrent expired requests rotate once and persist the current token', () async {
+    final store = MemorySessionStore();
+    var rotations = 0;
+    final ready = Completer<void>();
+    final rotated = Completer<http.Response>();
+    final api = SankofaApi(baseUrl: server, sessionStore: store,
+      client: MockClient((r) async {
+        if (r.url.path.endsWith('/login/')) return ok('{"access":"a1","refresh":"r1"}');
+        if (r.url.path.endsWith('/me/')) return ok('{"id":"user"}');
+        if (r.url.path.endsWith('/token/refresh/')) {
+          rotations++;
+          ready.complete();
+          return rotated.future;
+        }
+        return r.headers['Authorization'] == 'Bearer a1'
+          ? http.Response('{}', 401) : ok('[]');
+      }));
+    await api.authenticate('auth/email/login/', {});
+    final one = api.request('contacts/');
+    final two = api.request('groups/');
+    await ready.future;
+    rotated.complete(ok('{"access":"a2","refresh":"r2"}'));
+    await Future.wait([one, two]);
+    expect(rotations, 1);
+    expect(jsonDecode(store.values[key]!)['refresh'], 'r2');
+    api.dispose();
+  });
+
   testWidgets('startup waits for session and shows retry instead of login offline', (t) async {
     final store = saved();
     final response = Completer<http.Response>();
@@ -151,4 +195,15 @@ void main() {
     await t.pumpWidget(const SizedBox.shrink());
     api.dispose();
   });
+}
+
+class DelayedStore extends MemorySessionStore {
+  final started = Completer<void>();
+  final release = Completer<void>();
+  @override
+  Future<void> write(String key, String value) async {
+    started.complete();
+    await release.future;
+    await super.write(key, value);
+  }
 }

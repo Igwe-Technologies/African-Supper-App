@@ -221,6 +221,7 @@ class SankofaApi extends ChangeNotifier {
     _refresh = data['refresh'];
     try {
       await _saveSession();
+      if (generation != _sessionGeneration) throw ApiException('Your session ended.');
       final profile = obj(await request('auth/me/'));
       if (generation != _sessionGeneration) return;
       me = profile;
