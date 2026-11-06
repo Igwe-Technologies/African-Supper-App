@@ -1,0 +1,154 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:sankofa_connect/api.dart';
+import 'package:sankofa_connect/main.dart';
+import 'package:sankofa_connect/session_store.dart';
+
+const server = 'https://sankofa.test/api/v1/';
+const key = 'sankofa.session.v1.$server';
+http.Response ok(String body) => http.Response(body, 200);
+MemorySessionStore saved() => MemorySessionStore()
+  ..values[key] = jsonEncode({'refresh': 'r1', 'device_id': 'device-one'});
+
+void main() {
+  test('signup survives a new client and saves rotated credentials only', () async {
+    final store = MemorySessionStore();
+    final first = SankofaApi(baseUrl: server, sessionStore: store,
+      client: MockClient((r) async => r.url.path.endsWith('/me/')
+        ? ok('{"id":"user","email":"private@example.test"}')
+        : ok('{"access":"a1","refresh":"r1"}')));
+    await first.authenticate('auth/email/register/', {'password': 'private-password'});
+    final device = first.deviceId;
+    expect(jsonDecode(store.values[key]!), {'refresh': 'r1', 'device_id': device});
+    first.dispose();
+    final second = SankofaApi(baseUrl: server, sessionStore: store,
+      client: MockClient((r) async {
+        if (r.url.path.endsWith('/token/refresh/')) {
+          expect(jsonDecode(r.body), {'refresh': 'r1'});
+          return ok('{"access":"a2","refresh":"r2"}');
+        }
+        expect(r.headers['Authorization'], 'Bearer a2');
+        return ok('{"id":"user"}');
+      }));
+    await second.restoreSession();
+    expect(second.signedIn, true);
+    expect(second.userId, 'user');
+    expect(second.deviceId, device);
+    expect(jsonDecode(store.values[key]!)['refresh'], 'r2');
+    second.dispose();
+  });
+
+  for (final status in [400, 401, 403]) {
+    test('invalid or revoked session $status removes saved credentials', () async {
+      final store = saved();
+      final api = SankofaApi(baseUrl: server, sessionStore: store,
+        client: MockClient((r) async => http.Response('{}', status)));
+      await api.restoreSession();
+      expect(api.signedIn, false);
+      expect(store.values, isEmpty);
+      api.dispose();
+    });
+  }
+
+  test('server failure preserves session and retry restores it', () async {
+    final store = saved();
+    var offline = true;
+    final api = SankofaApi(baseUrl: server, sessionStore: store,
+      client: MockClient((r) async {
+        if (offline) return http.Response('{}', 503);
+        return r.url.path.endsWith('/token/refresh/')
+          ? ok('{"access":"a2","refresh":"r2"}') : ok('{"id":"user"}');
+      }));
+    await expectLater(api.restoreSession(), throwsA(isA<ApiException>()));
+    expect(api.signedIn, false);
+    expect(jsonDecode(store.values[key]!)['refresh'], 'r1');
+    offline = false;
+    await api.restoreSession();
+    expect(api.signedIn, true);
+    api.dispose();
+  });
+
+  test('failed profile load keeps newly rotated refresh for retry', () async {
+    final store = saved();
+    final api = SankofaApi(baseUrl: server, sessionStore: store,
+      client: MockClient((r) async => r.url.path.endsWith('/token/refresh/')
+        ? ok('{"access":"a2","refresh":"r2"}') : http.Response('{}', 503)));
+    await expectLater(api.restoreSession(), throwsA(isA<ApiException>()));
+    expect(api.signedIn, false);
+    expect(jsonDecode(store.values[key]!)['refresh'], 'r2');
+    api.dispose();
+  });
+
+  test('offline logout removes saved credentials and next launch is signed out', () async {
+    final store = saved();
+    var offline = false;
+    final api = SankofaApi(baseUrl: server, sessionStore: store,
+      client: MockClient((r) async {
+        if (offline) throw http.ClientException('offline');
+        return r.url.path.endsWith('/token/refresh/')
+          ? ok('{"access":"a2","refresh":"r2"}') : ok('{"id":"user"}');
+      }));
+    await api.restoreSession();
+    offline = true;
+    await expectLater(api.logout(), throwsA(isA<ApiException>()));
+    expect(store.values, isEmpty);
+    expect(api.signedIn, false);
+    api.dispose();
+    final reopened = SankofaApi(baseUrl: server, sessionStore: store,
+      client: MockClient((_) async => throw StateError('Must not contact server')));
+    await reopened.restoreSession();
+    expect(reopened.signedIn, false);
+    reopened.dispose();
+  });
+
+  test('logout during restoration cannot resurrect saved session', () async {
+    final store = saved();
+    final started = Completer<void>();
+    final response = Completer<http.Response>();
+    final api = SankofaApi(baseUrl: server, sessionStore: store,
+      client: MockClient((_) { started.complete(); return response.future; }));
+    final restoring = api.restoreSession();
+    await started.future;
+    await api.clear();
+    response.complete(ok('{"access":"a2","refresh":"r2"}'));
+    await restoring;
+    expect(api.signedIn, false);
+    expect(store.values, isEmpty);
+    api.dispose();
+  });
+
+  test('malformed record is removed and different servers are isolated', () async {
+    final store = saved();
+    final other = SankofaApi(baseUrl: 'https://other.test/api/v1/', sessionStore: store);
+    await other.restoreSession();
+    expect(other.signedIn, false);
+    expect(store.values.length, 1);
+    other.dispose();
+    store.values[key] = 'broken-json';
+    final api = SankofaApi(baseUrl: server, sessionStore: store);
+    await api.restoreSession();
+    expect(store.values, isEmpty);
+    api.dispose();
+  });
+
+  testWidgets('startup waits for session and shows retry instead of login offline', (t) async {
+    final store = saved();
+    final response = Completer<http.Response>();
+    final api = SankofaApi(baseUrl: server, sessionStore: store,
+      client: MockClient((_) => response.future));
+    await t.pumpWidget(SankofaApp(api: api));
+    expect(find.text('Opening Sankofa Connect…'), findsOneWidget);
+    expect(find.text('Sign in'), findsNothing);
+    response.complete(http.Response('{}', 503));
+    await t.pumpAndSettle();
+    expect(find.text('Try again'), findsOneWidget);
+    expect(find.text('Sign in'), findsNothing);
+    expect(store.values, isNotEmpty);
+    await t.pumpWidget(const SizedBox.shrink());
+    api.dispose();
+  });
+}

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'session_store.dart';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -20,20 +21,69 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
-/// Tokens and private responses are memory-only. Never follow untrusted links.
+/// Access tokens and private responses stay in memory. Refresh credentials
+/// are persisted through the injected session store. Never follow untrusted links.
 class SankofaApi extends ChangeNotifier {
-  SankofaApi({String? baseUrl, http.Client? client})
+  SankofaApi({String? baseUrl, http.Client? client, SessionStore? sessionStore})
       : baseUrl = baseUrl ?? const String.fromEnvironment('API_BASE_URL'),
-        _client = client ?? http.Client();
+        _client = client ?? http.Client(),
+        _store = sessionStore ?? MemorySessionStore();
   final String baseUrl;
   final http.Client _client;
-  final String deviceId = const Uuid().v4();
+  String deviceId = const Uuid().v4();
+  final SessionStore _store;
+  Future<void> _storageQueue = Future.value();
+  String get _storageKey => 'sankofa.session.v1.${resolve("")}';
+
+  Future<void> _saveSession() {
+    final value = _refresh == null ? null : jsonEncode({
+      "refresh": _refresh, "device_id": deviceId,
+    });
+    final operation = _storageQueue.then((_) => value == null
+        ? _store.delete(_storageKey) : _store.write(_storageKey, value));
+    _storageQueue = operation.catchError((Object _) {});
+    return operation;
+  }
+
+  Future<void> restoreSession() async {
+    if (signedIn) return;
+    final generation = _sessionGeneration;
+    final saved = await _store.read(_storageKey);
+    if (generation != _sessionGeneration || saved == null) return;
+    try {
+      final data = obj(jsonDecode(saved));
+      if (data["refresh"] is! String || (data["refresh"] as String).isEmpty ||
+          data["device_id"] is! String || (data["device_id"] as String).isEmpty) {
+        throw const FormatException();
+      }
+      _refresh = data["refresh"];
+      deviceId = data["device_id"];
+    } on FormatException {
+      await clear();
+      return;
+    }
+    try {
+      await _rotate();
+      final profile = obj(await request("auth/me/"));
+      if (generation != _sessionGeneration) return;
+      me = profile;
+      notifyListeners();
+    } on ApiException catch (e) {
+      if (generation != _sessionGeneration) return;
+      _access = null;
+      if ([400, 401, 403].contains(e.status)) {
+        await clear();
+        return;
+      }
+      rethrow; // Keep the saved credential when offline or the server is asleep.
+    }
+  }
   String? _access, _refresh;
   Future<void>? _refreshing;
   int _sessionGeneration = 0;
   Json me = {};
   List<Json> countries = [];
-  bool get signedIn => _access != null;
+  bool get signedIn => _access != null && me.isNotEmpty;
   String get userId => '${me['id'] ?? ''}';
   Json get device => {
         'device_id': deviceId,
@@ -78,6 +128,7 @@ class SankofaApi extends ChangeNotifier {
   Future<http.Response> _send(String path, http.BaseRequest Function(Uri) make,
       {bool auth = true, bool retry = true}) async {
     final generation = _sessionGeneration;
+    final sentAccess = _access;
     final request = make(resolve(path))..followRedirects = false;
     request.headers['Accept'] = 'application/json';
     if (auth && _access != null)
@@ -90,15 +141,19 @@ class SankofaApi extends ChangeNotifier {
         throw ApiException("Your session changed. Please sign in again.");
       }
       if (response.statusCode == 401 && auth && retry && _refresh != null) {
+        if (sentAccess != _access) {
+          return _send(path, make, auth: auth, retry: false);
+        }
         _refreshing ??= _rotate();
         try {
           await _refreshing;
         } finally {
           _refreshing = null;
         }
+        if (generation != _sessionGeneration) throw ApiException("Your session ended.");
         return _send(path, make, auth: auth, retry: false);
       }
-      if (response.statusCode == 401 && auth) clear();
+      if (response.statusCode == 401 && auth) await clear();
       if (response.statusCode >= 300) {
         dynamic data;
         try {
@@ -150,8 +205,9 @@ class SankofaApi extends ChangeNotifier {
         throw ApiException('Your session ended.');
       _access = data['access'];
       _refresh = data['refresh'];
+      await _saveSession();
     } on ApiException catch (e) {
-      if ([400, 401, 403].contains(e.status)) clear();
+      if (generation == _sessionGeneration && [400, 401, 403].contains(e.status)) await clear();
       rethrow;
     }
   }
@@ -159,12 +215,17 @@ class SankofaApi extends ChangeNotifier {
   Future<void> authenticate(String path, Json fields) async {
     final data = await request(path,
         method: 'POST', data: {...fields, ...device}, auth: false);
+    _sessionGeneration++;
+    final generation = _sessionGeneration;
     _access = data['access'];
     _refresh = data['refresh'];
     try {
-      me = obj(await request('auth/me/'));
+      await _saveSession();
+      final profile = obj(await request('auth/me/'));
+      if (generation != _sessionGeneration) return;
+      me = profile;
     } catch (_) {
-      clear();
+      if (generation == _sessionGeneration) await clear();
       rethrow;
     }
     notifyListeners();
@@ -176,17 +237,19 @@ class SankofaApi extends ChangeNotifier {
         await request('auth/logout/',
             method: 'POST', data: {'refresh': _refresh}, retry: false);
     } finally {
-      clear();
+      await clear();
     }
   }
 
-  void clear() {
+  Future<void> clear() {
     _sessionGeneration++;
     _access = null;
     _refresh = null;
     me = {};
     countries = [];
+    final deleted = _saveSession();
     notifyListeners();
+    return deleted;
   }
 
   Future<List<Json>> allCountries() async {

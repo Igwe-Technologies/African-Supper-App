@@ -1,7 +1,7 @@
 name: sankofa_connect
 description: Sankofa Connect privacy-first client.
 publish_to: none
-version: 0.2.0+2
+version: 0.2.1+3
 environment:
   sdk: '>=3.5.0 <4.0.0'
 dependencies:
@@ -14,6 +14,7 @@ dependencies:
   record_android: 1.3.3
   record_platform_interface: 1.2.0
   audioplayers: 6.1.0
+  flutter_secure_storage: 9.2.4
   http: 1.2.2
   http_parser: 4.0.2
   file_selector: 1.0.3

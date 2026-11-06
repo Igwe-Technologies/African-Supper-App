@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'api.dart';
+import 'session_store.dart';
 import 'ui.dart';
 import 'screens/auth.dart';
 import 'screens/chat.dart';
@@ -31,13 +32,26 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
     foreground = state == AppLifecycleState.resumed;
     unawaited(presence());
   }
-  late final api = widget.api ?? SankofaApi();
+  late final api = widget.api ?? SankofaApi(sessionStore: SecureSessionStore());
+  bool restoring = true;
+  String? restoreError;
+
+  Future<void> restore() async {
+    setState(() { restoring = true; restoreError = null; });
+    try {
+      await api.restoreSession();
+    } catch (_) {
+      restoreError = "We couldn’t restore your session yet. Check your connection and try again.";
+    }
+    if (mounted) setState(() => restoring = false);
+  }
   final nav = GlobalKey<NavigatorState>();
   bool wasSignedIn = false;
   @override
   void initState() {
     super.initState();
     api.addListener(changed);
+    unawaited(restore());
     WidgetsBinding.instance.addObserver(this);
     presenceTimer = Timer.periodic(const Duration(seconds: 45), (_) { if (foreground) unawaited(presence()); });
   }
@@ -68,7 +82,23 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
       title: 'Sankofa Connect',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      home: api.signedIn ? HomePage(api: api) : LoginPage(api: api));
+      home: restoring || restoreError != null
+          ? Scaffold(body: Center(child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const SankofaLogo(size: 80),
+                const SizedBox(height: 24),
+                if (restoring) ...[
+                  const CircularProgressIndicator(),
+                  const SizedBox(height: 16),
+                  const Text('Opening Sankofa Connect…'),
+                ] else ...[
+                  Text(restoreError!, textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  FilledButton(onPressed: restore, child: const Text('Try again')),
+                ],
+              ]))))
+          : api.signedIn ? HomePage(api: api) : LoginPage(api: api));
 }
 
 class HomePage extends StatefulWidget {
