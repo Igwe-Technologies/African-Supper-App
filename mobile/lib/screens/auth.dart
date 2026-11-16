@@ -72,6 +72,26 @@ class _LoginState extends State<LoginPage> {
     }
   }
 
+  Future<void> emailReset() async {
+    String address = '';
+    final ok = await edit(context, title: 'Recover your account',
+      action: 'Send reset code',
+      description: 'Use an email you previously verified on this account. Email delivery must be enabled by Sankofa Connect.',
+      fields: const [Field('email', 'Verified email address', type: TextInputType.emailAddress)],
+      save: (d) async {
+        address = d['email'];
+        await widget.api.request('auth/email/password/reset/request/', method: 'POST', data: d, auth: false);
+      });
+    if (!ok || !mounted) return;
+    await edit(context, title: 'Reset password',
+      fields: const [Field('code', 'Six-digit email code', max: 6),
+        Field('new_password', 'New password', secret: true, max: 128)],
+      save: (d) async {
+        await widget.api.request('auth/email/password/reset/confirm/',
+          method: 'POST', data: {...d, 'email': address}, auth: false);
+      });
+  }
+
   Future<void> reset() async {
     String number = '';
     final ok = await edit(context,
@@ -245,6 +265,9 @@ class _LoginState extends State<LoginPage> {
                                   child: Text(email
                                       ? 'Use phone number'
                                       : 'Use email address')),
+                            if (mode == 'password') TextButton(
+                              onPressed: busy ? null : emailReset,
+                              child: const Text('Recover using verified email')),
                             if (const bool.fromEnvironment('ENABLE_PHONE_AUTH') && mode == 'password')
                               TextButton(
                                   onPressed: busy ? null : reset,

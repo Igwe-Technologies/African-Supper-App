@@ -63,7 +63,9 @@ class MarketplaceReputationTests(APITestCase):
         response = self.client.post(url, {"reason": "Please review these orders and my corrections."})
         self.assertEqual(response.status_code, 201, response.data)
         appeal = MarketplaceAppeal.objects.get(seller=self.seller)
-        self.assertEqual(self.client.post(url, {"reason": "Another review request with details."}).status_code, 400)
+        self.assertEqual(
+            self.client.post(url, {"reason": "Another review request with details."}).status_code, 400
+        )
         self.client.force_authenticate(self.buyers[0])
         self.assertEqual(self.client.get(url).data, [])
         with self.assertRaises(PermissionDenied):
@@ -99,7 +101,9 @@ class MarketplaceReputationTests(APITestCase):
         )
         review_appeal(appeal.pk, staff, "rejected", "Outstanding buyer issues remain unresolved.")
         self.assertTrue(reputation(self.seller.pk)["restricted"])
-        self.assertEqual(self.client.get(url).data[0]["review_reason"], "Outstanding buyer issues remain unresolved.")
+        self.assertEqual(
+            self.client.get(url).data[0]["review_reason"], "Outstanding buyer issues remain unresolved."
+        )
 
     def test_repeat_buyer_cannot_trigger_takedown_and_low_ratings_cover_all_poster_listings(self):
         individual = Listing.objects.create(

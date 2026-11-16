@@ -296,7 +296,9 @@ class ListingViewSet(OwnedViewSet):
         from apps.marketplace.models import MarketplaceAppeal
 
         if request.method == "POST":
-            reason = serializers.CharField(min_length=20, max_length=2000).run_validation(request.data.get("reason"))
+            reason = serializers.CharField(min_length=20, max_length=2000).run_validation(
+                request.data.get("reason")
+            )
             submit_appeal(request.user, reason)
         items = MarketplaceAppeal.objects.filter(seller=request.user).order_by("-created_at")[:20]
         return Response(

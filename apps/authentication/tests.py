@@ -1051,3 +1051,54 @@ class OTPServiceUnitTests(AuthTestCase):
         self.assertNotIn(code, otp.code_hash)
         self.assertTrue(otp.check_code(code))
         self.assertFalse(otp.check_code("000000"))
+
+
+@override_settings(EMAIL_OTP_ENABLED=True)
+class EmailRecoveryTests(AuthTestCase):
+    def setUp(self):
+        super().setUp()
+        self.user = User.objects.create_user(email="recover@example.invalid", password=STRONG_PASSWORD)
+        self.user.email_verified = True
+        self.user.save(update_fields=["email_verified"])
+        self.request_url = reverse("authentication:email-password-reset-request")
+        self.confirm_url = reverse("authentication:email-password-reset-confirm")
+
+    def test_reset_revokes_devices_and_code_is_single_use(self):
+        from .services import issue_tokens_for_device
+
+        issue_tokens_for_device(user=self.user, device_id="email-reset-test", platform="android")
+        self.assertEqual(self.client.post(self.request_url, {"email": self.user.email}).status_code, 200)
+        code = _RecordingOTPProvider.sent_email[-1][1]
+        payload = {"email": self.user.email, "code": code, "new_password": OTHER_STRONG_PASSWORD}
+        self.assertEqual(self.client.post(self.confirm_url, payload).status_code, 200)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(OTHER_STRONG_PASSWORD))
+        self.assertFalse(self.user.devices.filter(is_revoked=False).exists())
+        self.assertEqual(self.client.post(self.confirm_url, payload).status_code, 400)
+
+    def test_unknown_and_unverified_addresses_do_not_disclose_account_state(self):
+        self.user.email_verified = False
+        self.user.save(update_fields=["email_verified"])
+        known = self.client.post(self.request_url, {"email": self.user.email})
+        unknown = self.client.post(self.request_url, {"email": "unknown@example.invalid"})
+        self.assertEqual(known.data, unknown.data)
+        self.assertFalse(_RecordingOTPProvider.sent_email)
+
+    @override_settings(EMAIL_OTP_ENABLED=False)
+    def test_disabled_delivery_returns_unavailable(self):
+        self.assertEqual(self.client.post(self.request_url, {"email": self.user.email}).status_code, 503)
+
+    def test_wrong_code_and_wrong_purpose_cannot_change_password(self):
+        self.client.post(self.request_url, {"email": self.user.email})
+        code = _RecordingOTPProvider.sent_email[-1][1]
+        wrong = "000000" if code != "000000" else "111111"
+        payload = {"email": self.user.email, "code": wrong, "new_password": OTHER_STRONG_PASSWORD}
+        self.assertEqual(self.client.post(self.confirm_url, payload).status_code, 400)
+        otp = OTPCode.objects.get(user=self.user, purpose=OTPPurpose.PASSWORD_RESET)
+        self.assertEqual(otp.attempts, 1)
+        otp.purpose = OTPPurpose.EMAIL_LOGIN
+        otp.save(update_fields=["purpose"])
+        payload["code"] = code
+        self.assertEqual(self.client.post(self.confirm_url, payload).status_code, 400)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(STRONG_PASSWORD))

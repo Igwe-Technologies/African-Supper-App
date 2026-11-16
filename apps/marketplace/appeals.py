@@ -17,13 +17,19 @@ def submit_appeal(user, reason):
         if MarketplaceAppeal.objects.filter(seller=user, status="pending").exists():
             raise ValidationError("You already have an appeal awaiting review.")
         scopes = Listing.objects.filter(owner=user).values_list("business_id", flat=True).distinct()
-        if not reputation(user.pk)["restricted"] and not any(reputation(user.pk, scope)["restricted"] for scope in scopes):
+        if not reputation(user.pk)["restricted"] and not any(
+            reputation(user.pk, scope)["restricted"] for scope in scopes
+        ):
             raise ValidationError("Your marketplace posting is not currently restricted.")
         return MarketplaceAppeal.objects.create(seller=user, reason=reason)
 
 
 def review_appeal(appeal_id, reviewer, decision, reason):
-    if not reviewer.is_active or not reviewer.is_staff or not reviewer.has_perm("marketplace.change_marketplaceappeal"):
+    if (
+        not reviewer.is_active
+        or not reviewer.is_staff
+        or not reviewer.has_perm("marketplace.change_marketplaceappeal")
+    ):
         raise PermissionDenied("A marketplace reviewer must make this decision.")
     if decision not in ("approved", "rejected") or not reason.strip():
         raise ValidationError("Choose a decision and explain it.")
