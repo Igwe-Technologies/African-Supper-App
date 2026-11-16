@@ -514,6 +514,57 @@ class TokenRefreshAndLogoutTests(AuthTestCase):
         self.access = login.data["access"]
         self.refresh = login.data["refresh"]
 
+    def retry_refresh(self, token=None, request_id="c19f3274-4f47-456f-97ca-8fb498a57be2"):
+        return self.client.post(
+            reverse("authentication:token-refresh"),
+            {"refresh": token or self.refresh, "request_id": request_id},
+            format="json",
+        )
+
+    def test_lost_response_retry_recovers_current_refresh(self):
+        first = self.retry_refresh()
+        self.assertEqual(first.status_code, 200)
+        retry = self.retry_refresh()
+        self.assertEqual(retry.status_code, 200)
+        self.assertEqual(first.data["refresh"], retry.data["refresh"])
+        self.assertEqual(self.retry_refresh(first.data["refresh"]).status_code, 200)
+
+    def test_retry_requires_the_original_request_secret(self):
+        self.assertEqual(self.retry_refresh().status_code, 200)
+        self.assertEqual(
+            self.retry_refresh(request_id="332f3274-4f47-456f-97ca-8fb498a57be2").status_code, 401
+        )
+        self.assertEqual(
+            self.client.post(reverse("authentication:token-refresh"),
+                             {"refresh": self.refresh}, format="json").status_code, 401
+        )
+
+    def test_retry_cannot_recover_after_session_revocation(self):
+        self.retry_refresh()
+        Device.objects.get(user=self.user).revoke()
+        self.assertEqual(self.retry_refresh().status_code, 401)
+
+    def test_retry_cannot_recover_for_inactive_account(self):
+        self.retry_refresh()
+        self.user.is_active = False
+        self.user.save(update_fields=["is_active"])
+        self.assertEqual(self.retry_refresh().status_code, 401)
+
+    def test_retry_receipt_only_recovers_the_most_recent_rotation(self):
+        first = self.retry_refresh()
+        self.assertEqual(self.retry_refresh(first.data["refresh"]).status_code, 200)
+        self.assertEqual(self.retry_refresh().status_code, 401)
+
+    def test_retry_does_not_accept_access_tokens(self):
+        self.assertEqual(self.retry_refresh(self.access).status_code, 401)
+
+    def test_retry_credentials_are_not_stored_as_plaintext(self):
+        self.retry_refresh()
+        device = Device.objects.get(user=self.user)
+        self.assertEqual(len(device.refresh_retry_token_hash), 64)
+        self.assertEqual(len(device.refresh_retry_key_hash), 64)
+        self.assertNotIn(self.refresh, str(device.refresh_retry_claims))
+
     def test_token_refresh_returns_new_rotated_pair(self):
         response = self.client.post(
             reverse("authentication:token-refresh"), {"refresh": self.refresh}, format="json"

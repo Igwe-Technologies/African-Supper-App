@@ -28,7 +28,8 @@ void main() {
     final second = SankofaApi(baseUrl: server, sessionStore: store,
       client: MockClient((r) async {
         if (r.url.path.endsWith('/token/refresh/')) {
-          expect(jsonDecode(r.body), {'refresh': 'r1'});
+          expect(jsonDecode(r.body)['refresh'], 'r1');
+          expect(jsonDecode(r.body)['request_id'], isNotEmpty);
           return ok('{"access":"a2","refresh":"r2"}');
         }
         expect(r.headers['Authorization'], 'Bearer a2');
@@ -133,6 +134,34 @@ void main() {
     await api.restoreSession();
     expect(store.values, isEmpty);
     api.dispose();
+  });
+
+
+  test('lost refresh response reuses the persisted request ID after reopening', () async {
+    final store = saved();
+    String? requestId;
+    final first = SankofaApi(baseUrl: server, sessionStore: store,
+      client: MockClient((r) async {
+        requestId = jsonDecode(r.body)['request_id'];
+        throw http.ClientException('response lost');
+      }));
+    await expectLater(first.restoreSession(), throwsA(isA<ApiException>()));
+    expect(requestId, isNotEmpty);
+    expect(jsonDecode(store.values[key]!)['refresh_request_id'], requestId);
+    first.dispose();
+    final reopened = SankofaApi(baseUrl: server, sessionStore: store,
+      client: MockClient((r) async {
+        if (r.url.path.endsWith('/token/refresh/')) {
+          expect(jsonDecode(r.body)['request_id'], requestId);
+          expect(jsonDecode(r.body)['refresh'], 'r1');
+          return ok('{"access":"a2","refresh":"r2"}');
+        }
+        return ok('{"id":"user"}');
+      }));
+    await reopened.restoreSession();
+    expect(reopened.signedIn, true);
+    expect(jsonDecode(store.values[key]!)['refresh_request_id'], isNull);
+    reopened.dispose();
   });
 
   test('logout queues deletion after a pending credential write', () async {
