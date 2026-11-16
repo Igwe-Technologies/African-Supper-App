@@ -21,7 +21,34 @@ class ChatsPage extends StatefulWidget {
   State<ChatsPage> createState() => _ChatsState();
 }
 
-class _ChatsState extends State<ChatsPage> {
+class _ChatsState extends State<ChatsPage> with WidgetsBindingObserver {
+  Timer? timer;
+  bool active = true;
+  bool syncing = false;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    timer = Timer.periodic(const Duration(seconds: 10), (_) => sync());
+  }
+  Future<void> sync() async {
+    if (!mounted || !active || syncing || !widget.api.signedIn ||
+        !(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    syncing = true;
+    try { await list.currentState?.reload(preserveHistory: true); }
+    finally { syncing = false; }
+  }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    active = state == AppLifecycleState.resumed;
+    if (active) sync();
+  }
+  @override
+  void dispose() {
+    timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
   final list = GlobalKey<PageListState>();
   @override
   Widget build(BuildContext c) => Stack(children: [
@@ -215,11 +242,10 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
         !foreground ||
         !mounted ||
         !(ModalRoute.of(context)?.isCurrent ?? false) ||
-        !widget.api.signedIn ||
-        (list.currentState?.items.length ?? 0) > 50) return;
+        !widget.api.signedIn) return;
     refreshing = true;
     try {
-      await list.currentState?.reload();
+      await list.currentState?.reload(preserveHistory: true);
       if (!widget.group && widget.person?['user_id'] != null) {
         final profile = obj(await widget.api.request('profiles/${widget.person!['user_id']}/'));
         if (mounted) setState(() => peerPresence = profile);

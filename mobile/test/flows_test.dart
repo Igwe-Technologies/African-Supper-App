@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -65,4 +66,37 @@ void main() {
     expect(find.text('Second'), findsOneWidget);
     api.dispose();
   });
+  for (final oldestFirst in [false, true]) {
+    testWidgets('refresh preserves long history and catches new messages ($oldestFirst)', (t) async {
+      var updated = false;
+      final key = GlobalKey<PageListState>();
+      final api = SankofaApi(baseUrl: 'https://sankofa.test/api/v1/',
+        client: MockClient((r) async {
+          final newest = updated ? 61 : 60;
+          final page = int.parse(r.url.queryParameters['page'] ?? '1');
+          var data = List.generate(newest, (i) => {'id': '${newest - i}', 'name': 'Message ${newest - i}'})
+            .skip((page - 1) * 50).take(50).toList();
+          if (oldestFirst) data = data.reversed.toList();
+          return http.Response(jsonEncode({'results': data,
+            'next': page == 1 ? 'messages/?page=2' : null}), 200);
+        }));
+      await t.pumpWidget(MaterialApp(home: Scaffold(body: PageList(
+        key: key, api: api, path: 'messages/', olderFirst: oldestFirst,
+        tile: (m, _) => Text(m['name'])))));
+      await t.pumpAndSettle();
+      await key.currentState!.more();
+      await t.pumpAndSettle();
+      expect(key.currentState!.items.length, 60);
+      updated = true;
+      await key.currentState!.reload(preserveHistory: true);
+      await t.pumpAndSettle();
+      expect(key.currentState!.items.length, 61);
+      expect(key.currentState!.items.map((m) => m['id']).toSet().length, 61);
+      expect(key.currentState!.items.any((m) => m['id'] == '1'), true);
+      expect(key.currentState!.items.any((m) => m['id'] == '61'), true);
+      await t.pumpWidget(const SizedBox.shrink());
+      api.dispose();
+    });
+  }
+
 }
