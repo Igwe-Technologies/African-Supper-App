@@ -23,3 +23,31 @@ class Listing(BaseModel):
         constraints = [
             models.CheckConstraint(condition=models.Q(price__gte=0), name="listing_price_nonnegative")
         ]
+
+
+class MarketplaceAppeal(BaseModel):
+    seller = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="marketplace_appeals"
+    )
+    reason = models.TextField(max_length=2000)
+    status = models.CharField(
+        max_length=10,
+        default="pending",
+        choices=[("pending", "Pending"), ("approved", "Approved"), ("rejected", "Rejected")],
+    )
+    review_reason = models.TextField(max_length=2000, blank=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    reviewer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="marketplace_appeal_reviews",
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["seller"], condition=models.Q(status="pending"), name="one_pending_marketplace_appeal"
+            )
+        ]

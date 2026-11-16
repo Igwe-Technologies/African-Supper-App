@@ -50,6 +50,57 @@ class MarketplaceReputationTests(APITestCase):
         self.client.force_authenticate(buyer)
         return self.client.post(f"/api/v1/orders/{order.id}/rate/", {"stars": stars})
 
+    def test_appeal_is_private_and_only_staff_can_restore_posting(self):
+        from rest_framework.exceptions import PermissionDenied, ValidationError
+
+        from apps.marketplace.appeals import review_appeal
+        from apps.marketplace.models import MarketplaceAppeal
+
+        for buyer in self.buyers:
+            self.rate(buyer, self.order(buyer), 1)
+        self.client.force_authenticate(self.seller)
+        url = "/api/v1/marketplace/listings/appeals/"
+        response = self.client.post(url, {"reason": "Please review these orders and my corrections."})
+        self.assertEqual(response.status_code, 201, response.data)
+        appeal = MarketplaceAppeal.objects.get(seller=self.seller)
+        self.assertEqual(self.client.post(url, {"reason": "Another review request with details."}).status_code, 400)
+        self.client.force_authenticate(self.buyers[0])
+        self.assertEqual(self.client.get(url).data, [])
+        with self.assertRaises(PermissionDenied):
+            review_appeal(appeal.pk, self.seller, "approved", "Approve my own appeal")
+        staff = get_user_model().objects.create_superuser(
+            email="reviewer@example.invalid", password="Test-review-strong-887!"
+        )
+        review_appeal(appeal.pk, staff, "approved", "Reviewed orders and corrective action.")
+        self.assertFalse(reputation(self.seller.pk)["restricted"])
+        self.assertEqual(reputation(self.seller.pk)["average"], 1)
+        self.listing.refresh_from_db()
+        self.assertFalse(self.listing.is_published)
+        self.client.force_authenticate(self.seller)
+        self.assertEqual(self.client.post("/api/v1/marketplace/listings/", self.payload).status_code, 201)
+        with self.assertRaises(ValidationError):
+            review_appeal(appeal.pk, staff, "rejected", "Cannot overwrite the decision")
+        for buyer in self.buyers:
+            self.rate(buyer, self.order(buyer), 1)
+        self.assertTrue(reputation(self.seller.pk)["restricted"])
+
+    def test_rejected_appeal_retains_restriction_and_reason(self):
+        from apps.marketplace.appeals import review_appeal
+        from apps.marketplace.models import MarketplaceAppeal
+
+        for buyer in self.buyers:
+            self.rate(buyer, self.order(buyer), 1)
+        self.client.force_authenticate(self.seller)
+        url = "/api/v1/marketplace/listings/appeals/"
+        self.client.post(url, {"reason": "Please investigate the reasons for the restriction."})
+        appeal = MarketplaceAppeal.objects.get(seller=self.seller)
+        staff = get_user_model().objects.create_superuser(
+            email="reviewer@example.invalid", password="Test-review-strong-887!"
+        )
+        review_appeal(appeal.pk, staff, "rejected", "Outstanding buyer issues remain unresolved.")
+        self.assertTrue(reputation(self.seller.pk)["restricted"])
+        self.assertEqual(self.client.get(url).data[0]["review_reason"], "Outstanding buyer issues remain unresolved.")
+
     def test_repeat_buyer_cannot_trigger_takedown_and_low_ratings_cover_all_poster_listings(self):
         individual = Listing.objects.create(
             owner=self.seller,

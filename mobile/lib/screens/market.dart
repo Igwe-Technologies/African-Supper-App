@@ -99,6 +99,9 @@ class _MarketState extends State<MarketPage> {
             api: widget.api,
             path: searchPath,
             header: Column(children: [
+              TextButton.icon(icon: const Icon(Icons.fact_check_outlined),
+                label: const Text('Marketplace appeals'),
+                onPressed: () => go(c, MarketplaceAppealsPage(api: widget.api))),
               TextField(decoration: const InputDecoration(labelText: 'Search items', suffixIcon: Icon(Icons.search)),
                 onSubmitted: (v) => setState(() => query = v.trim())),
               TextButton.icon(icon: const Icon(Icons.location_on_outlined),
@@ -446,4 +449,34 @@ class _BusinessState extends State<BusinessesPage> {
                                 child: const Text('Delete'))
                           ])
                       ])))));
+}
+
+class MarketplaceAppealsPage extends StatefulWidget {
+  const MarketplaceAppealsPage({super.key, required this.api});
+  final SankofaApi api;
+  @override
+  State<MarketplaceAppealsPage> createState() => _MarketplaceAppealsState();
+}
+
+class _MarketplaceAppealsState extends State<MarketplaceAppealsPage> {
+  final list = GlobalKey<PageListState>();
+  @override
+  Widget build(BuildContext c) => Frame(
+    title: 'Marketplace appeals',
+    fab: FloatingActionButton.extended(
+      label: const Text('Request review'), icon: const Icon(Icons.rate_review_outlined),
+      onPressed: () async {
+        final sent = await edit(c, title: 'Appeal posting restriction',
+          description: 'Explain why your restriction should be reviewed and what you have corrected. Do not include passwords, private customer information or payment details. A reviewer will record a decision here.',
+          fields: const [Field('reason', 'Reason for appeal', max: 2000, lines: 5)],
+          save: (d) => widget.api.request('marketplace/listings/appeals/', method: 'POST', data: d));
+        if (sent) await list.currentState?.reload();
+      }),
+    child: PageList(key: list, api: widget.api, path: 'marketplace/listings/appeals/',
+      empty: 'No appeals yet',
+      hint: 'Posting is paused at 2 stars or below from at least 3 buyers. You may request a review. Approval restores posting; old listings remain drafts. Ratings remain visible, and new purchases are monitored again.',
+      tile: (item, _) => Card(child: ListTile(
+        title: Text('${item['status']}'),
+        subtitle: Text('${item['reason']}\n\n${item['review_reason'] ?? ''}'),
+      ))));
 }

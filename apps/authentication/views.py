@@ -504,7 +504,6 @@ class TokenRefreshView(APIView):
             )
 
 
-
 class LogoutView(APIView):
     """POST /auth/logout/ - blacklist the current refresh token and mark
     the owning device session revoked.
