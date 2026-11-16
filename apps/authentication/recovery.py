@@ -36,14 +36,18 @@ class EmailRecoveryRequestView(APIView):
         serializer = EmailRecoveryInput(data=request.data)
         serializer.is_valid(raise_exception=True)
         email = serializer.validated_data["email"].lower()
-        user = get_user_model().objects.filter(email__iexact=email, email_verified=True, is_active=True).first()
+        user = (
+            get_user_model().objects.filter(email__iexact=email, email_verified=True, is_active=True).first()
+        )
         if user:
             try:
                 issue_otp(purpose=OTPPurpose.PASSWORD_RESET, email=email, user=user)
             except (OTPRequestError, OTPDeliveryError):
                 # Do not reveal registration, verification or per-account cooldown.
                 pass
-        return Response({"detail": "If an eligible account uses this verified email, a reset code will arrive."})
+        return Response(
+            {"detail": "If an eligible account uses this verified email, a reset code will arrive."}
+        )
 
 
 class EmailRecoveryConfirmView(APIView):
@@ -62,7 +66,9 @@ class EmailRecoveryConfirmView(APIView):
             validate_password(data["new_password"])
         except DjangoValidationError as exc:
             raise serializers.ValidationError({"new_password": exc.messages}) from exc
-        user = get_user_model().objects.filter(email__iexact=email, email_verified=True, is_active=True).first()
+        user = (
+            get_user_model().objects.filter(email__iexact=email, email_verified=True, is_active=True).first()
+        )
         if not user:
             return Response({"detail": "Invalid or expired email code."}, status=400)
         try:

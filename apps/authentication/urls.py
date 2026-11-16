@@ -7,8 +7,16 @@ from .recovery import EmailRecoveryConfirmView, EmailRecoveryRequestView
 app_name = "authentication"
 
 urlpatterns = [
-    path("email/password/reset/request/", EmailRecoveryRequestView.as_view(), name="email-password-reset-request"),
-    path("email/password/reset/confirm/", EmailRecoveryConfirmView.as_view(), name="email-password-reset-confirm"),
+    path(
+        "email/password/reset/request/",
+        EmailRecoveryRequestView.as_view(),
+        name="email-password-reset-request",
+    ),
+    path(
+        "email/password/reset/confirm/",
+        EmailRecoveryConfirmView.as_view(),
+        name="email-password-reset-confirm",
+    ),
     path("phone/register/", views.PhonePasswordRegistrationView.as_view(), name="phone-password-register"),
     path("identities/", LinkedIdentityView.as_view(), name="linked-identities"),
     path("email/register/", views.EmailRegistrationView.as_view(), name="email-register"),
