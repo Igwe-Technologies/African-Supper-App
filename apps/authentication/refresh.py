@@ -72,8 +72,12 @@ def rotate_session(raw_token, request_id=""):
         device.refresh_retry_token_hash = digest(raw_token) if request_id else ""
         device.refresh_retry_key_hash = digest(request_id) if request_id else ""
         device.refresh_retry_claims = dict(replacement.payload) if request_id else {}
-        device.save(update_fields=[
-            "refresh_token_jti", "refresh_retry_token_hash",
-            "refresh_retry_key_hash", "refresh_retry_claims",
-        ])
+        device.save(
+            update_fields=[
+                "refresh_token_jti",
+                "refresh_retry_token_hash",
+                "refresh_retry_key_hash",
+                "refresh_retry_claims",
+            ]
+        )
         return response_for(replacement.payload)

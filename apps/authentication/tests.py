@@ -535,8 +535,10 @@ class TokenRefreshAndLogoutTests(AuthTestCase):
             self.retry_refresh(request_id="332f3274-4f47-456f-97ca-8fb498a57be2").status_code, 401
         )
         self.assertEqual(
-            self.client.post(reverse("authentication:token-refresh"),
-                             {"refresh": self.refresh}, format="json").status_code, 401
+            self.client.post(
+                reverse("authentication:token-refresh"), {"refresh": self.refresh}, format="json"
+            ).status_code,
+            401,
         )
 
     def test_retry_cannot_recover_after_session_revocation(self):
