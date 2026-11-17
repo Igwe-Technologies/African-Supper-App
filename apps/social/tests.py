@@ -215,3 +215,24 @@ class CommunityTests(APITestCase):
             cover.close()
             self.client.force_authenticate(self.friend)
             self.assertEqual(self.client.get("/api/v1/" + response.data["cover_path"]).status_code, 404)
+
+    def test_email_only_staff_sign_in_grants_analytics_without_superuser_access(self):
+        from django.core.cache import cache
+        from django.test import Client
+
+        cache.clear()
+        account = get_user_model().objects.create_user(
+            email="staff-owner@example.invalid", password="Local-test-password!", is_staff=True
+        )
+        account.user_permissions.add(Permission.objects.get(codename="view_community_analytics"))
+        web = Client(enforce_csrf_checks=True)
+        payload = {"identity": account.email, "password": "Local-test-password!"}
+        self.assertEqual(web.post("/staff/sign-in/", payload).status_code, 403)
+        self.assertContains(web.get("/staff/sign-in/"), "Staff sign in")
+        payload["csrfmiddlewaretoken"] = web.cookies["csrftoken"].value
+        payload["next"] = "https://example.invalid/"
+        response = web.post("/staff/sign-in/", payload)
+        self.assertRedirects(response, "/staff/")
+        self.assertEqual(web.get("/staff/content/").status_code, 200)
+        self.assertEqual(web.get("/staff/reports/").status_code, 403)
+        self.assertFalse(account.is_superuser)

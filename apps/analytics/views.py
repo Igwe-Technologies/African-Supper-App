@@ -60,6 +60,6 @@ def overview(days=7):
 
 class OverviewView(APIView):
     def get(self, request):
-        if not request.user.is_superuser:
+        if not request.user.is_staff or not request.user.has_perm("administration.view_community_analytics"):
             raise PermissionDenied()
         return Response(overview())

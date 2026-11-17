@@ -39,3 +39,9 @@ class Report(BaseModel):
         choices=[("open", "Open"), ("reviewing", "Reviewing"), ("resolved", "Resolved")],
         default="open",
     )
+
+    class Meta:
+        permissions = [
+            ("take_down_reported_content", "Can take down content from a moderation report"),
+            ("warn_reported_account", "Can warn an account from a moderation report"),
+        ]

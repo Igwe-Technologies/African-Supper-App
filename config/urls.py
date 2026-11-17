@@ -9,6 +9,7 @@ from django.contrib import admin
 from django.urls import include, path
 
 from apps.administration import dashboard
+from apps.administration.signin import staff_sign_in
 from apps.social.views import shared_post
 
 api_v1_patterns = [
@@ -26,6 +27,7 @@ api_v1_patterns = [
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("staff/sign-in/", staff_sign_in, name="staff_sign_in"),
     path("staff/", dashboard.dashboard_home, name="staff_home"),
     path("staff/content/", dashboard.content_analytics, name="staff_content"),
     path("staff/reports/", dashboard.reports, name="staff_reports"),

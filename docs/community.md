@@ -22,10 +22,11 @@ failures. Closing the app or leaving the composer discards unsaved changes.
 ## Staff web dashboard
 
 Open `/staff/` on the Django site's HTTPS hostname after deploying this branch.
-Use your existing Django staff account. A superuser can see aggregate activity
-and public-post metrics. Staff with the moderation view permission can open the
+Sign in with the email or phone and password of your Sankofa account. A staff account
+with the community analytics permission can see aggregate activity and public-post metrics.
+Staff with the moderation view permission can open the
 report queue and its case evidence. Review actions require the change permission
-and takedowns additionally require change permission for the item type. Saving a
+and takedowns additionally require a reported-content takedown permission or change permission for the item type. Saving a
 resolution requires a reason. Case access and decisions are recorded in the audit
 log. A reported direct message contributes only its own submitted text and type.
 

@@ -18,15 +18,15 @@ p{line-height:1.55}a{color:var(--green);text-underline-offset:.15em}
 .table{overflow:auto;background:#fff;border:1px solid var(--line);border-radius:12px;margin:1rem 0}
 table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.75rem .9rem;border-bottom:1px solid var(--line)}th{background:#e8f0eb;white-space:nowrap}
 .muted{color:var(--muted)}.evidence{white-space:pre-wrap;overflow-wrap:anywhere}
-button{font:inherit;cursor:pointer;padding:.5rem .9rem;border-radius:.45rem;background:var(--green);color:#fff;border:1px solid currentColor}select,textarea{font:inherit;padding:.55rem;border:1px solid #697e78;border-radius:.4rem}textarea{display:block;width:100%;margin:.5rem 0 1rem}
+button{font:inherit;cursor:pointer;padding:.5rem .9rem;border-radius:.45rem;background:var(--green);color:#fff;border:1px solid currentColor}select,textarea,input{font:inherit;padding:.55rem;border:1px solid #697e78;border-radius:.4rem}textarea{display:block;width:100%;margin:.5rem 0 1rem}
 img,video{max-width:min(100%,350px);max-height:42vh;border-radius:.5rem}.error{color:#821813}
 </style>
 </head>
 <body>
 <header><strong>Sankofa Connect · Staff</strong><nav aria-label="Staff navigation">
-{% if request.user.is_superuser %}<a href="{% url 'staff_home' %}">Overview</a><a href="{% url 'staff_content' %}">Content analytics</a>{% endif %}
+{% if perms.administration.view_community_analytics %}<a href="{% url 'staff_home' %}">Overview</a><a href="{% url 'staff_content' %}">Content analytics</a>{% endif %}
 {% if perms.moderation.view_report %}<a href="{% url 'staff_reports' %}">Reports</a>{% endif %}
-<form action="{% url 'admin:logout' %}" method="post">{% csrf_token %}<button>Sign out</button></form>
+{% if request.user.is_authenticated %}<form action="{% url 'admin:logout' %}" method="post">{% csrf_token %}<input type="hidden" name="next" value="{% url 'staff_sign_in' %}"><button>Sign out</button></form>{% endif %}
 </nav></header>
 <main>{% block content %}{% endblock %}</main>
 </body></html>

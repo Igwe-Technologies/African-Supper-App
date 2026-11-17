@@ -13,7 +13,7 @@ from rest_framework.exceptions import ValidationError
 
 from apps.administration.models import AuditEvent
 from apps.analytics.views import overview
-from apps.moderation.cases import HIDE_MODELS, decide_case
+from apps.moderation.cases import HIDE_MODELS, can_take_down, can_warn, decide_case
 from apps.moderation.models import Report
 from apps.social.engagement import post_metrics
 from apps.social.media import media_response
@@ -21,7 +21,7 @@ from apps.social.models import ContentMedia, Post
 
 
 def staff_dashboard(view):
-    @staff_member_required
+    @staff_member_required(login_url="staff_sign_in")
     @never_cache
     @wraps(view)
     def wrapped(request, *args, **kwargs):
@@ -40,7 +40,7 @@ def can_review(user):
 @staff_dashboard
 @require_GET
 def dashboard_home(request):
-    if not request.user.is_superuser:
+    if not request.user.has_perm("administration.view_community_analytics"):
         if can_review(request.user):
             return redirect("staff_reports")
         raise PermissionDenied()
@@ -51,7 +51,7 @@ def dashboard_home(request):
 @staff_dashboard
 @require_GET
 def content_analytics(request):
-    if not request.user.is_superuser:
+    if not request.user.has_perm("administration.view_community_analytics"):
         raise PermissionDenied()
     posts = Post.objects.filter(audience="public", is_hidden=False).select_related("author__profile")
     page = Paginator(posts.order_by("-created_at", "-id"), 20).get_page(request.GET.get("page"))
@@ -97,9 +97,9 @@ def case(request, report_id):
     AuditEvent.objects.create(actor=request.user, action="moderation.view_case", target_id=report.pk)
     model = HIDE_MODELS.get(report.target_type)
     actions = [("review", "Mark in review"), ("dismiss", "Resolve without action")]
-    if model and request.user.has_perm(f"{model._meta.app_label}.change_{model._meta.model_name}"):
+    if model and can_take_down(request.user, model):
         actions.append(("hide", "Take down content"))
-    if report.target_type == "user" and request.user.has_perm("users.change_user"):
+    if report.target_type == "user" and can_warn(request.user):
         actions.append(("warn", "Warn account"))
     can_act = request.user.has_perm("moderation.change_report") and request.user.id != report.reporter_id
     return render(

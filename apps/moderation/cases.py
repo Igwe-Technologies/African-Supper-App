@@ -47,6 +47,16 @@ def capture_evidence(user, kind, ident):
     return evidence
 
 
+def can_take_down(user, model):
+    return user.has_perm("moderation.take_down_reported_content") or user.has_perm(
+        f"{model._meta.app_label}.change_{model._meta.model_name}"
+    )
+
+
+def can_warn(user):
+    return user.has_perm("moderation.warn_reported_account") or user.has_perm("users.change_user")
+
+
 def require_report_permission(user, mode="view"):
     if not user.is_active or not user.is_staff or not user.has_perm(f"moderation.{mode}_report"):
         raise PermissionDenied()
@@ -70,15 +80,15 @@ def decide_case(user, report, action, reason):
         model = HIDE_MODELS.get(report.target_type)
         if not model:
             raise ValidationError("This item does not support takedown.")
-        if not user.has_perm(f"{model._meta.app_label}.change_{model._meta.model_name}"):
+        if not can_take_down(user, model):
             raise PermissionDenied()
         if not model.objects.filter(pk=report.target_id).update(is_hidden=True):
             raise ValidationError("This item is no longer available.")
     if action == "warn":
-        if report.target_type != "user" or not user.has_perm("users.change_user"):
+        if report.target_type != "user" or not can_warn(user):
             raise PermissionDenied()
         target = get_object_or_404(type(user), pk=report.target_id, is_active=True)
-        if target.is_staff:
+        if target.is_staff and not user.is_superuser:
             raise PermissionDenied("Staff account reports need owner review.")
         Notification.objects.create(
             user=target,
