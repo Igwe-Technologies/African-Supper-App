@@ -1,7 +1,7 @@
 name: Signed Android test release
 on:
   push:
-    branches: [fix/chat-reliability]
+    branches: [feat/community-media]
     paths:
       - mobile/**
       - tools/android_brand.py
@@ -37,6 +37,15 @@ jobs:
           p = Path('android/app/src/main/AndroidManifest.xml')
           s = p.read_text().replace('<application', '<uses-permission android:name="android.permission.INTERNET" /><uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <application android:allowBackup="false"')
           s = s.replace('</application>', '<meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" /><meta-data android:name="firebase_analytics_collection_enabled" android:value="false" /></application>')
+          s = s.replace('</activity>', """
+              <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+              <intent-filter>
+                  <action android:name="android.intent.action.VIEW" />
+                  <category android:name="android.intent.category.DEFAULT" />
+                  <category android:name="android.intent.category.BROWSABLE" />
+                  <data android:scheme="sankofa" android:host="post" />
+              </intent-filter>
+          </activity>""", 1)
           p.write_text(s)
           gradle = Path('android/app/build.gradle')
           gradle.write_text(gradle.read_text().replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 35').replace('minSdk = flutter.minSdkVersion', 'minSdk = 23'))

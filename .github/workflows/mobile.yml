@@ -1,7 +1,14 @@
 name: Flutter
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      upload_artifacts:
+        description: Upload temporary web and debug APK builds
+        type: boolean
+        default: false
 env:
   API_BASE_URL: https://sankofa-connect-api.onrender.com/api/v1/
 permissions:
@@ -28,6 +35,7 @@ jobs:
       - name: Compile web client (server URL is configured for deployment)
         run: flutter build web --release --pwa-strategy=none --dart-define=API_BASE_URL="$API_BASE_URL"
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_artifacts
         with:
           name: sankofa-web-test
           path: mobile/build/web
@@ -56,6 +64,15 @@ jobs:
           p = Path('android/app/src/main/AndroidManifest.xml')
           s = p.read_text().replace('<application', '<uses-permission android:name="android.permission.INTERNET" /><uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <application android:allowBackup="false"')
           s = s.replace('</application>', '<meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" /><meta-data android:name="firebase_analytics_collection_enabled" android:value="false" /></application>')
+          s = s.replace('</activity>', """
+              <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+              <intent-filter>
+                  <action android:name="android.intent.action.VIEW" />
+                  <category android:name="android.intent.category.DEFAULT" />
+                  <category android:name="android.intent.category.BROWSABLE" />
+                  <data android:scheme="sankofa" android:host="post" />
+              </intent-filter>
+          </activity>""", 1)
           p.write_text(s)
           gradle = Path('android/app/build.gradle')
           gradle.write_text(gradle.read_text().replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 35').replace('minSdk = flutter.minSdkVersion', 'minSdk = 23'))
@@ -89,6 +106,7 @@ jobs:
                       assert ImageChops.difference(icon.convert("RGB"), expected).getbbox() is None, path
           PYANDROID
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_artifacts
         with:
           name: sankofa-android-debug-test
           path: mobile/build/app/outputs/flutter-apk/app-debug.apk

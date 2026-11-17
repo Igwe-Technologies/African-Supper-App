@@ -4,7 +4,8 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import DateTimeField, OuterRef, Q, Subquery
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers, viewsets
@@ -15,17 +16,21 @@ from rest_framework.response import Response
 
 from apps.businesses.models import Business
 from apps.calls.models import Call
-from apps.core.access import blocked_ids, visible_content
+from apps.core.access import blocked_ids
 from apps.groups.models import Group, GroupMessage, Membership
 from apps.marketplace.models import Listing
 from apps.marketplace.reputation import check_posting, reputation
+from apps.moderation.cases import capture_evidence
 from apps.moderation.models import Report
 from apps.notifications.models import Notification, Reminder
 from apps.orders.models import Order, SellerRating
 from apps.profiles.permissions import can_call, can_message, is_blocked_either_direction
 from apps.profiles.serializers import PublicProfileSerializer
-from apps.social.models import Comment, Like, Post
-from apps.stories.models import Story
+from apps.social.engagement import post_metrics, record_active, record_engagement
+from apps.social.models import Comment, Follow, Like, Post, Repost
+from apps.social.publishing import PublishSerializer, PublishViewMixin, validate_selected_contacts
+from apps.social.visibility import visible_comments, visible_posts, visible_stories
+from apps.stories.models import Story, StoryReaction
 
 
 class Pages(PageNumberPagination):
@@ -45,17 +50,36 @@ def creator_data(user, request):
     return PublicProfileSerializer(user.profile, context={"request": request}).data
 
 
-class PostSerializer(OwnedSerializer):
+class PostSerializer(PublishSerializer):
     creator = serializers.SerializerMethodField()
     like_count = serializers.IntegerField(source="likes.count", read_only=True)
     comment_count = serializers.SerializerMethodField()
     liked_by_me = serializers.SerializerMethodField()
+    reposted_by_me = serializers.SerializerMethodField()
+    repost_count = serializers.IntegerField(source="reposts.count", read_only=True)
+    reposted_by = serializers.SerializerMethodField()
+
+    def get_reposted_by(self, obj):
+        user_id = getattr(obj, "feed_reposter", None)
+        if user_id:
+            user = type(obj.author).objects.filter(id=user_id, is_active=True).first()
+            if user:
+                return creator_data(user, self.context["request"])
+
+    def get_reposted_by_me(self, obj):
+        return obj.reposts.filter(user=self.context["request"].user).exists()
+
+    def create(self, validated_data):
+        media_ids = validated_data.pop("media_ids", [])
+        post = super().create(validated_data)
+        self.attach_media(post, media_ids)
+        return post
 
     def get_creator(self, obj):
         return creator_data(obj.author, self.context["request"])
 
     def get_comment_count(self, obj):
-        return obj.comments.exclude(author_id__in=blocked_ids(self.context["request"].user)).count()
+        return visible_comments(obj, self.context["request"].user).count()
 
     def get_liked_by_me(self, obj):
         return obj.likes.filter(user=self.context["request"].user).exists()
@@ -72,6 +96,12 @@ class PostSerializer(OwnedSerializer):
             "like_count",
             "comment_count",
             "liked_by_me",
+            "media",
+            "media_ids",
+            "publish_key",
+            "reposted_by",
+            "reposted_by_me",
+            "repost_count",
         ]
         read_only_fields = ["id", "author", "created_at"]
 
@@ -103,14 +133,76 @@ class OwnedViewSet(viewsets.ModelViewSet):
         obj.delete()
 
 
-class PostViewSet(OwnedViewSet):
+class PostViewSet(PublishViewMixin, OwnedViewSet):
     serializer_class = PostSerializer
     owner_field = "author"
 
     def get_queryset(self):
-        return visible_content(Post.objects.filter(is_hidden=False), self.request.user).order_by(
-            "-created_at"
+        user = self.request.user
+        posts = visible_posts(user).select_related("author__profile").prefetch_related("media")
+        if self.action != "list":
+            return posts
+        profile = self.request.query_params.get("profile")
+        mode = self.request.query_params.get("feed", "discover")
+        if profile:
+            ident = serializers.UUIDField().run_validation(profile)
+            if ident in blocked_ids(user):
+                return posts.none()
+            reposters = Q(user_id=ident)
+        else:
+            follows = Follow.objects.filter(follower=user).values("author_id")
+            reposters = Q(user=user) | Q(user_id__in=follows)
+        reposts = (
+            Repost.objects.filter(reposters, post=OuterRef("pk"), user__is_active=True)
+            .exclude(user_id__in=blocked_ids(user))
+            .order_by("-created_at", "-id")
         )
+        posts = posts.annotate(
+            feed_reposter=Subquery(reposts.values("user_id")[:1]),
+            reposted_at=Subquery(reposts.values("created_at")[:1]),
+        )
+        if profile:
+            posts = posts.filter(Q(author_id=ident) | Q(feed_reposter=ident))
+        elif mode == "following":
+            posts = posts.filter(Q(author=user) | Q(author_id__in=follows) | Q(reposted_at__isnull=False))
+        elif mode == "mine":
+            posts = posts.filter(author=user)
+        return posts.order_by(
+            Coalesce("reposted_at", "created_at", output_field=DateTimeField()).desc(), "-id"
+        )
+
+    def list(self, request, *args, **kwargs):
+        record_active(request.user)
+        return super().list(request, *args, **kwargs)
+
+    @action(detail=True, methods=["post", "delete"])
+    def repost(self, request, pk=None):
+        post = self.get_object()
+        if request.method == "POST":
+            if post.author_id == request.user.id or post.audience == "private":
+                raise ValidationError("This post cannot be reposted.")
+            Repost.objects.get_or_create(post=post, user=request.user)
+        else:
+            Repost.objects.filter(post=post, user=request.user).delete()
+        return Response({"count": post.reposts.count()})
+
+    @action(detail=True, methods=["post"])
+    def activity(self, request, pk=None):
+        post = self.get_object()
+        event = serializers.ChoiceField(choices=["view", "share"]).run_validation(request.data.get("event"))
+        seconds = serializers.IntegerField(min_value=0, max_value=90).run_validation(
+            request.data.get("watch_seconds", 0)
+        )
+        if event == "share" and post.audience == "private":
+            raise ValidationError("This post cannot be shared.")
+        record_engagement(post, request.user, event, seconds)
+        return Response(status=204)
+
+    @action(detail=True, methods=["get"])
+    def insights(self, request, pk=None):
+        post = self.get_object()
+        self.check_owner(post)
+        return Response(post_metrics(post))
 
     @action(detail=True, methods=["post", "delete"])
     def like(self, request, pk=None):
@@ -128,7 +220,7 @@ class PostViewSet(OwnedViewSet):
             body = serializers.CharField(max_length=1000).run_validation(request.data.get("body"))
             comment = Comment.objects.create(post=post, author=request.user, body=body)
             return Response({"id": str(comment.id), "body": body}, status=201)
-        qs = post.comments.exclude(author_id__in=blocked_ids(request.user)).order_by("-created_at")
+        qs = visible_comments(post, request.user).select_related("author__profile").order_by("-created_at")
         page = self.paginate_queryset(qs)
         return self.get_paginated_response(
             [
@@ -151,28 +243,131 @@ class PostViewSet(OwnedViewSet):
         return Response(status=204)
 
 
-class StorySerializer(OwnedSerializer):
+class StorySerializer(PublishSerializer):
     creator = serializers.SerializerMethodField()
+    selected_ids = serializers.ListField(
+        child=serializers.UUIDField(), max_length=100, required=False, write_only=True
+    )
+    selected_contacts_for_owner = serializers.SerializerMethodField()
+    reacted_by_me = serializers.SerializerMethodField()
 
     def get_creator(self, obj):
         return creator_data(obj.owner, self.context["request"])
 
+    def get_selected_contacts_for_owner(self, obj):
+        if obj.owner_id == self.context["request"].user.id:
+            return list(obj.selected_contacts.values_list("id", flat=True))
+        return []
+
+    def get_reacted_by_me(self, obj):
+        return obj.reactions.filter(user=self.context["request"].user).exists()
+
+    def validate(self, data):
+        data = super().validate(data)
+        users = data.get("selected_ids")
+        audience = data.get("audience", getattr(self.instance, "audience", "contacts"))
+        if users is not None:
+            validate_selected_contacts(self.context["request"].user, users)
+        if audience == "selected":
+            has_users = (
+                bool(users)
+                if users is not None
+                else (self.instance is not None and self.instance.selected_contacts.exists())
+            )
+            if not has_users:
+                raise ValidationError({"selected_ids": "Select at least one contact."})
+        elif users:
+            raise ValidationError({"selected_ids": "Choose the selected contacts audience first."})
+        return data
+
+    def create(self, validated_data):
+        ids = validated_data.pop("media_ids", [])
+        selected = validated_data.pop("selected_ids", [])
+        story = super().create(validated_data)
+        story.selected_contacts.set(selected)
+        self.attach_media(story, ids, story=True)
+        return story
+
+    def update(self, instance, validated_data):
+        selected = validated_data.pop("selected_ids", None)
+        story = super().update(instance, validated_data)
+        if story.audience != "selected":
+            story.selected_contacts.clear()
+        elif selected is not None:
+            story.selected_contacts.set(selected)
+        return story
+
     class Meta:
         model = Story
-        fields = ["id", "owner", "body", "audience", "expires_at", "created_at", "creator"]
+        fields = [
+            "id",
+            "owner",
+            "body",
+            "audience",
+            "expires_at",
+            "created_at",
+            "creator",
+            "media",
+            "media_ids",
+            "publish_key",
+            "selected_ids",
+            "selected_contacts_for_owner",
+            "reacted_by_me",
+        ]
         read_only_fields = ["id", "owner", "expires_at", "created_at"]
 
 
-class StoryViewSet(OwnedViewSet):
+class StoryViewSet(PublishViewMixin, OwnedViewSet):
     serializer_class = StorySerializer
 
     def get_queryset(self):
-        return visible_content(
-            Story.objects.filter(expires_at__gt=timezone.now()), self.request.user, "owner"
-        ).order_by("-created_at")
+        return (
+            visible_stories(self.request.user)
+            .select_related("owner__profile")
+            .prefetch_related("media")
+            .order_by("-created_at", "-id")
+        )
 
     def perform_create(self, serializer):
         serializer.save(owner=self.request.user, expires_at=timezone.now() + timedelta(hours=24))
+
+    @action(detail=True, methods=["post", "delete"])
+    def react(self, request, pk=None):
+        story = self.get_object()
+        if request.user == story.owner:
+            raise ValidationError("You cannot react to your own story.")
+        if request.method == "POST":
+            _, created = StoryReaction.objects.get_or_create(story=story, user=request.user)
+            if created:
+                Notification.objects.create(
+                    user=story.owner, kind="story_reaction", text="Someone reacted to your story."
+                )
+        else:
+            StoryReaction.objects.filter(story=story, user=request.user).delete()
+        return Response(status=204)
+
+    @action(detail=True, methods=["post"])
+    @transaction.atomic
+    def reply(self, request, pk=None):
+        from apps.messaging.models import Conversation, Message, MessageStatus
+        from apps.messaging.permissions import ensure_can_message
+        from apps.messaging.realtime import broadcast_new_message
+        from apps.messaging.serializers import MessageSerializer
+
+        story = self.get_object()
+        if request.user == story.owner:
+            raise ValidationError("You cannot reply to your own story.")
+        ensure_can_message(request.user.id, story.owner_id)
+        body = serializers.CharField(max_length=1000).run_validation(request.data.get("body"))
+        conversation = Conversation.get_or_create_direct(request.user.id, story.owner_id)
+        message = Message.objects.create(
+            conversation=conversation, sender=request.user, body=f"Story reply: {body}"
+        )
+        MessageStatus.objects.create(message=message, recipient_id=story.owner_id)
+        Conversation.objects.filter(pk=conversation.pk).update(last_message_at=message.created_at)
+        payload = MessageSerializer(message, context={"request": request}).data
+        transaction.on_commit(lambda: broadcast_new_message(conversation, payload, exclude_user_id=None))
+        return Response({"conversation_id": str(conversation.pk)}, status=201)
 
 
 class BusinessSerializer(OwnedSerializer):
@@ -766,7 +961,7 @@ class ReminderViewSet(OwnedViewSet):
 class ReportSerializer(serializers.ModelSerializer):
     class Meta:
         model = Report
-        fields = ["id", "target_type", "target_id", "reason", "status", "created_at"]
+        fields = ["id", "target_type", "target_id", "category", "reason", "status", "created_at"]
         read_only_fields = ["id", "status", "created_at"]
 
 
@@ -782,13 +977,15 @@ class ReportViewSet(viewsets.ReadOnlyModelViewSet):
         s.is_valid(raise_exception=True)
         kind = s.validated_data["target_type"]
         ident = s.validated_data["target_id"]
-        if kind == "post":
-            get_object_or_404(visible_content(Post.objects.filter(is_hidden=False), request.user), pk=ident)
-        elif kind == "listing":
-            get_object_or_404(Listing, is_published=True, is_hidden=False, pk=ident)
-        else:
-            get_object_or_404(type(request.user), pk=ident, is_active=True)
-        s.save(reporter=request.user)
+        evidence = capture_evidence(request.user, kind, ident)
+        existing = (
+            self.get_queryset()
+            .filter(target_type=kind, target_id=ident, status__in=["open", "reviewing"])
+            .first()
+        )
+        if existing:
+            return Response(self.get_serializer(existing).data)
+        s.save(reporter=request.user, evidence=evidence)
         return Response(s.data, status=201)
 
 

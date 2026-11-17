@@ -87,12 +87,24 @@ class PersonPage extends StatefulWidget {
 
 class _PersonState extends State<PersonPage> {
   Json? person;
+  bool? following;
   String? error;
   bool busy = false;
   @override
   void initState() {
     super.initState();
     load();
+    loadFollowing();
+  }
+
+  Future<void> loadFollowing() async {
+    if (widget.id == widget.api.userId) return;
+    try {
+      final data = obj(await widget.api.request("social/follow/${widget.id}/"));
+      if (mounted) setState(() => following = data["following"] == true);
+    } catch (_) {
+      if (mounted) setState(() => following = null);
+    }
   }
 
   Future<void> load() async {
@@ -138,6 +150,21 @@ class _PersonState extends State<PersonPage> {
                       : null,
                   icon: const Icon(Icons.chat_bubble_outline),
                   label: const Text('Message')),
+              OutlinedButton(
+                onPressed: () => go(c, ProfilePostsPage(api: widget.api, userId: widget.id)),
+                child: const Text('Posts and reposts')),
+              if (following != null && person!['is_blocked_by_me'] != true)
+                OutlinedButton(
+                  onPressed: busy ? null : () async {
+                    setState(() => busy = true);
+                    await attempt(c, () async {
+                      final data = obj(await widget.api.request('social/follow/${widget.id}/',
+                        method: following == true ? 'DELETE' : 'POST'));
+                      if (mounted) setState(() => following = data['following'] == true);
+                    });
+                    if (mounted) setState(() => busy = false);
+                  },
+                  child: Text(following == true ? 'Unfollow' : 'Follow')),
               if (widget.id != widget.api.userId &&
                   person!['is_blocked_by_me'] != true)
                 OutlinedButton(

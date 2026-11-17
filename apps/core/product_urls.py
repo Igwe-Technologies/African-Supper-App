@@ -8,6 +8,8 @@ from apps.notifications.shared import SharedReminderViewSet
 from apps.payments.views import PaymentAvailabilityView
 from apps.profiles.data_rights import DeleteAccountView, DeletionCodeView, ExportDataView
 from apps.profiles.family import FamilyViewSet
+from apps.social.media import ContentMediaUploadView, ContentMediaView
+from apps.social.views import FollowView
 from apps.wallet.views import WalletViewSet
 
 from .features import (
@@ -45,6 +47,10 @@ router.register("wallets", WalletViewSet, basename="wallets")
 router.register("gifts", GiftViewSet, basename="gifts")
 
 urlpatterns = router.urls + [
+    path("social/follow/<uuid:user_id>/", FollowView.as_view()),
+    path("social/media/", ContentMediaUploadView.as_view()),
+    path("social/media/<uuid:media_id>/", ContentMediaView.as_view()),
+    path("social/media/<uuid:media_id>/cover/", ContentMediaView.as_view(), {"cover": True}),
     path("privacy/export/", ExportDataView.as_view()),
     path("privacy/deletion/code/", DeletionCodeView.as_view()),
     path("privacy/deletion/", DeleteAccountView.as_view()),

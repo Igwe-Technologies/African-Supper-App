@@ -1,1 +1,162 @@
-# Create your tests here.
+import io
+import tempfile
+from datetime import timedelta
+from uuid import uuid4
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
+from django.utils import timezone
+from PIL import Image
+from rest_framework.test import APITestCase
+
+from apps.administration.models import AuditEvent
+from apps.contacts.models import Contact
+from apps.messaging.models import Conversation, Message
+from apps.moderation.models import Report
+from apps.profiles.models import BlockedUser
+from apps.social.models import Post
+from apps.stories.models import Story
+
+
+class CommunityTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        user_model = get_user_model()
+        cls.owner = user_model.objects.create_user(phone_number="+23276000101", password="test-only")
+        cls.friend = user_model.objects.create_user(phone_number="+23276000102", password="test-only")
+        cls.outsider = user_model.objects.create_user(phone_number="+23276000103", password="test-only")
+        cls.staff = user_model.objects.create_user(
+            phone_number="+23276000104", password="test-only", is_staff=True
+        )
+        cls.staff.user_permissions.add(
+            *Permission.objects.filter(codename__in=["view_report", "change_report", "change_story"])
+        )
+
+    def post(self, route, data=None):
+        return self.client.post("/api/v1/" + route, data or {}, format="json")
+
+    def photo(self):
+        f = io.BytesIO()
+        Image.new("RGB", (20, 20), "#006558").save(f, "JPEG")
+        return self.client.post(
+            "/api/v1/social/media/",
+            {"kind": "photo", "file": SimpleUploadedFile("private-name.jpg", f.getvalue(), "image/jpeg")},
+            format="multipart",
+        )
+
+    def test_album_retry_blocks_foreign_uploads_and_respects_audience_changes(self):
+        with tempfile.TemporaryDirectory() as directory, override_settings(MEDIA_ROOT=directory):
+            self.client.force_authenticate(self.owner)
+            uploads = [self.photo(), self.photo()]
+            self.assertTrue(all(item.status_code == 201 for item in uploads), [item.data for item in uploads])
+            media = [item.data["id"] for item in uploads]
+            draft = {"body": "", "audience": "public", "media_ids": media, "publish_key": str(uuid4())}
+            self.client.force_authenticate(self.outsider)
+            self.assertEqual(self.post("social/posts/", draft).status_code, 400)
+            self.assertEqual(self.client.get("/api/v1/" + uploads[0].data["path"]).status_code, 404)
+            self.client.force_authenticate(self.owner)
+            first = self.post("social/posts/", draft)
+            self.assertEqual(first.status_code, 201, first.data)
+            post_id = first.data["id"]
+            self.assertEqual(self.post("social/posts/", draft).data["id"], post_id)
+            self.assertEqual([item["id"] for item in first.data["media"]], media)
+
+            self.client.force_authenticate(self.friend)
+            self.assertEqual(self.post(f"social/posts/{post_id}/repost/").status_code, 200)
+            feed = self.client.get(f"/api/v1/social/posts/?profile={self.friend.id}")
+            self.assertEqual(feed.data["results"][0]["id"], post_id)
+            downloaded = self.client.get("/api/v1/" + uploads[0].data["path"])
+            self.assertEqual(downloaded.status_code, 200)
+            self.assertEqual(downloaded["Cache-Control"], "private, no-store")
+            downloaded.close()
+            self.client.force_authenticate(self.owner)
+            self.assertEqual(
+                self.client.patch(
+                    f"/api/v1/social/posts/{post_id}/", {"audience": "private"}, format="json"
+                ).status_code,
+                200,
+            )
+            self.client.force_authenticate(self.friend)
+            self.assertEqual(self.client.get("/api/v1/" + uploads[0].data["path"]).status_code, 404)
+            self.assertEqual(
+                self.client.get(f"/api/v1/social/posts/?profile={self.friend.id}").data["count"], 0
+            )
+
+    def test_selected_story_expires_and_report_review_is_audited(self):
+        Contact.objects.create(owner=self.owner, contact_user=self.friend)
+        self.client.force_authenticate(self.owner)
+        base = {"body": "A private moment", "audience": "selected"}
+        self.assertEqual(
+            self.post("stories/", {**base, "selected_ids": [str(self.outsider.id)]}).status_code, 400
+        )
+        result = self.post("stories/", {**base, "selected_ids": [str(self.friend.id)]})
+        self.assertEqual(result.status_code, 201, result.data)
+        ident = result.data["id"]
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get(f"/api/v1/stories/{ident}/").status_code, 404)
+        self.client.force_authenticate(self.friend)
+        self.assertEqual(self.client.get(f"/api/v1/stories/{ident}/").data["selected_contacts_for_owner"], [])
+        self.assertEqual(self.post(f"stories/{ident}/react/").status_code, 204)
+        self.assertEqual(self.post(f"stories/{ident}/reply/", {"body": "Hello"}).status_code, 201)
+        self.assertTrue(Message.objects.filter(sender=self.friend, body="Story reply: Hello").exists())
+        report = self.post(
+            "moderation/reports/",
+            {
+                "target_type": "story",
+                "target_id": ident,
+                "category": "privacy",
+                "reason": "Submitted context",
+            },
+        )
+        self.assertEqual(report.status_code, 201, report.data)
+        rid = report.data["id"]
+        self.assertNotIn("evidence", report.data)
+        Story.objects.filter(pk=ident).update(expires_at=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(self.client.get(f"/api/v1/stories/{ident}/").status_code, 404)
+        self.client.force_login(self.friend)
+        self.assertEqual(self.client.get(f"/staff/reports/{rid}/").status_code, 302)
+        self.client.force_login(self.staff)
+        case = self.client.get(f"/staff/reports/{rid}/")
+        self.assertContains(case, "A private moment")
+        self.assertNotContains(case, self.friend.phone_number)
+        decision = self.client.post(f"/staff/reports/{rid}/", {"action": "hide", "reason": "Reviewed case"})
+        self.assertEqual(decision.status_code, 302)
+        self.assertTrue(Story.objects.get(pk=ident).is_hidden)
+        self.assertTrue(
+            AuditEvent.objects.filter(actor=self.staff, target_id=rid, action="moderation.hide").exists()
+        )
+
+    def test_follower_visibility_and_metrics_are_private_and_deduplicated(self):
+        Contact.objects.create(owner=self.owner, contact_user=self.friend)
+        post = Post.objects.create(author=self.owner, audience="followers", body="Followers only")
+        self.client.force_authenticate(self.friend)
+        self.assertEqual(self.post(f"social/posts/{post.id}/activity/", {"event": "view"}).status_code, 404)
+        self.assertEqual(self.post(f"social/follow/{self.owner.id}/").status_code, 200)
+        self.assertEqual(self.client.get("/api/v1/social/posts/?feed=following").data["count"], 1)
+        for _ in range(2):
+            self.assertEqual(
+                self.post(f"social/posts/{post.id}/activity/", {"event": "view"}).status_code, 204
+            )
+        self.assertEqual(self.client.get(f"/api/v1/social/posts/{post.id}/insights/").status_code, 403)
+        self.client.force_authenticate(self.owner)
+        metrics = self.client.get(f"/api/v1/social/posts/{post.id}/insights/").data
+        self.assertEqual((metrics["views"], metrics["unique_viewers"]), (1, 1))
+        BlockedUser.objects.create(blocker=self.owner, blocked=self.friend)
+        self.client.force_authenticate(self.friend)
+        self.assertEqual(self.client.get("/api/v1/social/posts/?feed=following").data["count"], 0)
+
+    def test_message_report_keeps_only_the_chosen_message(self):
+        chat = Conversation.get_or_create_direct(self.owner.id, self.friend.id)
+        item = Message.objects.create(conversation=chat, sender=self.owner, body="Report this message")
+        Message.objects.create(conversation=chat, sender=self.owner, body="Unrelated private message")
+        data = {"target_type": "message", "target_id": str(item.id), "reason": "Harassment"}
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.post("moderation/reports/", data).status_code, 404)
+        self.client.force_authenticate(self.friend)
+        response = self.post("moderation/reports/", data)
+        self.assertEqual(response.status_code, 201, response.data)
+        evidence = Report.objects.get(pk=response.data["id"]).evidence
+        self.assertEqual(evidence, {"text": "Report this message", "message_type": "text"})
+        self.assertEqual(self.post("moderation/reports/", data).data["id"], response.data["id"])

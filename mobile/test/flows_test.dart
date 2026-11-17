@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sankofa_connect/api.dart';
-import 'package:sankofa_connect/screens/community.dart';
+import 'package:sankofa_connect/community/composer.dart';
 import 'package:sankofa_connect/ui.dart';
 
 void main() {
@@ -14,27 +14,25 @@ void main() {
     final api = SankofaApi(
         baseUrl: 'https://sankofa.test/api/v1/',
         client: MockClient((r) async {
+          saved = obj(jsonDecode(r.body));
           return http.Response('{}', 201);
         }));
     await t.pumpWidget(MaterialApp(
         home: Scaffold(
-            body: Builder(
-                builder: (c) => TextButton(
-                    onPressed: () => edit(c, title: 'Post', fields: const [
-                          Field('body', 'Text', max: 4000),
-                          Field('audience', 'Audience',
-                              initial: 'private', options: audiences)
-                        ], save: (d) async {
-                          saved = d;
-                        }),
-                    child: const Text('Compose'))))));
+            body: Builder(builder: (c) => TextButton(
+                onPressed: () => composeCommunity(c, api, story: false),
+                child: const Text('Compose'))))));
     await t.tap(find.text('Compose'));
     await t.pumpAndSettle();
     expect(find.text('Only me'), findsOneWidget);
-    await t.enterText(find.byType(TextFormField), 'Hello community');
-    await t.tap(find.text('Save'));
+    await t.enterText(find.byType(TextField).first, 'Hello community');
+    await t.ensureVisible(find.text('Publish to Only me'));
+    await t.tap(find.text('Publish to Only me'));
     await t.pumpAndSettle();
-    expect(saved, {'body': 'Hello community', 'audience': 'private'});
+    expect(saved?['body'], 'Hello community');
+    expect(saved?['audience'], 'private');
+    expect(saved?['publish_key'], isNotEmpty);
+    expect(saved?['media_ids'], isEmpty);
     api.dispose();
   });
   testWidgets('pagination appends data and retries errors', (t) async {
