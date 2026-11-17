@@ -641,7 +641,8 @@ class MeView(APIView):
             "moderation_change": request.user.has_perm("moderation.change_report"),
             "hide_posts": request.user.has_perm("social.change_post"),
             "hide_listings": request.user.has_perm("marketplace.change_listing"),
-            "analytics": request.user.is_superuser,
+            "analytics": request.user.is_staff
+            and request.user.has_perm("administration.view_community_analytics"),
         }
         return Response(data, status=status.HTTP_200_OK)
 

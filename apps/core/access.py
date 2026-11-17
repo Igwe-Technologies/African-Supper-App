@@ -12,8 +12,11 @@ def blocked_ids(user):
     )
 
 
-def visible_content(qs, user, owner="author"):
+def visible_content(qs, user, owner="author", additional=None):
     contacts = Contact.objects.filter(contact_user=user, is_blocked=False).values_list("owner_id", flat=True)
-    return qs.exclude(**{owner + "__in": blocked_ids(user)}).filter(
-        Q(**{owner: user}) | Q(audience="public") | (Q(audience="contacts") & Q(**{owner + "__in": contacts}))
+    audience = (
+        Q(**{owner: user}) | Q(audience="public") | Q(audience="contacts", **{owner + "__in": contacts})
     )
+    if additional is not None:
+        audience |= additional
+    return qs.exclude(**{owner + "__in": blocked_ids(user)}).filter(audience)

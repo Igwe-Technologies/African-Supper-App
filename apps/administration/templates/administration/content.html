@@ -1,0 +1,16 @@
+{% extends "administration/base.html" %}
+{% block title %}Content analytics · Sankofa Connect{% endblock %}
+{% block content %}
+<h1>Content analytics</h1>
+<p class="muted">Public posts. Views and shares count once per viewer per post per day over the last 30 days. Likes, comments and reposts show current totals.</p>
+<div class="table"><table><thead>
+<tr><th>Post</th><th>Views</th><th>Unique viewers</th><th>Watch time (s)</th><th>Completion</th><th>Likes</th><th>Comments</th><th>Shares</th><th>Reposts</th></tr>
+</thead><tbody>
+{% for row in rows %}
+<tr><td>{{ row.post.body|truncatechars:50|default:"Media post" }}<br><small>@{{ row.post.author.profile.username }}</small></td>
+<td>{{ row.metrics.views }}</td><td>{{ row.metrics.unique_viewers }}</td><td>{{ row.metrics.watch_seconds }}</td><td>{% if row.metrics.video_plays %}{{ row.metrics.completion_rate }}%{% else %}—{% endif %}</td>
+<td>{{ row.metrics.likes }}</td><td>{{ row.metrics.comments }}</td><td>{{ row.metrics.shares }}</td><td>{{ row.metrics.reposts }}</td></tr>
+{% empty %}<tr><td colspan="9">No public posts yet.</td></tr>{% endfor %}
+</tbody></table></div>
+{% include "administration/pagination.html" %}
+{% endblock %}

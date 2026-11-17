@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 import '../api.dart';
 import '../ui.dart';
 import 'people.dart';
+import 'community.dart' show PostDetailPage, report, sharedPostId;
 import 'organizer.dart';
 import 'voice.dart';
 import 'package:audioplayers/audioplayers.dart';
@@ -369,6 +370,10 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
 
   Future<void> action(String v, Json m) async {
     final endpoint = 'messaging/messages/${m['id']}/';
+    if (v == 'report') {
+      await report(context, widget.api, 'message', m['id'] as String);
+      return;
+    }
     if (v == 'reminder') {
       await remindAbout(context, widget.api, widget.group ? 'group_message' : 'message', m['id']);
       return;
@@ -423,6 +428,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
       const PopupMenuItem(value: 'reminder', child: Text('Remind me about this')),
       const PopupMenuItem(value: 'copy', child: Text('Copy text')),
       if (!widget.group) ...[
+        if (m['is_mine'] != true) const PopupMenuItem(value: 'report', child: Text('Report message')),
         const PopupMenuItem(value: 'reply', child: Text('Reply')),
         const PopupMenuItem(value: 'forward', child: Text('Forward')),
         const PopupMenuItem(value: '👍', child: Text('React 👍')),
@@ -442,6 +448,9 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
             : m['is_mine'] == true,
         deleted = m['is_deleted'] == true;
     final attachment = obj(m['attachment']);
+    final link = Uri.tryParse('${m['body'] ?? ''}'.trim());
+    final postId = link != null && !deleted && link.hasAuthority
+        ? sharedPostId(link, widget.api) : null;
     return GestureDetector(
         onLongPress: () async {
           final value = await showModalBottomSheet<String>(context: context,
@@ -462,6 +471,10 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                 borderRadius: BorderRadius.circular(18)),
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (postId != null)
+                TextButton.icon(
+                  onPressed: () => go(context, PostDetailPage(api: widget.api, id: postId)),
+                  icon: const Icon(Icons.link), label: const Text('Open shared post')),
               Row(mainAxisSize: MainAxisSize.min, children: [
                 Flexible(
                     child: Text(

@@ -1,0 +1,38 @@
+{% extends "administration/base.html" %}
+{% block title %}Report case · Sankofa Connect{% endblock %}
+{% block content %}
+<p><a href="{% url 'staff_reports' %}">Back to reports</a></p>
+<h1>{{ report.get_target_type_display }} report</h1>
+<p>{{ report.get_status_display }} · {{ report.created_at|date:"M j, Y H:i" }}</p>
+<section class="panel">
+<h2>{{ report.get_category_display }}</h2>
+<p class="evidence">{{ report.reason }}</p>
+<h3>Submitted evidence</h3>
+<p class="evidence">{{ report.evidence.text|default:"No text available." }}</p>
+{% for media in report.evidence.media %}
+{% if media.kind == "video" %}
+<video controls preload="none" src="{% url 'staff_case_media' report.id media.id %}" {% if media.has_cover %}poster="{% url 'staff_case_cover' report.id media.id %}"{% endif %}></video>
+{% else %}
+<img alt="Reported photo" loading="lazy" src="{% url 'staff_case_media' report.id media.id %}">
+{% endif %}
+{% endfor %}
+</section>
+{% if report.status != "resolved" and can_act %}
+<h2>Review decision</h2>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post">{% csrf_token %}
+<label for="action">Action</label>
+<select id="action" name="action">{% for code,label in actions %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select>
+<p><label for="reason">Reason for the case record</label></p>
+<textarea id="reason" name="reason" maxlength="1000" rows="3"></textarea>
+<button>Save decision</button>
+</form>
+{% elif report.status == "resolved" %}
+<h2>Decision</h2>
+<p>{{ report.decision|title }}</p><p class="evidence">{{ report.decision_reason }}</p>
+{% endif %}
+{% if history %}
+<h2>Review history</h2>
+<ul>{% for event in history %}<li>{{ event.created_at|date:"M j, Y H:i" }} · {{ event.actor.profile.username|default:"Former staff member" }} · {{ event.action|cut:"moderation." }}</li>{% endfor %}</ul>
+{% endif %}
+{% endblock %}

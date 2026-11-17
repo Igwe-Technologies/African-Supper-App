@@ -14,8 +14,8 @@ from apps.messaging.models import Message
 from apps.moderation.models import Report
 from apps.notifications.models import Notification, Reminder
 from apps.profiles.models import BlockedUser, DeletionRequest, Profile
-from apps.social.models import Comment, Like, Post
-from apps.stories.models import Story
+from apps.social.models import Comment, CommunityActivity, ContentMedia, Follow, Like, Post, Repost
+from apps.stories.models import Story, StoryReaction
 
 
 class Command(BaseCommand):
@@ -43,6 +43,13 @@ class Command(BaseCommand):
                     (Post, "author"),
                     (Comment, "author"),
                     (Like, "user"),
+                    (Repost, "user"),
+                    (StoryReaction, "user"),
+                    (Follow, "author"),
+                    (Follow, "follower"),
+                    (ContentMedia, "owner"),
+                    (CommunityActivity, "user"),
+                    (Story.selected_contacts.through, "user"),
                     (Story, "owner"),
                     (Business, "owner"),
                     (Group, "owner"),

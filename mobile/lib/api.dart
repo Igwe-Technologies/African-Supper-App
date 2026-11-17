@@ -128,7 +128,7 @@ class SankofaApi extends ChangeNotifier {
   }
 
   Future<http.Response> _send(String path, http.BaseRequest Function(Uri) make,
-      {bool auth = true, bool retry = true}) async {
+      {bool auth = true, bool retry = true, Duration requestTimeout = const Duration(seconds: 30)}) async {
     final generation = _sessionGeneration;
     final sentAccess = _access;
     final request = make(resolve(path))..followRedirects = false;
@@ -137,14 +137,14 @@ class SankofaApi extends ChangeNotifier {
       request.headers['Authorization'] = 'Bearer $_access';
     try {
       final response = await http.Response.fromStream(
-              await _client.send(request).timeout(const Duration(seconds: 30)))
+              await _client.send(request).timeout(requestTimeout))
           .timeout(const Duration(seconds: 60));
       if (auth && generation != _sessionGeneration) {
         throw ApiException("Your session changed. Please sign in again.");
       }
       if (response.statusCode == 401 && auth && retry && _refresh != null) {
         if (sentAccess != _access) {
-          return _send(path, make, auth: auth, retry: false);
+          return _send(path, make, auth: auth, retry: false, requestTimeout: requestTimeout);
         }
         _refreshing ??= _rotate();
         try {
@@ -153,7 +153,7 @@ class SankofaApi extends ChangeNotifier {
           _refreshing = null;
         }
         if (generation != _sessionGeneration) throw ApiException("Your session ended.");
-        return _send(path, make, auth: auth, retry: false);
+        return _send(path, make, auth: auth, retry: false, requestTimeout: requestTimeout);
       }
       if (response.statusCode == 401 && auth) await clear();
       if (response.statusCode >= 300) {
@@ -282,13 +282,14 @@ class SankofaApi extends ChangeNotifier {
   }
 
   Future<dynamic> upload(String path, Uint8List bytes, String name, String mime,
-      {String field = 'file', Json fields = const {}}) async {
+      {String field = 'file', Json fields = const {}, Duration responseTimeout = const Duration(seconds: 30)}) async {
     final response = await _send(
         path,
         (uri) => http.MultipartRequest('POST', uri)
           ..fields.addAll(fields.map((k, v) => MapEntry(k, '$v')))
           ..files.add(http.MultipartFile.fromBytes(field, bytes,
-              filename: name, contentType: MediaType.parse(mime))));
+              filename: name, contentType: MediaType.parse(mime))),
+        requestTimeout: responseTimeout);
     return jsonDecode(utf8.decode(response.bodyBytes));
   }
 

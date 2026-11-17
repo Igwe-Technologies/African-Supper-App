@@ -1,0 +1,13 @@
+{% extends "administration/base.html" %}
+{% block title %}Staff sign in · Sankofa Connect{% endblock %}
+{% block content %}
+<div class="panel" style="max-width:440px;margin:5vh auto">
+<h1>Staff sign in</h1>
+<p>Use the Sankofa Connect account that has been granted staff access.</p>
+<form method="post">{% csrf_token %}
+<input type="hidden" name="next" value="{{ next }}">
+{{ form.as_p }}
+<button>Sign in</button>
+</form>
+</div>
+{% endblock %}

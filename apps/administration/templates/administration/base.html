@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>{% block title %}Sankofa Connect staff{% endblock %}</title>
+<style>
+:root{color-scheme:light;--ink:#182524;--muted:#50615e;--green:#064f47;--cream:#f8f7f2;--line:#dce4de;--paper:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--cream);font:16px system-ui,sans-serif;color:var(--ink)}
+header{background:var(--green);color:#fff;padding:1rem max(1.25rem,calc((100vw - 1140px)/2));display:flex;gap:1.75rem;align-items:center;flex-wrap:wrap}
+header a{color:#fff}nav{display:flex;gap:1.25rem;align-items:center;flex-wrap:wrap}nav form{margin:0}
+main{max-width:1190px;margin:0 auto;padding:2rem 1.5rem 4rem}h1{margin:0 0 .65rem;font-size:clamp(1.7rem,5vw,2.55rem)}
+p{line-height:1.55}a{color:var(--green);text-underline-offset:.15em}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.9rem;margin:1.3rem 0 2rem}
+.card,.panel{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:1.15rem}
+.card strong{display:block;margin-top:.55rem;font-size:1.8rem}
+.table{overflow:auto;background:#fff;border:1px solid var(--line);border-radius:12px;margin:1rem 0}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.75rem .9rem;border-bottom:1px solid var(--line)}th{background:#e8f0eb;white-space:nowrap}
+.muted{color:var(--muted)}.evidence{white-space:pre-wrap;overflow-wrap:anywhere}
+button{font:inherit;cursor:pointer;padding:.5rem .9rem;border-radius:.45rem;background:var(--green);color:#fff;border:1px solid currentColor}select,textarea,input{font:inherit;padding:.55rem;border:1px solid #697e78;border-radius:.4rem}textarea{display:block;width:100%;margin:.5rem 0 1rem}
+img,video{max-width:min(100%,350px);max-height:42vh;border-radius:.5rem}.error{color:#821813}
+</style>
+</head>
+<body>
+<header><strong>Sankofa Connect · Staff</strong><nav aria-label="Staff navigation">
+{% if perms.administration.view_community_analytics %}<a href="{% url 'staff_home' %}">Overview</a><a href="{% url 'staff_content' %}">Content analytics</a>{% endif %}
+{% if perms.moderation.view_report %}<a href="{% url 'staff_reports' %}">Reports</a>{% endif %}
+{% if request.user.is_authenticated %}<form action="{% url 'admin:logout' %}" method="post">{% csrf_token %}<input type="hidden" name="next" value="{% url 'staff_sign_in' %}"><button>Sign out</button></form>{% endif %}
+</nav></header>
+<main>{% block content %}{% endblock %}</main>
+</body></html>

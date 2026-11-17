@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:app_links/app_links.dart';
 import 'api.dart';
 import 'session_store.dart';
 import 'ui.dart';
@@ -43,15 +44,48 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
     } catch (_) {
       restoreError = "We couldn’t restore your session yet. Check your connection and try again.";
     }
-    if (mounted) setState(() => restoring = false);
+    if (mounted) {
+      setState(() => restoring = false);
+      openPendingPost();
+    }
   }
   final nav = GlobalKey<NavigatorState>();
   bool wasSignedIn = false;
+  StreamSubscription<Uri>? links;
+  String? pendingPost;
+
+  void receiveLink(Uri uri) {
+    try {
+      final id = sharedPostId(uri, api);
+      if (id != null) {
+        pendingPost = id;
+        openPendingPost();
+      }
+    } catch (_) {
+      // A malformed link or unavailable API configuration must not change navigation.
+    }
+  }
+
+  void openPendingPost() {
+    if (!mounted || restoring || restoreError != null || !api.signedIn || pendingPost == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final id = pendingPost;
+      final navigator = nav.currentState;
+      if (!mounted || !api.signedIn || id == null || navigator == null) return;
+      pendingPost = null;
+      navigator.push(MaterialPageRoute<void>(builder: (_) => PostDetailPage(api: api, id: id)));
+    });
+  }
   @override
   void initState() {
     super.initState();
     api.addListener(changed);
     unawaited(restore());
+    try {
+      links = AppLinks().uriLinkStream.listen(receiveLink, onError: (Object _) {});
+    } catch (_) {
+      // Deep linking is optional on platforms without a handler.
+    }
     WidgetsBinding.instance.addObserver(this);
     presenceTimer = Timer.periodic(const Duration(seconds: 45), (_) { if (foreground) unawaited(presence()); });
   }
@@ -64,12 +98,14 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
       PaintingBinding.instance.imageCache.clearLiveImages();
     }
     wasSignedIn = api.signedIn;
+    openPendingPost();
     setState(() {});
   }
 
   @override
   void dispose() {
     presenceTimer?.cancel();
+    links?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     api.removeListener(changed);
     if (widget.api == null) api.dispose();

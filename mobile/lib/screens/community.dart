@@ -1,51 +1,61 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
+import '../community/clip.dart';
+import '../community/composer.dart';
 import '../api.dart';
 import '../ui.dart';
+import 'chat.dart' show PrivateImage;
 import 'people.dart';
 
-const audiences = {
-  'private': 'Only me',
-  'contacts': 'My contacts',
-  'public': 'Everyone'
+const reportCategories = {
+  'spam': 'Spam', 'harassment': 'Harassment', 'scam': 'Scam or impersonation',
+  'unsafe': 'Unsafe content', 'privacy': 'Privacy violation', 'other': 'Other',
 };
-Future<bool> compose(BuildContext c, SankofaApi api,
-        {Json? item, bool story = false}) =>
-    edit(c,
-        title: item == null
-            ? (story ? 'Share a story' : 'Create a post')
-            : 'Edit ${story ? 'story' : 'post'}',
-        description: story
-            ? 'Text stories expire after 24 hours.'
-            : 'Choose who can see your post before sharing.',
-        fields: [
-          Field('body', 'What would you like to share?',
-              max: story ? 1000 : 4000,
-              lines: 6,
-              initial: '${item?['body'] ?? ''}'),
-          Field('audience', 'Who can see this?',
-              initial: '${item?['audience'] ?? 'private'}',
-              options: story
-                  ? {'private': 'Only me', 'contacts': 'My contacts'}
-                  : audiences)
-        ], save: (d) async {
-      await api.request(
-          '${story ? 'stories' : 'social/posts'}/${item == null ? '' : '${item['id']}/'}',
-          method: item == null ? 'POST' : 'PATCH',
-          data: d);
+
+Future<void> report(BuildContext c, SankofaApi api, String type, String id) async {
+  final sent = await edit(c,
+    title: 'Report ${type == 'user' ? 'account' : type}',
+    action: 'Send report',
+    description: 'The moderation team can see your report and the item you select.',
+    fields: const [
+      Field('category', 'Reason', initial: 'other', options: reportCategories),
+      Field('reason', 'Context for the moderators', max: 1000, lines: 5, required: false),
+    ],
+    save: (d) async {
+      final reason = d['reason'] as String;
+    await api.request('moderation/reports/', method: 'POST', data: {
+      ...d,
+      'reason': reason.isEmpty ? reportCategories[d['category']] ?? 'Other' : reason,
+      'target_type': type,
+      'target_id': id,
     });
-Future<void> report(
-    BuildContext c, SankofaApi api, String type, String id) async {
-  await edit(c,
-      title: 'Report content',
-      action: 'Send report',
-      description:
-          'Explain what happened. Your report is visible to the moderation team.',
-      fields: const [
-        Field('reason', 'Reason', max: 1000, lines: 5)
-      ], save: (d) async {
-    await api.request('moderation/reports/',
-        method: 'POST', data: {...d, 'target_type': type, 'target_id': id});
-  });
+    },
+  );
+  if (sent && c.mounted) notice(c, 'Report sent. Track it in My reports.');
+}
+
+Future<void> recordPostActivity(SankofaApi api, String id, String event, {int seconds = 0}) async {
+  try {
+    await api.request('social/posts/$id/activity/', method: 'POST',
+        data: {'event': event, 'watch_seconds': seconds.clamp(0, 90)});
+  } catch (_) {
+    // Metrics must not interrupt viewing or sharing.
+  }
+}
+
+String postLink(SankofaApi api, String id) => '${api.resolve('').origin}/community/posts/$id/';
+
+String? sharedPostId(Uri uri, SankofaApi api) {
+  final parts = uri.pathSegments.where((p) => p.isNotEmpty).toList();
+  final pattern = RegExp(r'^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$');
+  if (uri.scheme == 'sankofa' && uri.host == 'post' && parts.length == 1 &&
+      pattern.hasMatch(parts.first)) return parts.first;
+  if ((uri.scheme == 'https' || uri.scheme == 'http') && parts.length == 3 &&
+      parts[0] == 'community' && parts[1] == 'posts' &&
+      pattern.hasMatch(parts.last) && uri.origin == api.resolve('').origin) return parts.last;
+  return null;
 }
 
 class CommunityPage extends StatefulWidget {
@@ -56,43 +66,62 @@ class CommunityPage extends StatefulWidget {
 }
 
 class _CommunityState extends State<CommunityPage> {
-  bool stories = false;
+  String tab = 'discover';
   final list = GlobalKey<PageListState>();
+  bool get stories => tab == 'stories';
+
+  Future<void> create() async {
+    final story = await showModalBottomSheet<bool>(
+      context: context,
+      builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(leading: const Icon(Icons.auto_awesome_outlined),
+          title: const Text('Add to Status'), subtitle: const Text('Share for 24 hours'),
+          onTap: () => Navigator.pop(c, true)),
+        ListTile(leading: const Icon(Icons.add_photo_alternate_outlined),
+          title: const Text('Create a Post'), subtitle: const Text('Share photos or a video in the feed'),
+          onTap: () => Navigator.pop(c, false)),
+      ])),
+    );
+    if (story == null || !mounted) return;
+    if (await composeCommunity(context, widget.api, story: story) && mounted) {
+      setState(() => tab = story ? 'stories' : 'discover');
+      await list.currentState?.reload();
+    }
+  }
+
   @override
   Widget build(BuildContext c) => Column(children: [
-        Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(children: [
-              Expanded(
-                  child: SegmentedButton<bool>(segments: const [
-                ButtonSegment(value: false, label: Text('Feed')),
-                ButtonSegment(value: true, label: Text('Stories'))
-              ], selected: {
-                stories
-              }, onSelectionChanged: (v) => setState(() => stories = v.first))),
-              const SizedBox(width: 12),
-              IconButton.filled(
-                  tooltip: stories ? 'Create story' : 'Create post',
-                  onPressed: () async {
-                    if (await compose(c, widget.api, story: stories))
-                      list.currentState?.reload();
-                  },
-                  icon: const Icon(Icons.add))
-            ])),
-        Expanded(
-            child: PageList(
-                key: list,
-                api: widget.api,
-                path: stories ? 'stories/' : 'social/posts/',
-                empty: stories
-                    ? 'A moment worth sharing'
-                    : 'Your community starts here',
-                hint: stories
-                    ? 'Share a text story with your contacts.'
-                    : 'Create a post and choose your audience.',
-                tile: (p, reload) => PostCard(
-                    api: widget.api, post: p, story: stories, reload: reload)))
-      ]);
+    Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 4), child: Row(children: [
+      FilledButton.icon(onPressed: create, icon: const Icon(Icons.add), label: const Text('Create')),
+      const Spacer(),
+      PopupMenuButton<String>(
+        tooltip: 'Community options',
+        onSelected: (v) => go(c, v == 'reports'
+            ? MyReportsPage(api: widget.api) : MyInsightsPage(api: widget.api)),
+        itemBuilder: (_) => const [
+          PopupMenuItem(value: 'insights', child: Text('My Insights')),
+          PopupMenuItem(value: 'reports', child: Text('My reports')),
+        ],
+      ),
+    ])),
+    Padding(padding: const EdgeInsets.all(8), child: SegmentedButton<String>(
+      showSelectedIcon: false,
+      segments: const [
+        ButtonSegment(value: 'discover', label: Text('Feed')),
+        ButtonSegment(value: 'following', label: Text('Following')),
+        ButtonSegment(value: 'stories', label: Text('Status')),
+      ],
+      selected: {tab}, onSelectionChanged: (v) => setState(() => tab = v.first),
+    )),
+    Expanded(child: PageList(
+      key: list, api: widget.api, path: stories ? 'stories/' : 'social/posts/?feed=$tab',
+      header: stories ? null : StatusStrip(api: widget.api, onAll: () => setState(() => tab = 'stories')),
+      empty: stories ? 'No status updates yet' : 'No posts here yet',
+      hint: stories ? 'Share a photo or a video with your contacts.' : 'Create a post and choose its audience.',
+      tile: (p, reload) => PostCard(key: ValueKey(p['id']), api: widget.api,
+        post: p, story: stories, reload: reload),
+    )),
+  ]);
 }
 
 class PostCard extends StatefulWidget {
@@ -101,10 +130,10 @@ class PostCard extends StatefulWidget {
       required this.api,
       required this.post,
       required this.story,
-      required this.reload});
+      required this.reload, this.detail = false});
   final SankofaApi api;
   final Json post;
-  final bool story;
+  final bool story, detail;
   final VoidCallback reload;
   @override
   State<PostCard> createState() => _PostState();
@@ -112,17 +141,78 @@ class PostCard extends StatefulWidget {
 
 class _PostState extends State<PostCard> {
   bool busy = false;
+  Json get p => widget.post;
+  String get id => p['id'] as String;
+  String get path => '${widget.story ? 'stories' : 'social/posts'}/$id/';
+
+  Future<void> act(String endpoint, bool remove) async {
+    if (busy) return;
+    setState(() => busy = true);
+    await attempt(context, () async {
+      await widget.api.request('$path$endpoint/', method: remove ? 'DELETE' : 'POST');
+      widget.reload();
+    });
+    if (mounted) setState(() => busy = false);
+  }
+
+  Future<void> openPost() async {
+    await go(context, PostDetailPage(api: widget.api, id: id));
+    if (mounted) widget.reload();
+  }
+
+  Future<void> share() async {
+    final selected = await showModalBottomSheet<String>(context: context, builder: (c) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(title: const Text('Share a link'), leading: const Icon(Icons.link),
+          onTap: () => Navigator.pop(c, 'link')),
+        ListTile(title: const Text('Send in chat'), leading: const Icon(Icons.chat_outlined),
+          onTap: () => Navigator.pop(c, 'chat')),
+      ]),
+    ));
+    if (!mounted || selected == null) return;
+    await attempt(context, () async {
+      final url = postLink(widget.api, id);
+      if (selected == 'chat') {
+        final contacts = await go<Set<String>>(context, ContactSelection(api: widget.api));
+        if (!mounted || contacts == null || contacts.isEmpty) return;
+        final chat = obj(await widget.api.request('messaging/conversations/', method: 'POST',
+          data: {'user_id': contacts.first}));
+        await widget.api.request('messaging/conversations/${chat['id']}/messages/',
+          method: 'POST', data: {'body': url});
+        if (mounted) notice(context, 'Link sent. The original audience still applies.');
+      } else {
+        final box = context.findRenderObject() as RenderBox?;
+        final origin = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+        final result = await Share.share(url, sharePositionOrigin: origin);
+        if (result.status == ShareResultStatus.dismissed) return;
+      }
+      unawaited(recordPostActivity(widget.api, id, 'share'));
+    });
+  }
+
+  Future<void> storyReply() async {
+    final sent = await edit(context, title: 'Reply privately', action: 'Send reply',
+      fields: const [Field('body', 'Message', max: 1000, lines: 4)],
+      save: (data) async { await widget.api.request('${path}reply/', method: 'POST', data: data); },
+    );
+    if (sent && mounted) notice(context, 'Reply sent to your private chat.');
+  }
   @override
   Widget build(BuildContext c) {
     final p = widget.post;
     final mine = (p['author'] ?? p['owner']) == widget.api.userId;
     final name = mine ? 'You' : personName(obj(p['creator']));
+    final audiences = widget.story ? storyAudiences : feedAudiences;
+    final reposter = obj(p['reposted_by']);
+    final media = rows(p['media']);
     return Card(
         margin: const EdgeInsets.symmetric(vertical: 8),
         child: Padding(
             padding: const EdgeInsets.all(18),
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (reposter.isNotEmpty) Text('${personName(reposter)} reposted',
+                style: Theme.of(c).textTheme.labelMedium),
               Row(children: [
                 Avatar(name),
                 const SizedBox(width: 12),
@@ -149,7 +239,7 @@ class _PostState extends State<PostCard> {
                 PopupMenuButton<String>(
                     onSelected: (v) async {
                       if (v == 'edit') {
-                        if (await compose(c, widget.api,
+                        if (await composeCommunity(c, widget.api,
                             item: p, story: widget.story)) widget.reload();
                       }
                       if (v == 'delete' &&
@@ -163,7 +253,9 @@ class _PostState extends State<PostCard> {
                           widget.reload();
                         });
                       if (v == 'report' && c.mounted)
-                        await report(c, widget.api, 'post', p['id']);
+                        await report(c, widget.api, widget.story ? 'story' : 'post', p['id']);
+                      if (v == 'insights' && c.mounted)
+                        await go(c, PostInsightsPage(api: widget.api, id: id));
                     },
                     itemBuilder: (_) => [
                           if (mine)
@@ -172,48 +264,51 @@ class _PostState extends State<PostCard> {
                           if (mine)
                             const PopupMenuItem(
                                 value: 'delete', child: Text('Delete')),
-                          if (!mine && !widget.story)
+                          if (mine && !widget.story)
+                            const PopupMenuItem(value: 'insights', child: Text('Insights')),
+                          if (!mine)
                             const PopupMenuItem(
                                 value: 'report', child: Text('Report'))
                         ])
               ]),
-              const SizedBox(height: 18),
-              SelectableText('${p['body']}',
-                  style: TextStyle(
-                      fontSize: widget.story ? 23 : 16,
-                      height: 1.5,
-                      color: AppColors.textPrimary)),
-              const SizedBox(height: 16),
-              if (widget.story)
-                const Text('Story · expires at the time shown',
-                    style: TextStyle(fontSize: 11))
-              else
-                Wrap(spacing: 12, children: [
-                  TextButton.icon(
-                      onPressed: busy
-                          ? null
-                          : () async {
-                              setState(() => busy = true);
-                              await attempt(c, () async {
-                                await widget.api.request(
-                                    'social/posts/${p['id']}/like/',
-                                    method: p['liked_by_me'] == true
-                                        ? 'DELETE'
-                                        : 'POST');
-                                widget.reload();
-                              });
-                              if (mounted) setState(() => busy = false);
-                            },
-                      icon: Icon(p['liked_by_me'] == true
-                          ? Icons.favorite
-                          : Icons.favorite_border),
-                      label: Text('${p['like_count'] ?? 0}')),
-                  TextButton.icon(
-                      onPressed: () =>
-                          go(c, CommentsPage(api: widget.api, post: p)),
-                      icon: const Icon(Icons.chat_bubble_outline),
-                      label: Text('Comments ${p['comment_count'] ?? ''}'))
-                ])
+              if (media.isNotEmpty) CommunityMedia(
+                api: widget.api, media: media,
+                onPhoto: widget.story || widget.detail ? null : openPost,
+                onWatch: widget.story ? null : (seconds) {
+                  if (seconds > 0) unawaited(recordPostActivity(widget.api, id, 'view', seconds: seconds));
+                },
+              ),
+              if ('${p['body'] ?? ''}'.isNotEmpty)
+                Padding(padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: widget.story || widget.detail
+                      ? SelectableText('${p['body']}')
+                      : InkWell(onTap: openPost, child: Text('${p['body']}'))),
+              if (widget.story && !mine)
+                Wrap(children: [
+                  TextButton.icon(onPressed: busy ? null : () => act('react', p['reacted_by_me'] == true),
+                    icon: Icon(p['reacted_by_me'] == true ? Icons.favorite : Icons.favorite_border),
+                    label: const Text('React')),
+                  TextButton.icon(onPressed: storyReply, icon: const Icon(Icons.reply),
+                    label: const Text('Reply privately')),
+                ]),
+              if (!widget.story)
+                Wrap(spacing: 5, children: [
+                  TextButton.icon(onPressed: busy ? null : () => act('like', p['liked_by_me'] == true),
+                    icon: Icon(p['liked_by_me'] == true ? Icons.favorite : Icons.favorite_border),
+                    label: Text('${p['like_count'] ?? 0}')),
+                  TextButton.icon(onPressed: () async {
+                      unawaited(recordPostActivity(widget.api, id, 'view'));
+                      await go(c, CommentsPage(api: widget.api, post: p));
+                      if (mounted) widget.reload();
+                    }, icon: const Icon(Icons.chat_bubble_outline),
+                    label: Text('${p['comment_count'] ?? 0}')),
+                  if (p['audience'] != 'private')
+                    TextButton.icon(onPressed: share, icon: const Icon(Icons.ios_share), label: const Text('Share')),
+                  if (!mine && p['audience'] != 'private')
+                    TextButton.icon(onPressed: busy ? null : () => act('repost', p['reposted_by_me'] == true),
+                      icon: const Icon(Icons.repeat),
+                      label: Text(p['reposted_by_me'] == true ? 'Reposted' : 'Repost')),
+                ]),
             ])));
   }
 }
@@ -255,20 +350,255 @@ class _CommentsState extends State<CommentsPage> {
                   subtitle: Text(p['author'] == widget.api.userId
                       ? 'You'
                       : personName(obj(p['creator']))),
-                  trailing: p['author'] == widget.api.userId ||
-                          widget.post['author'] == widget.api.userId
-                      ? IconButton(
-                          tooltip: 'Delete comment',
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () async {
-                            if (await confirm(c, 'Delete comment?',
-                                    'This comment will be removed.') &&
-                                c.mounted)
-                              await attempt(c, () async {
-                                await widget.api.request('$path${p['id']}/',
-                                    method: 'DELETE');
-                                reload();
-                              });
-                          })
-                      : null))));
+                  trailing: PopupMenuButton<String>(
+                    onSelected: (value) async {
+                      if (value == 'report') {
+                        await report(c, widget.api, 'comment', p['id'] as String);
+                      } else if (await confirm(c, 'Delete comment?', 'This comment will be removed.') && c.mounted) {
+                        await attempt(c, () async {
+                          await widget.api.request('$path${p['id']}/', method: 'DELETE');
+                          reload();
+                        });
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      if (p['author'] != widget.api.userId)
+                        const PopupMenuItem(value: 'report', child: Text('Report')),
+                      if (p['author'] == widget.api.userId || widget.post['author'] == widget.api.userId)
+                        const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                    ],
+                  )))));
+}
+
+class CommunityMedia extends StatefulWidget {
+  const CommunityMedia({super.key, required this.api, required this.media, this.onPhoto, this.onWatch});
+  final SankofaApi api;
+  final List<Json> media;
+  final VoidCallback? onPhoto;
+  final void Function(int seconds)? onWatch;
+  @override
+  State<CommunityMedia> createState() => _CommunityMediaState();
+}
+
+class _CommunityMediaState extends State<CommunityMedia> {
+  int page = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final video = widget.media.first['kind'] == 'video' ? widget.media.first : null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: SizedBox(
+          height: 242,
+          child: video != null
+              ? Stack(fit: StackFit.expand, children: [
+                  if (video['cover_path'] != null)
+                    PrivateImage(api: widget.api, url: video['cover_path'] as String),
+                  Center(child: FilledButton.icon(
+                    onPressed: () => go(context, ClipPage(
+                      load: () => widget.api.download(video['path'] as String),
+                      progress: widget.onWatch,
+                    )),
+                    icon: const Icon(Icons.play_arrow), label: const Text('Play video'),
+                  )),
+                ])
+              : Stack(children: [
+                  PageView.builder(
+                    itemCount: widget.media.length,
+                    onPageChanged: (index) => setState(() => page = index),
+                    itemBuilder: (context, i) => InkWell(
+                      onTap: widget.onPhoto,
+                      child: PrivateImage(api: widget.api, url: widget.media[i]['path'] as String),
+                    ),
+                  ),
+                  if (widget.media.length > 1)
+                    Positioned(right: 10, bottom: 10,
+                      child: Chip(label: Text('${page + 1} / ${widget.media.length}'))),
+                ]),
+        ),
+      ),
+    );
+  }
+}
+
+class PostDetailPage extends StatefulWidget {
+  const PostDetailPage({super.key, required this.api, required this.id, this.story = false});
+  final SankofaApi api;
+  final String id;
+  final bool story;
+  @override
+  State<PostDetailPage> createState() => _PostDetailState();
+}
+
+class _PostDetailState extends State<PostDetailPage> {
+  late Future<Json> data = fetch();
+  bool recorded = false;
+
+  Future<Json> fetch() async {
+    final post = obj(await widget.api.request('${widget.story ? 'stories' : 'social/posts'}/${widget.id}/'));
+    if (!widget.story && !recorded && rows(post['media']).every((file) => file['kind'] != 'video')) {
+      recorded = true;
+      unawaited(recordPostActivity(widget.api, widget.id, 'view'));
+    }
+    return post;
+  }
+
+  @override
+  Widget build(BuildContext context) => Frame(
+    title: widget.story ? 'Status' : 'Post',
+    child: FutureBuilder<Json>(future: data, builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (!snapshot.hasData) return Center(
+        child: TextButton(onPressed: () => setState(() => data = fetch()),
+          child: const Text('Post unavailable · Try again')),
+      );
+      return ListView(padding: const EdgeInsets.all(16), children: [
+        PostCard(api: widget.api, post: snapshot.data!, story: widget.story, detail: true,
+          reload: () => setState(() => data = fetch())),
+      ]);
+    }),
+  );
+}
+
+class ProfilePostsPage extends StatelessWidget {
+  const ProfilePostsPage({super.key, required this.api, required this.userId});
+  final SankofaApi api;
+  final String userId;
+  @override
+  Widget build(BuildContext context) => Frame(
+    title: 'Posts and reposts',
+    child: PageList(api: api, path: 'social/posts/?profile=$userId',
+      empty: 'No posts available', hint: 'Only posts you can see appear here.',
+      tile: (p, reload) => PostCard(key: ValueKey(p['id']), api: api,
+        post: p, story: false, reload: reload)),
+  );
+}
+
+class MyReportsPage extends StatelessWidget {
+  const MyReportsPage({super.key, required this.api});
+  final SankofaApi api;
+  @override
+  Widget build(BuildContext context) => Frame(
+    title: 'My reports',
+    child: PageList(api: api, path: 'moderation/reports/',
+      empty: 'No reports', hint: 'Reports you submit and their status appear here.',
+      tile: (r, _) => ListTile(
+        title: Text('${reportCategories[r['category']] ?? 'Report'} · ${r['target_type']}'),
+        subtitle: Text(dateLabel(r['created_at'])),
+        trailing: Text(switch (r['status']) {
+          'resolved' => 'Reviewed', 'reviewing' => 'In review', _ => 'Submitted',
+        }),
+      )),
+  );
+}
+
+class MyInsightsPage extends StatelessWidget {
+  const MyInsightsPage({super.key, required this.api});
+  final SankofaApi api;
+  @override
+  Widget build(BuildContext context) => Frame(
+    title: 'My Insights',
+    child: PageList(api: api, path: 'social/posts/?feed=mine',
+      empty: 'No posts yet', hint: 'Your individual post and video performance appears here.',
+      tile: (p, _) => ListTile(
+        title: Text('${p['body']}'.trim().isEmpty ? 'Media post' : '${p['body']}',
+          maxLines: 2, overflow: TextOverflow.ellipsis),
+        subtitle: Text(dateLabel(p['created_at'])),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => go(context, PostInsightsPage(api: api, id: p['id'] as String)),
+      )),
+  );
+}
+
+class PostInsightsPage extends StatefulWidget {
+  const PostInsightsPage({super.key, required this.api, required this.id});
+  final SankofaApi api;
+  final String id;
+  @override
+  State<PostInsightsPage> createState() => _InsightsState();
+}
+
+class _InsightsState extends State<PostInsightsPage> {
+  late Future<Json> result = load();
+
+  Future<Json> load() async => obj(await widget.api.request('social/posts/${widget.id}/insights/'));
+
+  @override
+  Widget build(BuildContext context) => Frame(title: 'Post insights',
+    child: FutureBuilder<Json>(future: result, builder: (c, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (!snapshot.hasData) return Center(
+        child: TextButton(onPressed: () => setState(() => result = load()),
+          child: const Text('Unable to load insights · Try again')),
+      );
+      final values = snapshot.data!;
+      final metrics = {
+        'Views': '${values['views']}',
+        'Unique viewers': '${values['unique_viewers']}',
+        if ((values['video_plays'] as num? ?? 0) > 0) ...{
+          'Watch time': '${values['watch_seconds']} s',
+          'Completion rate': '${values['completion_rate']}%',
+        },
+        'Likes': '${values['likes']}', 'Comments': '${values['comments']}',
+        'Shares': '${values['shares']}', 'Reposts': '${values['reposts']}',
+      };
+      return ListView(padding: const EdgeInsets.all(16), children: [
+        const Note('Views, watch time and shares cover the last 30 days. Repeat views and shares by the same person count once per day.'),
+        for (final m in metrics.entries) ListTile(title: Text(m.key), trailing: Text(m.value)),
+      ]);
+    }),
+  );
+}
+
+class StatusStrip extends StatefulWidget {
+  const StatusStrip({super.key, required this.api, required this.onAll});
+  final SankofaApi api;
+  final VoidCallback onAll;
+  @override
+  State<StatusStrip> createState() => _StatusStripState();
+}
+
+class _StatusStripState extends State<StatusStrip> {
+  late Future<List<Json>> statuses = load();
+  Future<List<Json>> load() async => rows(await widget.api.request('stories/'));
+
+  @override
+  Widget build(BuildContext c) => FutureBuilder<List<Json>>(
+    future: statuses,
+    builder: (c, data) {
+      final items = data.data ?? [];
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        TextButton(onPressed: widget.onAll, child: const Text('View status updates')),
+        if (items.isNotEmpty)
+          SizedBox(
+            height: 76,
+            child: ListView.separated(
+              separatorBuilder: (_, __) => const SizedBox(width: 10),
+              scrollDirection: Axis.horizontal,
+              itemCount: items.length,
+              itemBuilder: (c, index) {
+                final item = items[index];
+                final name = item['owner'] == widget.api.userId ? 'You' : personName(obj(item['creator']));
+                return SizedBox(width: 70, child: InkWell(
+                  onTap: () async {
+                    await go(c, PostDetailPage(api: widget.api, id: item['id'] as String, story: true));
+                    if (mounted) setState(() => statuses = load());
+                  },
+                  child: Column(children: [
+                    Avatar(name),
+                    Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ]),
+                ));
+              },
+            ),
+          ),
+      ]);
+    },
+  );
 }

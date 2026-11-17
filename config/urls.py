@@ -8,6 +8,10 @@ mobile app builds that may still be in the field.
 from django.contrib import admin
 from django.urls import include, path
 
+from apps.administration import dashboard
+from apps.administration.signin import staff_sign_in
+from apps.social.views import shared_post
+
 api_v1_patterns = [
     path("", include("apps.core.product_urls")),
     path("", include("apps.core.urls")),
@@ -23,6 +27,21 @@ api_v1_patterns = [
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("staff/sign-in/", staff_sign_in, name="staff_sign_in"),
+    path("staff/", dashboard.dashboard_home, name="staff_home"),
+    path("staff/content/", dashboard.content_analytics, name="staff_content"),
+    path("staff/reports/", dashboard.reports, name="staff_reports"),
+    path("staff/reports/<uuid:report_id>/", dashboard.case, name="staff_case"),
+    path(
+        "staff/reports/<uuid:report_id>/media/<uuid:media_id>/", dashboard.case_media, name="staff_case_media"
+    ),
+    path(
+        "staff/reports/<uuid:report_id>/media/<uuid:media_id>/cover/",
+        dashboard.case_media,
+        {"cover": True},
+        name="staff_case_cover",
+    ),
+    path("community/posts/<uuid:post_id>/", shared_post, name="shared_post"),
     path(
         "api/v1/profiles/<uuid:user_id>/avatar/",
         __import__("apps.profiles.downloads", fromlist=["AvatarDownloadView"]).AvatarDownloadView.as_view(),
