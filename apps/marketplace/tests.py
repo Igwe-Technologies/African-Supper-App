@@ -71,7 +71,7 @@ class MarketplaceReputationTests(APITestCase):
         with self.assertRaises(PermissionDenied):
             review_appeal(appeal.pk, self.seller, "approved", "Approve my own appeal")
         staff = get_user_model().objects.create_superuser(
-            email="reviewer@example.invalid", password="Test-review-strong-887!"
+            phone_number="+23276000999", email="reviewer@example.invalid", password="Test-review-strong-887!"
         )
         review_appeal(appeal.pk, staff, "approved", "Reviewed orders and corrective action.")
         self.assertFalse(reputation(self.seller.pk)["restricted"])
@@ -97,7 +97,7 @@ class MarketplaceReputationTests(APITestCase):
         self.client.post(url, {"reason": "Please investigate the reasons for the restriction."})
         appeal = MarketplaceAppeal.objects.get(seller=self.seller)
         staff = get_user_model().objects.create_superuser(
-            email="reviewer@example.invalid", password="Test-review-strong-887!"
+            phone_number="+23276000999", email="reviewer@example.invalid", password="Test-review-strong-887!"
         )
         review_appeal(appeal.pk, staff, "rejected", "Outstanding buyer issues remain unresolved.")
         self.assertTrue(reputation(self.seller.pk)["restricted"])
