@@ -130,6 +130,11 @@ class Device(TimeStampedModel):
 
     session_key = models.CharField(max_length=64, blank=True, default="")
     refresh_token_jti = models.CharField(max_length=64, blank=True, default="")
+    # Only the most recent rotation can be retried. Store claims and hashes,
+    # never the previous bearer credential or the client's retry secret.
+    refresh_retry_token_hash = models.CharField(max_length=64, blank=True, default="")
+    refresh_retry_key_hash = models.CharField(max_length=64, blank=True, default="")
+    refresh_retry_claims = models.JSONField(default=dict, blank=True)
     last_ip = models.GenericIPAddressField(null=True, blank=True)
     last_seen_at = models.DateTimeField(null=True, blank=True)
 

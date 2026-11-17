@@ -290,6 +290,32 @@ class ListingSerializer(OwnedSerializer):
 
 
 class ListingViewSet(OwnedViewSet):
+    @action(detail=False, methods=["get", "post"])
+    def appeals(self, request):
+        from apps.marketplace.appeals import submit_appeal
+        from apps.marketplace.models import MarketplaceAppeal
+
+        if request.method == "POST":
+            reason = serializers.CharField(min_length=20, max_length=2000).run_validation(
+                request.data.get("reason")
+            )
+            submit_appeal(request.user, reason)
+        items = MarketplaceAppeal.objects.filter(seller=request.user).order_by("-created_at")[:20]
+        return Response(
+            [
+                {
+                    "id": str(item.id),
+                    "reason": item.reason,
+                    "status": item.status,
+                    "review_reason": item.review_reason,
+                    "created_at": item.created_at,
+                    "reviewed_at": item.reviewed_at,
+                }
+                for item in items
+            ],
+            status=201 if request.method == "POST" else 200,
+        )
+
     @transaction.atomic
     def perform_create(self, serializer):
         business = serializer.validated_data.get("business")

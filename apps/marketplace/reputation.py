@@ -3,6 +3,8 @@ from rest_framework.exceptions import PermissionDenied
 
 from apps.orders.models import SellerRating
 
+from .models import MarketplaceAppeal
+
 MIN_BUYERS = 3
 LOWEST_AVERAGE = 2
 
@@ -18,10 +20,24 @@ def reputation(seller_id, business_id=ALL_LISTINGS):
     scores = ratings.values("order__buyer_id").annotate(score=Avg("stars"))
     summary = scores.aggregate(average=Avg("score"), buyers=Count("score"))
     average, buyers = summary["average"], summary["buyers"]
+    last_review = (
+        MarketplaceAppeal.objects.filter(seller_id=seller_id, status="approved")
+        .order_by("-reviewed_at")
+        .values_list("reviewed_at", flat=True)
+        .first()
+    )
+    enforcement = summary
+    if last_review:
+        enforcement = (
+            ratings.filter(created_at__gt=last_review)
+            .values("order__buyer_id")
+            .annotate(score=Avg("stars"))
+            .aggregate(average=Avg("score"), buyers=Count("score"))
+        )
     return {
         "average": round(average, 2) if average is not None else None,
         "buyers": buyers,
-        "restricted": buyers >= MIN_BUYERS and average <= LOWEST_AVERAGE,
+        "restricted": enforcement["buyers"] >= MIN_BUYERS and enforcement["average"] <= LOWEST_AVERAGE,
     }
 
 

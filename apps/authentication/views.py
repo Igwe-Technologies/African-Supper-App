@@ -488,36 +488,20 @@ class TokenRefreshView(APIView):
         serializer = TokenRefreshRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        try:
-            old_refresh = RefreshToken(serializer.validated_data["refresh"])
-        except TokenError as exc:
-            return Response(
-                {"detail": str(exc), "code": "token_invalid"}, status=status.HTTP_401_UNAUTHORIZED
-            )
+        from .refresh import rotate_session
 
-        with transaction.atomic():
-            device = (
-                Device.objects.select_for_update()
-                .filter(
-                    pk=old_refresh.get("session_id"),
-                    refresh_token_jti=str(old_refresh["jti"]),
-                    session_key=old_refresh.get("session_key", ""),
-                    user_id=old_refresh["user_id"],
-                    user__is_active=True,
-                    is_revoked=False,
+        try:
+            return Response(
+                rotate_session(
+                    serializer.validated_data["refresh"],
+                    str(serializer.validated_data.get("request_id", "")),
                 )
-                .exclude(session_key="")
-                .first()
             )
-            if device is None:
-                return Response({"detail": "Session revoked.", "code": "token_invalid"}, status=401)
-            old_refresh.blacklist()
-            new_refresh = RefreshToken.for_user(device.user)
-            new_refresh["session_id"] = str(device.id)
-            new_refresh["session_key"] = device.session_key
-            device.refresh_token_jti = str(new_refresh["jti"])
-            device.save(update_fields=["refresh_token_jti"])
-        return Response({"access": str(new_refresh.access_token), "refresh": str(new_refresh)})
+        except TokenError:
+            return Response(
+                {"detail": "Session expired or revoked.", "code": "token_invalid"},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
 
 
 class LogoutView(APIView):

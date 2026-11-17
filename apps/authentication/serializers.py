@@ -205,6 +205,7 @@ class PasswordChangeSerializer(serializers.Serializer):
 # ---------------------------------------------------------------------------
 class TokenRefreshRequestSerializer(serializers.Serializer):
     refresh = serializers.CharField()
+    request_id = serializers.UUIDField(required=False)
 
 
 class LogoutSerializer(serializers.Serializer):

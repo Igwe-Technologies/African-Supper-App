@@ -101,6 +101,7 @@ class _InboxState extends State<NotificationsPage> {
                     if (!c.mounted) return;
                     if (n['kind'] == 'reminder') await go(c, RemindersPage(api: api));
                     if (n['kind'] == 'order' || n['kind'] == 'rating') await go(c, OrdersPage(api: api));
+                    if (n['kind'] == 'marketplace_appeal') await go(c, MarketplaceAppealsPage(api: api));
                     if (n['kind'] == 'chat') await go(c, ChatsPage(api: api));
                   }),
                   title: Text('${n['text']}'),
