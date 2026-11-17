@@ -6,7 +6,6 @@ import 'package:uuid/uuid.dart';
 
 import '../api.dart';
 import '../ui.dart';
-import '../screens/people.dart';
 import 'clip.dart';
 
 const feedAudiences = {

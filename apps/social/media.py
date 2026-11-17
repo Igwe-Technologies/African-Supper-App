@@ -188,6 +188,7 @@ def purge_deleted_media(sender, instance, **kwargs):
 
 
 class UploadThrottle(UserRateThrottle):
+    scope = "community_upload"
     rate = "15/min"
 
 
@@ -257,8 +258,9 @@ class ContentMediaView(APIView):
             get_object_or_404(ContentMedia.objects.none(), pk=media_id)
         return media_response(obj, cover)
 
+    @transaction.atomic
     def delete(self, request, media_id):
-        get_object_or_404(staged(request.user), pk=media_id).delete()
+        get_object_or_404(staged(request.user).select_for_update(), pk=media_id).delete()
         return Response(status=204)
 
 

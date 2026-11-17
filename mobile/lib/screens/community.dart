@@ -21,11 +21,16 @@ Future<void> report(BuildContext c, SankofaApi api, String type, String id) asyn
     description: 'The moderation team can see your report and the item you select.',
     fields: const [
       Field('category', 'Reason', initial: 'other', options: reportCategories),
-      Field('reason', 'Context for the moderators', max: 1000, lines: 5),
+      Field('reason', 'Context for the moderators', max: 1000, lines: 5, required: false),
     ],
     save: (d) async {
-      await api.request('moderation/reports/', method: 'POST',
-        data: {...d, 'target_type': type, 'target_id': id});
+      final reason = d['reason'] as String;
+    await api.request('moderation/reports/', method: 'POST', data: {
+      ...d,
+      'reason': reason.isEmpty ? reportCategories[d['category']] ?? 'Other' : reason,
+      'target_type': type,
+      'target_id': id,
+    });
     },
   );
   if (sent && c.mounted) notice(c, 'Report sent. Track it in My reports.');

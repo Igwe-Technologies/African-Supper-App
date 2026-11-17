@@ -972,7 +972,9 @@ class ReportViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         return Report.objects.filter(reporter=self.request.user).order_by("-created_at")
 
+    @transaction.atomic
     def create(self, request):
+        type(request.user).objects.select_for_update().get(pk=request.user.pk)
         s = self.get_serializer(data=request.data)
         s.is_valid(raise_exception=True)
         kind = s.validated_data["target_type"]

@@ -160,3 +160,58 @@ class CommunityTests(APITestCase):
         evidence = Report.objects.get(pk=response.data["id"]).evidence
         self.assertEqual(evidence, {"text": "Report this message", "message_type": "text"})
         self.assertEqual(self.post("moderation/reports/", data).data["id"], response.data["id"])
+
+    def test_mp4_upload_trims_transcodes_and_keeps_only_protected_cover(self):
+        import subprocess
+        from pathlib import Path
+
+        from imageio_ffmpeg import get_ffmpeg_exe
+
+        with tempfile.TemporaryDirectory() as directory, override_settings(MEDIA_ROOT=directory):
+            source = Path(directory) / "example.mp4"
+            subprocess.run(
+                [
+                    get_ffmpeg_exe(),
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=c=red:s=192x108:r=12",
+                    "-t",
+                    "3",
+                    "-c:v",
+                    "libx264",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-metadata",
+                    "title=Private metadata",
+                    str(source),
+                ],
+                check=True,
+                timeout=20,
+                capture_output=True,
+            )
+            self.client.force_authenticate(self.owner)
+            response = self.client.post(
+                "/api/v1/social/media/",
+                {
+                    "kind": "video",
+                    "start": "0.5",
+                    "end": "2.5",
+                    "cover_time": "1",
+                    "file": SimpleUploadedFile("sample.mp4", source.read_bytes(), "video/mp4"),
+                },
+                format="multipart",
+            )
+            self.assertEqual(response.status_code, 201, response.data)
+            self.assertEqual(response.data["duration_seconds"], 2)
+            sample = self.client.get("/api/v1/" + response.data["path"])
+            self.assertEqual(sample["Content-Type"], "video/mp4")
+            self.assertNotIn(b"Private metadata", b"".join(sample.streaming_content))
+            sample.close()
+            cover = self.client.get("/api/v1/" + response.data["cover_path"])
+            self.assertEqual(cover["Content-Type"], "image/jpeg")
+            cover.close()
+            self.client.force_authenticate(self.friend)
+            self.assertEqual(self.client.get("/api/v1/" + response.data["cover_path"]).status_code, 404)
