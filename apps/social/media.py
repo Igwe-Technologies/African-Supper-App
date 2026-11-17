@@ -13,7 +13,7 @@ from django.core.files import File
 from django.db import transaction
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
-from django.http import FileResponse
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
@@ -269,7 +269,10 @@ def media_response(obj, cover=False):
     if not field:
         get_object_or_404(ContentMedia.objects.none(), pk=obj.pk)
     typ = "image/jpeg" if cover or obj.kind == "photo" else "video/mp4"
-    response = FileResponse(field.open("rb"), content_type=typ)
+    try:
+        response = FileResponse(field.open("rb"), content_type=typ)
+    except FileNotFoundError:
+        raise Http404 from None
     response["Cache-Control"] = "private, no-store"
     response["X-Content-Type-Options"] = "nosniff"
     return response

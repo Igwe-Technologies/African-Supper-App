@@ -70,7 +70,7 @@ class CommunityTests(APITestCase):
             downloaded = self.client.get("/api/v1/" + uploads[0].data["path"])
             self.assertEqual(downloaded.status_code, 200)
             self.assertEqual(downloaded["Cache-Control"], "private, no-store")
-            downloaded.close()
+            self.assertTrue(b"".join(downloaded.streaming_content))
             self.client.force_authenticate(self.owner)
             self.assertEqual(
                 self.client.patch(
@@ -209,10 +209,9 @@ class CommunityTests(APITestCase):
             sample = self.client.get("/api/v1/" + response.data["path"])
             self.assertEqual(sample["Content-Type"], "video/mp4")
             self.assertNotIn(b"Private metadata", b"".join(sample.streaming_content))
-            sample.close()
             cover = self.client.get("/api/v1/" + response.data["cover_path"])
             self.assertEqual(cover["Content-Type"], "image/jpeg")
-            cover.close()
+            self.assertTrue(b"".join(cover.streaming_content))
             self.client.force_authenticate(self.friend)
             self.assertEqual(self.client.get("/api/v1/" + response.data["cover_path"]).status_code, 404)
 
