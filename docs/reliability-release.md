@@ -25,18 +25,22 @@ They are under review; do not describe source changes as installed on users' pho
   window after approval, using the same 3-buyer / 2-star threshold. New low ratings
   can restrict the account again.
 
-## Release blockers confirmed November 16, 2026
+## Release status updated November 17, 2026
 
-- The connected execution workspace is unavailable; validation uses GitHub CI.
-- GitHub Actions artifact storage quota is full. Successful compilation alone cannot
-  produce a downloadable artifact until space is available or another distribution
-  channel is configured.
-- The owner confirmed no Android release signing key, Firebase project or email
-  delivery service has been configured. Never generate a disposable signing key for
-  each build, commit a private key, or relabel a debug APK as a production release.
-- Current mobile.yml produces debug builds only. Configure and test release signing
-  before distributing a stable APK. Official instructions:
-  https://docs.flutter.dev/deployment/android
+- The execution workspace is available again. All 288 Django tests passed locally;
+  lint, formatting and migration consistency checks passed after correcting staff
+  fixtures to supply the required phone identity.
+- A persistent RSA-3072 Android signing key and its password are stored as encrypted
+  GitHub Actions secrets. The private key is not committed to Git.
+- android-release.yml builds a release APK on the reliability branch, runs Flutter
+  analysis/tests, verifies the APK certificate against the configured key, checks
+  packaged branding, and attaches the APK, checksum and signature report to a draft
+  GitHub release. This uses release assets rather than the exhausted Actions artifact
+  quota. A successful run and actual download must still be verified.
+- The release versionCode starts at 101 and increases with the release workflow run
+  number. Keep this counter monotonic if moving or replacing the release workflow.
+- Firebase and SMTP remain unconfigured. Backend deployment and physical-device
+  acceptance remain separate from signing/build success.
 - Reminder commands already exist: python manage.py deliver_reminders followed by
   python manage.py send_reminder_push. They need a dependable scheduler and Firebase
   credentials. Running a loop in a sleeping free web service does not provide
