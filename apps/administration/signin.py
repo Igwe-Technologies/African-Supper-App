@@ -75,5 +75,5 @@ def staff_sign_in(request):
         request, "administration/signin.html", {"form": form, "next": destination}, status=status
     )
     response["X-Robots-Tag"] = "noindex, nofollow"
-    response["Referrer-Policy"] = "no-referrer"
+    response["Referrer-Policy"] = "same-origin"
     return response

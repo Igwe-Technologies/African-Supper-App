@@ -119,6 +119,7 @@ class CommunityTests(APITestCase):
         self.assertEqual(self.client.get(f"/staff/reports/{rid}/").status_code, 302)
         self.client.force_login(self.staff)
         case = self.client.get(f"/staff/reports/{rid}/")
+        self.assertEqual(case["Referrer-Policy"], "same-origin")
         self.assertContains(case, "A private moment")
         self.assertNotContains(case, self.friend.phone_number)
         decision = self.client.post(f"/staff/reports/{rid}/", {"action": "hide", "reason": "Reviewed case"})
@@ -226,12 +227,22 @@ class CommunityTests(APITestCase):
         account.user_permissions.add(Permission.objects.get(codename="view_community_analytics"))
         web = Client(enforce_csrf_checks=True)
         payload = {"identity": account.email, "password": "Local-test-password!"}
-        self.assertEqual(web.post("/staff/sign-in/", payload).status_code, 403)
-        self.assertContains(web.get("/staff/sign-in/"), "Staff sign in")
+        sign_in = "/staff/sign-in/"
+        self.assertEqual(web.post(sign_in, payload, secure=True).status_code, 403)
+        form = web.get(sign_in, secure=True)
+        self.assertContains(form, "Staff sign in")
+        self.assertEqual(form["Referrer-Policy"], "same-origin")
         payload["csrfmiddlewaretoken"] = web.cookies["csrftoken"].value
         payload["next"] = "https://example.invalid/"
-        response = web.post("/staff/sign-in/", payload)
+        self.assertEqual(
+            web.post(sign_in, payload, secure=True, HTTP_ORIGIN="https://example.invalid").status_code,
+            403,
+        )
+        self.assertEqual(web.post(sign_in, payload, secure=True, HTTP_ORIGIN="null").status_code, 403)
+        response = web.post(sign_in, payload, secure=True, HTTP_REFERER="https://testserver/staff/sign-in/")
         self.assertRedirects(response, "/staff/")
-        self.assertEqual(web.get("/staff/content/").status_code, 200)
-        self.assertEqual(web.get("/staff/reports/").status_code, 403)
+        dashboard = web.get("/staff/content/", secure=True)
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertEqual(dashboard["Referrer-Policy"], "same-origin")
+        self.assertEqual(web.get("/staff/reports/", secure=True).status_code, 403)
         self.assertFalse(account.is_superuser)
