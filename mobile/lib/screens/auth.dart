@@ -10,8 +10,7 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginState extends State<LoginPage> {
-  final displayName = TextEditingController(),
-      phone = TextEditingController(),
+  final phone = TextEditingController(),
       password = TextEditingController(),
       code = TextEditingController();
   bool busy = false, sent = false, email = true;
@@ -19,7 +18,6 @@ class _LoginState extends State<LoginPage> {
   String? error;
   @override
   void dispose() {
-    displayName.dispose();
     phone.dispose();
     password.dispose();
     code.dispose();
@@ -34,10 +32,9 @@ class _LoginState extends State<LoginPage> {
     try {
       final identity = {email ? 'email' : 'phone_number': phone.text.trim()};
       if (mode == 'register') {
-        if (displayName.text.trim().isEmpty) throw ApiException('Enter your display name.');
         await widget.api.authenticate(email ? 'auth/email/register/' : 'auth/phone/register/', {
-          ...identity, 'password': password.text, 'display_name': displayName.text.trim(),
-        });
+          ...identity, 'password': password.text,
+        }, newAccount: true);
         password.clear();
       } else if (mode != 'password' && !sent) {
         await widget.api.request(
@@ -186,11 +183,6 @@ class _LoginState extends State<LoginPage> {
                                     : 'Welcome back',
                                 style: Theme.of(c).textTheme.titleLarge),
                             const SizedBox(height: 20),
-                            if (mode == 'register') ...[
-                              TextField(controller: displayName, enabled: !busy, maxLength: 80,
-                                decoration: const InputDecoration(labelText: 'Display name')),
-                              const SizedBox(height: 12),
-                            ],
                             TextField(
                                 controller: phone,
                                 enabled: !busy && !sent,
@@ -301,4 +293,84 @@ class _LoginState extends State<LoginPage> {
                                     fontSize: 12, color: Colors.black54),
                                 textAlign: TextAlign.center)
                           ]))))));
+}
+
+class ProfileSetupPage extends StatefulWidget {
+  const ProfileSetupPage({super.key, required this.api});
+  final SankofaApi api;
+
+  @override
+  State<ProfileSetupPage> createState() => _ProfileSetupPageState();
+}
+
+class _ProfileSetupPageState extends State<ProfileSetupPage> {
+  final name = TextEditingController();
+  final username = TextEditingController();
+  bool loading = true;
+  bool busy = false;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      final profile = obj(await widget.api.request('profiles/me/'));
+      if (!mounted) return;
+      if (username.text.isEmpty) username.text = '${profile['username'] ?? ''}';
+      if (name.text.isEmpty) name.text = '${profile['display_name'] ?? ''}';
+    } catch (_) {
+      if (mounted) setState(() => error = 'Couldn’t load your current names. You can enter a new name or skip.');
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> finish({required bool save}) async {
+    setState(() { busy = true; error = null; });
+    try {
+      final handle = username.text.trim();
+      if (save && (handle.isNotEmpty || name.text.trim().isNotEmpty)) {
+        await widget.api.request('profiles/me/', method: 'PATCH', data: {
+          if (name.text.trim().isNotEmpty) 'display_name': name.text.trim(),
+          if (handle.isNotEmpty) 'username': handle,
+        });
+      }
+      await widget.api.finishProfileSetup();
+    } catch (e) {
+      if (mounted) setState(() => error = '$e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    name.dispose();
+    username.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Frame(
+    title: 'Set up your profile',
+    child: ListView(padding: const EdgeInsets.all(24), children: [
+      const Note('Choose how your name appears and the @username people can search for. You can change both later.'),
+      if (loading) const LinearProgressIndicator(),
+      TextField(controller: name, enabled: !busy && !loading, maxLength: 80,
+        textCapitalization: TextCapitalization.words,
+        decoration: const InputDecoration(labelText: 'Display name')),
+      TextField(controller: username, enabled: !busy && !loading, maxLength: 20,
+        autocorrect: false, enableSuggestions: false,
+        decoration: const InputDecoration(labelText: 'Username', prefixText: '@',
+          helperText: '3–20 letters, numbers or underscores')),
+      if (error != null) Note(error!),
+      const SizedBox(height: 12),
+      FilledButton(onPressed: busy || loading ? null : () => finish(save: true), child: const Text('Save and continue')),
+      TextButton(onPressed: busy ? null : () => finish(save: false), child: const Text('Skip for now')),
+    ]),
+  );
 }

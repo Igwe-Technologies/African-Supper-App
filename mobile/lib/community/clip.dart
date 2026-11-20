@@ -10,16 +10,16 @@ import '../ui.dart';
 import 'video_source.dart';
 
 class ClipPage extends StatefulWidget {
-  const ClipPage({super.key, required this.load, this.edit = false, this.progress});
+  const ClipPage({super.key, required this.load, this.edit = false, this.progress, this.embedded = false, this.autoplay = false});
   final Future<Uint8List> Function() load;
-  final bool edit;
+  final bool edit, embedded, autoplay;
   final void Function(int seconds)? progress;
 
   @override
   State<ClipPage> createState() => _ClipState();
 }
 
-class _ClipState extends State<ClipPage> {
+class _ClipState extends State<ClipPage> with WidgetsBindingObserver {
   VideoSource? source;
   String? error;
   double start = 0, end = 0, cover = 0;
@@ -29,6 +29,7 @@ class _ClipState extends State<ClipPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     open();
   }
 
@@ -50,6 +51,14 @@ class _ClipState extends State<ClipPage> {
         end = math.min(total, 90.0);
       });
       opened.controller.addListener(track);
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      if (widget.autoplay && (lifecycle == null || lifecycle == AppLifecycleState.resumed)) {
+        try {
+          await opened.controller.play();
+        } catch (_) {
+          // Some platforms require tapping Play before audio can start.
+        }
+      }
     } catch (e) {
       if (opened != null) await opened.dispose();
       if (mounted) setState(() => error = 'Unable to open this video. Try an MP4 clip.');
@@ -76,7 +85,16 @@ class _ClipState extends State<ClipPage> {
       source!.controller.seekTo(Duration(milliseconds: (time * 1000).round()));
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) {
+      final controller = source?.controller;
+      if (controller != null) unawaited(controller.pause());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     final current = source;
     if (current != null) {
       current.controller.removeListener(track);
@@ -89,35 +107,42 @@ class _ClipState extends State<ClipPage> {
   @override
   Widget build(BuildContext context) {
     final controller = source?.controller;
-    return Frame(
-      title: widget.edit ? 'Trim and choose a cover' : 'Video',
-      child: controller == null
+    final body = controller == null
           ? Center(child: error == null ? const CircularProgressIndicator() : Text(error!))
           : ValueListenableBuilder<VideoPlayerValue>(
               valueListenable: controller,
               builder: (context, value, _) {
                 final length = value.duration.inMilliseconds / 1000;
                 final position = (value.position.inMilliseconds / 1000).clamp(0.0, length).toDouble();
+                final aspect = value.aspectRatio;
+                final controls = Row(children: [
+                  IconButton(
+                    tooltip: value.isPlaying ? 'Pause' : 'Play',
+                    icon: Icon(value.isPlaying ? Icons.pause : Icons.play_arrow),
+                    onPressed: () async {
+                      if (value.isPlaying) {
+                        await controller.pause();
+                      } else {
+                        if (widget.edit && (position < start || position >= end)) await seek(start);
+                        if (!widget.edit && position >= length) await seek(0);
+                        await controller.play();
+                      }
+                    },
+                  ),
+                  Expanded(child: Slider(value: position, max: length, onChanged: seek)),
+                  Text('${position.toStringAsFixed(1)} s'),
+                ]);
+                if (widget.embedded) {
+                  return Column(children: [
+                    Expanded(child: Center(child: AspectRatio(aspectRatio: aspect, child: VideoPlayer(controller)))),
+                    Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: controls),
+                  ]);
+                }
                 return ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
-                    AspectRatio(aspectRatio: value.aspectRatio, child: VideoPlayer(controller)),
-                    Row(children: [
-                      IconButton(
-                        tooltip: value.isPlaying ? 'Pause' : 'Play',
-                        icon: Icon(value.isPlaying ? Icons.pause : Icons.play_arrow),
-                        onPressed: () async {
-                          if (value.isPlaying) {
-                            await controller.pause();
-                          } else {
-                            if (widget.edit && (position < start || position >= end)) await seek(start);
-                            await controller.play();
-                          }
-                        },
-                      ),
-                      Expanded(child: Slider(value: position, max: length, onChanged: seek)),
-                      Text('${position.toStringAsFixed(1)} s'),
-                    ]),
+                    AspectRatio(aspectRatio: aspect, child: VideoPlayer(controller)),
+                    controls,
                     if (widget.edit) ...[
                       Text('Clip ${start.toStringAsFixed(1)}–${end.toStringAsFixed(1)} s · cover ${cover.toStringAsFixed(1)} s'),
                       RangeSlider(
@@ -152,7 +177,10 @@ class _ClipState extends State<ClipPage> {
                   ],
                 );
               },
-            ),
+            );
+    return widget.embedded ? body : Frame(
+      title: widget.edit ? 'Trim and choose a cover' : 'Video',
+      child: body,
     );
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'api.dart';
 
@@ -46,15 +48,17 @@ class Frame extends StatelessWidget {
       {super.key,
       required this.title,
       required this.child,
+      this.titleWidget,
       this.actions,
       this.fab});
   final String title;
+  final Widget? titleWidget;
   final Widget child;
   final List<Widget>? actions;
   final Widget? fab;
   @override
   Widget build(BuildContext c) => Scaffold(
-      appBar: AppBar(title: Text(title), actions: actions),
+      appBar: AppBar(title: titleWidget ?? Text(title), actions: actions),
       body: SafeArea(
           child: Center(
               child: ConstrainedBox(
@@ -88,6 +92,56 @@ class Avatar extends StatelessWidget {
           : name.replaceAll('@', '').characters.first.toUpperCase()));
 }
 
+class PhotoAvatar extends StatefulWidget {
+  const PhotoAvatar({super.key, required this.api, required this.person, this.size = 40});
+  final SankofaApi api;
+  final Json person;
+  final double size;
+
+  @override
+  State<PhotoAvatar> createState() => _PhotoAvatarState();
+}
+
+class _PhotoAvatarState extends State<PhotoAvatar> {
+  String? get url => widget.person['avatar_url'] as String?;
+  Future<Uint8List>? photo;
+
+  void fetch() {
+    final path = url;
+    photo = path == null || path.isEmpty ? null : widget.api.download(path);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    fetch();
+  }
+
+  @override
+  void didUpdateWidget(covariant PhotoAvatar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.person['avatar_url'] != url || oldWidget.api != widget.api) fetch();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Avatar(personName(widget.person));
+    return SizedBox.square(
+      dimension: widget.size,
+      child: ClipOval(
+        child: photo == null ? fallback : FutureBuilder<Uint8List>(
+          key: ValueKey(url),
+          future: photo,
+          builder: (context, image) => image.hasData
+              ? Image.memory(image.data!, fit: BoxFit.cover, cacheWidth: (widget.size * 3).round(),
+                  errorBuilder: (_, __, ___) => fallback)
+              : fallback,
+        ),
+      ),
+    );
+  }
+}
+
 class Empty extends StatelessWidget {
   const Empty(this.title, this.message, {super.key});
   final String title, message;
@@ -112,6 +166,8 @@ class PageList extends StatefulWidget {
       required this.path,
       required this.tile,
       this.header,
+      this.onItemsLoaded,
+      this.latestAtBottom = false,
       this.empty = 'Nothing here yet',
       this.hint = 'New items will appear here.',
       this.olderFirst = false});
@@ -119,7 +175,8 @@ class PageList extends StatefulWidget {
   final String path, empty, hint;
   final Widget Function(Json, VoidCallback) tile;
   final Widget? header;
-  final bool olderFirst;
+  final bool olderFirst, latestAtBottom;
+  final void Function(List<Json>)? onItemsLoaded;
   @override
   State<PageList> createState() => PageListState();
 }
@@ -167,13 +224,16 @@ class PageListState extends State<PageList> {
         refreshed = widget.olderFirst ? [...extra, ...refreshed] : [...refreshed, ...extra];
         following = obj(d)['next'];
       }
-      if (mounted && gen == generation)
+      if (mounted && gen == generation) {
+        final readIds = items.where((m) => m['status'] == 'read').map((m) => m['id']).toSet();
         setState(() {
-          items = refreshed;
+          items = refreshed.map((m) => readIds.contains(m['id']) ? {...m, 'status': 'read'} : m).toList();
           next = following;
           error = null;
           loading = false;
         });
+        widget.onItemsLoaded?.call(items);
+      }
     } catch (e) {
       if (mounted && gen == generation)
         setState(() {
@@ -191,7 +251,8 @@ class PageListState extends State<PageList> {
           type == 'chat.reaction') {
         final index = items.indexWhere((m) => m['id'] == payload['id']);
         if (index >= 0) {
-          items[index] = payload;
+          items[index] = items[index]['status'] == 'read'
+              ? {...payload, 'status': 'read'} : payload;
         } else if (type == 'chat.message') {
           items.add(payload);
         }
@@ -225,7 +286,7 @@ class PageListState extends State<PageList> {
     final gen = generation;
     try {
       final d = await widget.api.request(next!);
-      if (mounted && gen == generation)
+      if (mounted && gen == generation) {
         setState(() {
           final extra = rows(d)
               .where((r) => !items.any((i) => i['id'] == r['id']))
@@ -234,6 +295,8 @@ class PageListState extends State<PageList> {
               widget.olderFirst ? [...extra, ...items] : [...items, ...extra];
           next = obj(d)['next'];
         });
+        widget.onItemsLoaded?.call(items);
+      }
     } catch (e) {
       if (mounted) notice(context, e);
     } finally {
@@ -247,9 +310,14 @@ class PageListState extends State<PageList> {
       : RefreshIndicator(
           onRefresh: reload,
           child: ListView(
+              reverse: widget.latestAtBottom,
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 90),
               physics: const AlwaysScrollableScrollPhysics(),
-              children: [
+              children: displayChildren(),
+          ));
+
+  List<Widget> displayChildren() {
+    final children = <Widget>[
                 if (widget.header != null) widget.header!,
                 if (error != null) ...[
                   Note(error!),
@@ -266,7 +334,9 @@ class PageListState extends State<PageList> {
                   OutlinedButton(
                       onPressed: busy ? null : more,
                       child: Text(busy ? 'Loading…' : 'Load more'))
-              ]));
+              ];
+    return widget.latestAtBottom ? children.reversed.toList() : children;
+  }
 }
 
 class Field {

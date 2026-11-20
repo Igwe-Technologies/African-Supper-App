@@ -142,6 +142,8 @@ class PostViewSet(PublishViewMixin, OwnedViewSet):
         posts = visible_posts(user).select_related("author__profile").prefetch_related("media")
         if self.action != "list":
             return posts
+        if self.request.query_params.get("media") == "video":
+            posts = posts.filter(media__kind="video")
         profile = self.request.query_params.get("profile")
         mode = self.request.query_params.get("feed", "discover")
         if profile:
@@ -321,11 +323,11 @@ class StoryViewSet(PublishViewMixin, OwnedViewSet):
     serializer_class = StorySerializer
 
     def get_queryset(self):
+        stories = visible_stories(self.request.user)
+        if self.action == "list" and self.request.query_params.get("media") == "video":
+            stories = stories.filter(media__kind="video")
         return (
-            visible_stories(self.request.user)
-            .select_related("owner__profile")
-            .prefetch_related("media")
-            .order_by("-created_at", "-id")
+            stories.select_related("owner__profile").prefetch_related("media").order_by("-created_at", "-id")
         )
 
     def perform_create(self, serializer):

@@ -6,6 +6,7 @@ the privacy-enforcement approach (row-level checks here, not just
 """
 
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -65,7 +66,13 @@ class MeProfileView(APIView):
         profile = _get_or_create_profile(request.user)
         serializer = MyProfileUpdateSerializer(profile, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
-        serializer.save()
+        try:
+            with transaction.atomic():
+                serializer.save()
+        except IntegrityError:
+            if "username" not in serializer.validated_data:
+                raise
+            return Response({"username": ["This username is already taken."]}, status=400)
         out = MyProfileSerializer(profile, context={"request": request})
         return Response(out.data)
 
@@ -150,7 +157,7 @@ class AvatarView(APIView):
         if profile.avatar:
             profile.avatar.delete(save=False)
         profile.avatar = file_obj
-        profile.save(update_fields=["avatar"])
+        profile.save(update_fields=["avatar", "updated_at"])
         out = MyProfileSerializer(profile, context={"request": request})
         return Response(out.data)
 
@@ -159,7 +166,7 @@ class AvatarView(APIView):
         if profile.avatar:
             profile.avatar.delete(save=False)
             profile.avatar = None
-            profile.save(update_fields=["avatar"])
+            profile.save(update_fields=["avatar", "updated_at"])
         out = MyProfileSerializer(profile, context={"request": request})
         return Response(out.data)
 

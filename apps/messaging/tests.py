@@ -271,6 +271,62 @@ class MessageEndpointTests(MessagingTestCase):
         self.assertEqual(response.data["marked_read"], [sent["id"]])
         self.assertTrue(MessageStatus.objects.get(message_id=sent["id"]).read_at is not None)
 
+    def test_read_receipts_affect_only_selected_incoming_messages(self):
+        older = self._send("older").data
+        seen = self._send("shown on screen").data
+        self.client.force_authenticate(self.u2)
+        own = self._send("outgoing").data
+        url = reverse("messaging:mark-read", args=[self.conv.id])
+        ids = [seen["id"], own["id"]]
+
+        first = self.client.post(url, {"message_ids": ids}, format="json")
+        repeat = self.client.post(url, {"message_ids": ids}, format="json")
+        self.assertEqual(first.data["marked_read"], [seen["id"]])
+        self.assertEqual(repeat.data["marked_read"], [])
+        self.assertIsNone(MessageStatus.objects.get(message_id=older["id"]).read_at)
+        self.assertIsNone(MessageStatus.objects.get(message_id=own["id"]).read_at)
+
+    def test_clear_chat_hides_history_only_for_the_user_who_cleared_it(self):
+        older = self._send("older private text").data
+        conversation = reverse("messaging:conversation-detail", args=[self.conv.id])
+        conversations = reverse("messaging:conversation-list-create")
+        messages = reverse("messaging:message-list-create", args=[self.conv.id])
+        self.client.force_authenticate(self.u2)
+
+        self.assertEqual(self.client.delete(conversation).status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(self.client.get(conversations).data, [])
+        self.assertEqual(self.client.get(messages).data["results"], [])
+        self.assertEqual(
+            self.client.get(reverse("messaging:message-detail", args=[older["id"]])).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        self.assertEqual(
+            self.client.post(reverse("messaging:mark-read", args=[self.conv.id])).data["marked_read"], []
+        )
+
+        self.client.force_authenticate(self.u1)
+        self.assertEqual(self.client.get(messages).data["results"][0]["id"], older["id"])
+        new = self._send("new message", reply_to=older["id"]).data
+        self.client.force_authenticate(self.u2)
+        self.assertEqual(self.client.get(conversations).data[0]["id"], str(self.conv.id))
+        results = self.client.get(messages).data["results"]
+        self.assertEqual([message["id"] for message in results], [new["id"]])
+        self.assertIsNone(results[0]["reply_to"])
+
+    def test_chat_avatar_follows_profile_photo_visibility(self):
+        profile = self.u2.profile
+        profile.avatar = "avatars/example.png"
+        profile.profile_visibility = PrivacyLevel.NOBODY
+        profile.save(update_fields=["avatar", "profile_visibility"])
+        url = reverse("messaging:conversation-detail", args=[self.conv.id])
+
+        self.assertIsNone(self.client.get(url).data["other_participant"]["avatar_url"])
+        profile.profile_visibility = PrivacyLevel.EVERYBODY
+        profile.save(update_fields=["profile_visibility"])
+        self.assertIn(
+            f"/profiles/{self.u2.id}/avatar/", self.client.get(url).data["other_participant"]["avatar_url"]
+        )
+
 
 # ---------------------------------------------------------------------------
 # Attachments

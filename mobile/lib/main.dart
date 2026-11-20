@@ -67,7 +67,7 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
   }
 
   void openPendingPost() {
-    if (!mounted || restoring || restoreError != null || !api.signedIn || pendingPost == null) return;
+    if (!mounted || restoring || restoreError != null || !api.signedIn || api.profileSetupPending || pendingPost == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final id = pendingPost;
       final navigator = nav.currentState;
@@ -134,7 +134,9 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
                   FilledButton(onPressed: restore, child: const Text('Try again')),
                 ],
               ]))))
-          : api.signedIn ? HomePage(api: api) : LoginPage(api: api));
+          : api.signedIn
+              ? (api.profileSetupPending ? ProfileSetupPage(api: api) : HomePage(api: api))
+              : LoginPage(api: api));
 }
 
 class HomePage extends StatefulWidget {

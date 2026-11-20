@@ -200,9 +200,24 @@ class MessagingConsumer(AsyncJsonWebsocketConsumer):
         if not await self._session_valid():
             await self.close(code=4001)
             return
-        ids = event.get("payload", {}).get("message_ids", [])
-        if ids and await self._serialize_message(ids[0]) is not None:
-            await self.send_json(event)
+        payload = event.get("payload", {})
+        if payload.get("user_id") == str(self.user.id):
+            return
+        ids = payload.get("message_ids", [])
+        visible = await self._visible_sent_status_ids(ids)
+        if visible:
+            await self.send_json({"type": "chat.status", "payload": {**payload, "message_ids": visible}})
+
+    @database_sync_to_async
+    def _visible_sent_status_ids(self, ids):
+        from .history import visible_messages
+        from .models import Message
+        from .permissions import conversation_is_blocked
+
+        messages = visible_messages(
+            Message.objects.filter(id__in=ids, sender_id=self.user.id, is_deleted=False), self.user.id
+        ).select_related("conversation")
+        return [str(message.id) for message in messages if not conversation_is_blocked(message.conversation)]
 
     async def chat_presence(self, event):
         if await self._session_valid() and await self._can_see_presence(event["payload"]["user_id"]):
@@ -302,7 +317,13 @@ class MessagingConsumer(AsyncJsonWebsocketConsumer):
 
         reply_to = None
         if reply_to_id:
-            reply_to = Message.objects.filter(id=reply_to_id, conversation=conversation).first()
+            from .history import visible_messages
+
+            reply_to = (
+                visible_messages(conversation.messages.all(), self.user.id).filter(pk=reply_to_id).first()
+            )
+            if reply_to is None:
+                return None
 
         message = Message.objects.create(
             conversation=conversation,
@@ -319,35 +340,15 @@ class MessagingConsumer(AsyncJsonWebsocketConsumer):
 
     @database_sync_to_async
     def _mark_messages_read(self, conversation_id, message_ids):
-        from django.utils import timezone as tz
-
-        from .models import Conversation, MessageStatus
+        from .history import mark_read
+        from .models import Conversation
         from .permissions import ensure_conversation_participant
 
-        try:
-            conversation = Conversation.objects.get(id=conversation_id)
-        except Conversation.DoesNotExist:
+        conversation = Conversation.objects.filter(id=conversation_id).first()
+        if not conversation:
             return []
-        try:
-            ensure_conversation_participant(conversation, self.user.id)
-        except Exception:
-            return []
-
-        now = tz.now()
-        statuses = MessageStatus.objects.filter(
-            message_id__in=message_ids,
-            message__conversation=conversation,
-            recipient_id=self.user.id,
-            read_at__isnull=True,
-        )
-        updated = []
-        for message_status in statuses:
-            message_status.read_at = now
-            if not message_status.delivered_at:
-                message_status.delivered_at = now
-            message_status.save(update_fields=["read_at", "delivered_at"])
-            updated.append(str(message_status.message_id))
-        return updated
+        ensure_conversation_participant(conversation, self.user.id)
+        return mark_read(conversation, self.user.id, message_ids)
 
     @database_sync_to_async
     def _allow_frame(self):
@@ -371,17 +372,20 @@ class MessagingConsumer(AsyncJsonWebsocketConsumer):
     def _serialize_message(self, message_id):
         from types import SimpleNamespace
 
+        from .history import visible_messages
         from .models import Message
         from .permissions import ensure_conversation_participant, is_blocked_either_direction
         from .serializers import MessageSerializer
 
-        message = Message.objects.select_related("conversation").filter(pk=message_id).first()
+        message = (
+            visible_messages(Message.objects.select_related("conversation"), self.user.id)
+            .filter(pk=message_id)
+            .first()
+        )
         if not message:
             return None
         ensure_conversation_participant(message.conversation, self.user.id)
         if is_blocked_either_direction(self.user.id, message.conversation.other_user_id(self.user.id)):
-            return None
-        if message.deleted_for.filter(user_id=self.user.id).exists():
             return None
         request = SimpleNamespace(user=self.user, build_absolute_uri=lambda url: url)
         return MessageSerializer(message, context={"request": request}).data

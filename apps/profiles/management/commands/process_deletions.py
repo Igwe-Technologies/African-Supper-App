@@ -10,7 +10,7 @@ from apps.calls.models import Call
 from apps.contacts.models import Contact
 from apps.groups.models import Group, GroupMessage, Membership
 from apps.marketplace.models import Listing
-from apps.messaging.models import Message
+from apps.messaging.models import ConversationClear, Message
 from apps.moderation.models import Report
 from apps.notifications.models import Notification, Reminder
 from apps.profiles.models import BlockedUser, DeletionRequest, Profile
@@ -38,6 +38,7 @@ class Command(BaseCommand):
                     msg.soft_delete()
                 for model, field in [
                     (Profile, "user"),
+                    (ConversationClear, "user"),
                     (Device, "user"),
                     (OTPCode, "user"),
                     (Post, "author"),

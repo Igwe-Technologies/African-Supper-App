@@ -3,7 +3,8 @@ from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import NotFound
 from rest_framework.views import APIView
 
-from .models import Attachment
+from .history import visible_messages
+from .models import Attachment, Message
 from .permissions import ensure_conversation_participant
 
 
@@ -14,7 +15,10 @@ class AttachmentDownloadView(APIView):
         )
         message = attachment.message
         ensure_conversation_participant(message.conversation, request.user.id)
-        if message.is_deleted or message.deleted_for.filter(user=request.user).exists():
+        if (
+            message.is_deleted
+            or not visible_messages(Message.objects.filter(pk=message.pk), request.user.id).exists()
+        ):
             raise NotFound()
         file = attachment.thumbnail if request.query_params.get("thumbnail") == "true" else attachment.file
         if not file:

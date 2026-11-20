@@ -50,6 +50,30 @@ class _ChatsState extends State<ChatsPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
+  Future<void> chatOptions(Json conversation, Json person) async {
+    final id = conversation['id'] as String;
+    final option = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(leading: const Icon(Icons.add_alarm), title: const Text('Set a reminder'),
+          onTap: () => Navigator.pop(context, 'reminder')),
+        ListTile(leading: const Icon(Icons.delete_outline), title: const Text('Delete chat'),
+          onTap: () => Navigator.pop(context, 'delete')),
+      ])),
+    );
+    if (!mounted) return;
+    if (option == 'reminder') {
+      await remindAbout(context, widget.api, 'chat', id);
+    } else if (option == 'delete' && await confirm(context, 'Delete chat with ${personName(person)}?',
+        'This clears the chat from your account. The other person keeps their copy.')) {
+      if (!mounted) return;
+      await attempt(context, () async {
+        await widget.api.request('messaging/conversations/$id/', method: 'DELETE');
+        await list.currentState?.reload();
+      });
+    }
+  }
+
   final list = GlobalKey<PageListState>();
   @override
   Widget build(BuildContext c) => Stack(children: [
@@ -64,9 +88,9 @@ class _ChatsState extends State<ChatsPage> with WidgetsBindingObserver {
                   last = obj(p['last_message']);
               return Card(
                   child: ListTile(
-                      onLongPress: () => remindAbout(c, widget.api, 'chat', p['id']),
+                      onLongPress: () => chatOptions(p, person),
                       contentPadding: const EdgeInsets.all(16),
-                      leading: Avatar(personName(person)),
+                      leading: PhotoAvatar(key: ValueKey(person['user_id']), api: widget.api, person: person),
                       title: Text(personName(person),
                           style: const TextStyle(fontWeight: FontWeight.bold)),
                       subtitle: Text(
@@ -128,7 +152,57 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
   Timer? timer;
   bool sending = false, refreshing = false, foreground = true;
   Json? reply;
-  Json peerPresence = {};
+  late Json chatPerson = widget.person ?? {};
+  Json? peerPresence;
+  final submittedReadIds = <String>{};
+  bool sendingReceipts = false;
+
+  bool get isActiveChat => mounted && foreground && widget.api.signedIn &&
+      (ModalRoute.of(context)?.isCurrent ?? false);
+
+  void queueReceipts() {
+    if (widget.group || !mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(markVisibleRead()));
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  Future<void> markVisibleRead() async {
+    if (widget.group || !isActiveChat || sendingReceipts) return;
+    final items = list.currentState?.items ?? [];
+    final ids = items.where((item) => item['is_mine'] == false && item['is_deleted'] != true)
+        .map((item) => item['id']).whereType<String>()
+        .where((id) => !submittedReadIds.contains(id)).take(100).toList();
+    if (ids.isEmpty) return;
+    sendingReceipts = true;
+    try {
+      await widget.api.request('messaging/conversations/${widget.id}/read/',
+          method: 'POST', data: {'message_ids': ids});
+      submittedReadIds.addAll(ids);
+      queueReceipts();
+    } catch (_) {
+      // Keep the IDs eligible for retry on the next successful refresh.
+    } finally {
+      sendingReceipts = false;
+    }
+  }
+
+  Future<void> loadPeer() async {
+    if (widget.group || !isActiveChat) return;
+    try {
+      if (chatPerson['user_id'] == null) {
+        final conversation = obj(await widget.api.request('messaging/conversations/${widget.id}/'));
+        if (!mounted) return;
+        setState(() => chatPerson = obj(conversation['other_participant']));
+      }
+      final id = chatPerson['user_id'];
+      if (id == null) return;
+      final profile = obj(await widget.api.request('profiles/$id/'));
+      if (mounted) setState(() => peerPresence = profile);
+    } catch (_) {
+      if (mounted) setState(() => peerPresence = {});
+    }
+  }
+
   WebSocketChannel? socket;
   StreamSubscription<dynamic>? socketSubscription;
   bool connecting = false, connected = false, peerTyping = false;
@@ -163,6 +237,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
             });
           } else {
             list.currentState?.messageEvent('${event['type']}', payload);
+            if (event['type'] == 'chat.message' && isActiveChat) queueReceipts();
           }
         } catch (_) {
           /* Ignore malformed frames without logging private data. */
@@ -211,6 +286,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     connectSocket();
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(loadPeer()));
     timer = Timer.periodic(const Duration(seconds: 8), (_) => refresh());
   }
 
@@ -247,12 +323,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
     refreshing = true;
     try {
       await list.currentState?.reload(preserveHistory: true);
-      if (!widget.group && widget.person?['user_id'] != null) {
-        final profile = obj(await widget.api.request('profiles/${widget.person!['user_id']}/'));
-        if (mounted) setState(() => peerPresence = profile);
-      }
-    } catch (_) { /* A hidden or unavailable profile must not reveal presence. */
-      if (mounted) setState(() => peerPresence = {});
+      await loadPeer();
     } finally {
       refreshing = false;
     }
@@ -513,7 +584,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                       fontStyle:
                           deleted ? FontStyle.italic : FontStyle.normal)),
               Text(
-                  '${dateLabel(m['created_at'])}${m['edited_at'] != null ? ' · edited' : ''}${mine && !widget.group ? ' · ${m['status'] ?? 'sent'}' : ''}',
+                  '${dateLabel(m['created_at'])}${m['edited_at'] != null ? ' · edited' : ''}${mine && !widget.group ? ' · ${m['status'] == 'read' ? 'Seen' : m['status'] ?? 'sent'}' : ''}',
                   style: const TextStyle(fontSize: 10, color: Colors.black54)),
               if (!deleted)
                 Wrap(children: [
@@ -536,14 +607,19 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext c) => Frame(
       title: widget.title,
+      titleWidget: widget.group ? null : Row(children: [
+        PhotoAvatar(api: widget.api, person: { ...chatPerson, if (peerPresence != null) 'avatar_url': peerPresence?['avatar_url'] }, size: 34),
+        const SizedBox(width: 10),
+        Flexible(child: Text(widget.title, overflow: TextOverflow.ellipsis)),
+      ]),
       actions: [
         IconButton(tooltip: 'Remind me to follow up', icon: const Icon(Icons.add_alarm),
           onPressed: () => remindAbout(c, widget.api, widget.group ? 'group' : 'chat', widget.id)),
-        if (widget.person != null)
+        if (chatPerson['user_id'] is String)
           IconButton(
               tooltip: 'View profile',
               onPressed: () => go(c,
-                  PersonPage(api: widget.api, id: widget.person!['user_id'])),
+                  PersonPage(api: widget.api, id: chatPerson['user_id'])),
               icon: const Icon(Icons.person_outline)),
         if (!widget.group)
           IconButton(
@@ -572,19 +648,10 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                 empty: 'Start with hello',
                 hint: 'Messages will appear here.',
                 tile: bubble,
-                header: widget.group
-                    ? null
-                    : TextButton.icon(
-                        onPressed: () => attempt(c, () async {
-                              await widget.api.request(
-                                  'messaging/conversations/${widget.id}/read/',
-                                  method: 'POST');
-                              await list.currentState?.reload();
-                            }),
-                        icon: const Icon(Icons.done_all),
-                        label: const Text('Mark conversation read')))),
-        if (!widget.group && (peerPresence['is_online'] == true || peerPresence['last_seen_at'] != null))
-          Text(peerPresence['is_online'] == true ? 'Online' : 'Last seen ${dateLabel(peerPresence['last_seen_at'])}', style: const TextStyle(fontSize: 12, color: AppColors.secondary)),
+                latestAtBottom: !widget.group,
+                onItemsLoaded: (_) => queueReceipts())),
+        if (!widget.group && (peerPresence?['is_online'] == true || peerPresence?['last_seen_at'] != null))
+          Text(peerPresence?['is_online'] == true ? 'Online' : 'Last seen ${dateLabel(peerPresence?['last_seen_at'])}', style: const TextStyle(fontSize: 12, color: AppColors.secondary)),
         if (reply != null)
           ListTile(
               title: Text('Replying: ${reply!['body']}',

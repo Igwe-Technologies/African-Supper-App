@@ -17,9 +17,10 @@ from __future__ import annotations
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Exists, F, OuterRef, Q, Subquery
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from rest_framework import serializers as validation
 from rest_framework import status
 from rest_framework.pagination import CursorPagination
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -29,7 +30,16 @@ from rest_framework.views import APIView
 
 from apps.authentication.permissions import IsAccountActive
 
-from .models import Attachment, Conversation, Message, MessageReaction, MessageStatus, MessageType
+from .history import mark_read, visible_messages
+from .models import (
+    Attachment,
+    Conversation,
+    ConversationClear,
+    Message,
+    MessageReaction,
+    MessageStatus,
+    MessageType,
+)
 from .permissions import ensure_can_message, ensure_conversation_participant
 from .realtime import (
     broadcast_message_deleted,
@@ -73,10 +83,20 @@ class ConversationListView(APIView):
     permission_classes = [IsAuthenticated, IsAccountActive]
 
     def get(self, request):
+        user_id = request.user.id
+        cleared = ConversationClear.objects.filter(conversation_id=OuterRef("pk"), user_id=user_id)
+        latest = visible_messages(Message.objects.filter(conversation_id=OuterRef("pk")), user_id).order_by(
+            "-created_at", "-id"
+        )
         conversations = (
             Conversation.objects.filter(Q(user_a=request.user) | Q(user_b=request.user))
-            .select_related("user_a", "user_b")
-            .order_by("-last_message_at", "-created_at")
+            .select_related("user_a__profile", "user_b__profile")
+            .annotate(
+                cleared_for_viewer=Exists(cleared),
+                visible_message_at=Subquery(latest.values("created_at")[:1]),
+            )
+            .filter(Q(cleared_for_viewer=False) | Q(visible_message_at__isnull=False))
+            .order_by(F("visible_message_at").desc(nulls_last=True), "-created_at")
         )
         serializer = ConversationSerializer(conversations, many=True, context={"request": request})
         return Response(serializer.data)
@@ -101,6 +121,15 @@ class ConversationDetailView(APIView):
         serializer = ConversationSerializer(conversation, context={"request": request})
         return Response(serializer.data)
 
+    @transaction.atomic
+    def delete(self, request, conversation_id):
+        conversation = get_object_or_404(Conversation.objects.select_for_update(), id=conversation_id)
+        ensure_conversation_participant(conversation, request.user.id)
+        ConversationClear.objects.update_or_create(
+            conversation=conversation, user=request.user, defaults={"cleared_at": timezone.now()}
+        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
 
 class MessageListView(APIView):
     """GET /messaging/conversations/{id}/messages/ - paginated message
@@ -118,8 +147,8 @@ class MessageListView(APIView):
         ensure_conversation_participant(conversation, request.user.id)
 
         messages = (
-            conversation.messages.exclude(deleted_for__user_id=request.user.id)
-            .select_related("sender", "attachment", "reply_to")
+            visible_messages(conversation.messages.all(), request.user.id)
+            .select_related("sender__profile", "attachment", "reply_to")
             .prefetch_related("reactions", "statuses")
             .order_by("-created_at")
         )
@@ -141,7 +170,9 @@ class MessageListView(APIView):
 
         reply_to = None
         if data.get("reply_to"):
-            reply_to = get_object_or_404(Message, id=data["reply_to"], conversation=conversation)
+            reply_to = get_object_or_404(
+                visible_messages(conversation.messages.all(), request.user.id), id=data["reply_to"]
+            )
 
         message = Message.objects.create(
             conversation=conversation,
@@ -280,6 +311,7 @@ class MessageDetailView(APIView):
     def patch(self, request, message_id):
         message = get_object_or_404(Message, id=message_id)
         ensure_conversation_participant(message.conversation, request.user.id)
+        get_object_or_404(visible_messages(Message.objects.all(), request.user.id), pk=message.pk)
         if str(message.sender_id) != str(request.user.id):
             return Response(
                 {"detail": "You can only edit your own messages."}, status=status.HTTP_403_FORBIDDEN
@@ -304,6 +336,7 @@ class MessageDetailView(APIView):
     def delete(self, request, message_id):
         message = get_object_or_404(Message, id=message_id)
         ensure_conversation_participant(message.conversation, request.user.id)
+        get_object_or_404(visible_messages(Message.objects.all(), request.user.id), pk=message.pk)
 
         for_me_only = str(request.query_params.get("for_me", "")).lower() == "true"
         if for_me_only:
@@ -335,6 +368,7 @@ class MessageReplyView(APIView):
         original = get_object_or_404(Message, id=message_id)
         conversation = original.conversation
         ensure_conversation_participant(conversation, request.user.id)
+        get_object_or_404(visible_messages(Message.objects.all(), request.user.id), pk=original.pk)
         other_id = conversation.other_user_id(request.user.id)
         ensure_can_message(request.user.id, other_id)
 
@@ -370,6 +404,7 @@ class MessageForwardView(APIView):
     def post(self, request, message_id):
         original = get_object_or_404(Message, id=message_id)
         ensure_conversation_participant(original.conversation, request.user.id)
+        get_object_or_404(visible_messages(Message.objects.all(), request.user.id), pk=original.pk)
         if original.is_deleted:
             return Response(
                 {"detail": "Cannot forward a deleted message."}, status=status.HTTP_400_BAD_REQUEST
@@ -431,6 +466,7 @@ class ReactionView(APIView):
     def post(self, request, message_id):
         message = get_object_or_404(Message, id=message_id)
         ensure_conversation_participant(message.conversation, request.user.id)
+        get_object_or_404(visible_messages(Message.objects.all(), request.user.id), pk=message.pk)
         if message.is_deleted:
             return Response(
                 {"detail": "Cannot react to a deleted message."}, status=status.HTTP_400_BAD_REQUEST
@@ -450,6 +486,7 @@ class ReactionView(APIView):
     def delete(self, request, message_id):
         message = get_object_or_404(Message, id=message_id)
         ensure_conversation_participant(message.conversation, request.user.id)
+        get_object_or_404(visible_messages(Message.objects.all(), request.user.id), pk=message.pk)
         MessageReaction.objects.filter(message=message, user=request.user).delete()
         payload = MessageSerializer(message, context={"request": request}).data
         broadcast_message_reaction(message.conversation, payload)
@@ -469,23 +506,17 @@ class MarkReadView(APIView):
         conversation = get_object_or_404(Conversation, id=conversation_id)
         ensure_conversation_participant(conversation, request.user.id)
 
-        now = timezone.now()
-        statuses = MessageStatus.objects.filter(
-            message__conversation=conversation,
-            recipient=request.user,
-            read_at__isnull=True,
-        ).select_related("message")
-        updated_message_ids = []
-        for message_status in statuses:
-            message_status.read_at = now
-            if not message_status.delivered_at:
-                message_status.delivered_at = now
-            message_status.save(update_fields=["read_at", "delivered_at"])
-            updated_message_ids.append(str(message_status.message_id))
-
-        if updated_message_ids:
-            broadcast_status_update(conversation, updated_message_ids, "read", reader_id=str(request.user.id))
-        return Response({"marked_read": updated_message_ids})
+        message_ids = None
+        if "message_ids" in request.data:
+            message_ids = validation.ListField(child=validation.UUIDField(), max_length=100).run_validation(
+                request.data["message_ids"]
+            )
+        updated = mark_read(conversation, request.user.id, message_ids)
+        for offset in range(0, len(updated), 100):
+            broadcast_status_update(
+                conversation, updated[offset : offset + 100], "read", reader_id=str(request.user.id)
+            )
+        return Response({"marked_read": updated})
 
 
 class MessageSearchView(APIView):
@@ -505,13 +536,15 @@ class MessageSearchView(APIView):
             )
 
         messages = (
-            Message.objects.filter(
-                Q(conversation__user_a=request.user) | Q(conversation__user_b=request.user),
-                body__icontains=query,
-                is_deleted=False,
+            visible_messages(
+                Message.objects.filter(
+                    Q(conversation__user_a=request.user) | Q(conversation__user_b=request.user),
+                    body__icontains=query,
+                    is_deleted=False,
+                ),
+                request.user.id,
             )
-            .exclude(deleted_for__user_id=request.user.id)
-            .select_related("sender", "conversation")
+            .select_related("sender__profile", "conversation")
             .order_by("-created_at")
         )
 

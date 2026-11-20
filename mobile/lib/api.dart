@@ -33,11 +33,26 @@ class SankofaApi extends ChangeNotifier {
   String deviceId = const Uuid().v4();
   final SessionStore _store;
   Future<void> _storageQueue = Future.value();
+  bool _profileSetupPending = false;
+  bool get profileSetupPending => _profileSetupPending;
+
+  Future<void> finishProfileSetup() async {
+    final generation = _sessionGeneration;
+    _profileSetupPending = false;
+    try {
+      await _saveSession();
+    } catch (_) {
+      if (generation == _sessionGeneration) _profileSetupPending = true;
+      rethrow;
+    }
+    if (generation == _sessionGeneration) notifyListeners();
+  }
   String get _storageKey => 'sankofa.session.v1.${resolve("")}';
 
   Future<void> _saveSession() {
     final value = _refresh == null ? null : jsonEncode({
       "refresh": _refresh, "device_id": deviceId,
+      if (_profileSetupPending) "profile_setup_pending": true,
       if (_refreshRequestId != null) "refresh_request_id": _refreshRequestId,
     });
     final operation = _storageQueue.then((_) => value == null
@@ -57,6 +72,7 @@ class SankofaApi extends ChangeNotifier {
           data["device_id"] is! String || (data["device_id"] as String).isEmpty) {
         throw const FormatException();
       }
+      _profileSetupPending = data["profile_setup_pending"] == true;
       _refresh = data["refresh"];
       deviceId = data["device_id"];
       _refreshRequestId = data["refresh_request_id"] is String ? data["refresh_request_id"] : null;
@@ -218,7 +234,7 @@ class SankofaApi extends ChangeNotifier {
     }
   }
 
-  Future<void> authenticate(String path, Json fields) async {
+  Future<void> authenticate(String path, Json fields, {bool newAccount = false}) async {
     final data = await request(path,
         method: 'POST', data: {...fields, ...device}, auth: false);
     _sessionGeneration++;
@@ -226,6 +242,7 @@ class SankofaApi extends ChangeNotifier {
     _access = data['access'];
     _refresh = data['refresh'];
     _refreshRequestId = null;
+    _profileSetupPending = newAccount;
     try {
       await _saveSession();
       if (generation != _sessionGeneration) throw ApiException('Your session ended.');
@@ -254,6 +271,7 @@ class SankofaApi extends ChangeNotifier {
     _access = null;
     _refresh = null;
     _refreshRequestId = null;
+    _profileSetupPending = false;
     me = {};
     countries = [];
     final deleted = _saveSession();

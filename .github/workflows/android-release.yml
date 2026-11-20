@@ -1,7 +1,7 @@
 name: Signed Android test release
 on:
   push:
-    branches: [feat/community-media]
+    branches: [feat/chat-video-experience, feat/connected-frontend]
     paths:
       - mobile/**
       - tools/android_brand.py
