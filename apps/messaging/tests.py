@@ -297,7 +297,9 @@ class MessageEndpointTests(MessagingTestCase):
         self.assertEqual(self.client.get(conversations).data, [])
         self.assertEqual(self.client.get(messages).data["results"], [])
         self.assertEqual(
-            self.client.get(reverse("messaging:message-detail", args=[older["id"]])).status_code,
+            self.client.patch(
+                reverse("messaging:message-detail", args=[older["id"]]), {"body": "Hidden message"}
+            ).status_code,
             status.HTTP_404_NOT_FOUND,
         )
         self.assertEqual(
@@ -311,7 +313,7 @@ class MessageEndpointTests(MessagingTestCase):
         self.assertEqual(self.client.get(conversations).data[0]["id"], str(self.conv.id))
         results = self.client.get(messages).data["results"]
         self.assertEqual([message["id"] for message in results], [new["id"]])
-        self.assertIsNone(results[0]["reply_to"])
+        self.assertEqual(results[0]["reply_to"], {"id": older["id"], "deleted": True})
 
     def test_chat_avatar_follows_profile_photo_visibility(self):
         profile = self.u2.profile
@@ -321,7 +323,7 @@ class MessageEndpointTests(MessagingTestCase):
         url = reverse("messaging:conversation-detail", args=[self.conv.id])
 
         self.assertIsNone(self.client.get(url).data["other_participant"]["avatar_url"])
-        profile.profile_visibility = PrivacyLevel.EVERYBODY
+        profile.profile_visibility = PrivacyLevel.EVERYONE
         profile.save(update_fields=["profile_visibility"])
         self.assertIn(
             f"/profiles/{self.u2.id}/avatar/", self.client.get(url).data["other_participant"]["avatar_url"]

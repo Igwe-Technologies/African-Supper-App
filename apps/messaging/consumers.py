@@ -217,7 +217,15 @@ class MessagingConsumer(AsyncJsonWebsocketConsumer):
         messages = visible_messages(
             Message.objects.filter(id__in=ids, sender_id=self.user.id, is_deleted=False), self.user.id
         ).select_related("conversation")
-        return [str(message.id) for message in messages if not conversation_is_blocked(message.conversation)]
+        visible = []
+        blocked = {}
+        for message in messages:
+            conversation_id = message.conversation_id
+            if conversation_id not in blocked:
+                blocked[conversation_id] = conversation_is_blocked(message.conversation)
+            if not blocked[conversation_id]:
+                visible.append(str(message.id))
+        return visible
 
     async def chat_presence(self, event):
         if await self._session_valid() and await self._can_see_presence(event["payload"]["user_id"]):

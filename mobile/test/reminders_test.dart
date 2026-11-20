@@ -17,6 +17,9 @@ void main() {
     await t.pumpAndSettle();
     await t.longPress(find.text('Friend'));
     await t.pumpAndSettle();
+    expect(find.text('Delete chat'), findsOneWidget);
+    await t.tap(find.text('Set a reminder'));
+    await t.pumpAndSettle();
     expect(find.text('Your reminder'), findsOneWidget);
     await t.ensureVisible(find.text('Save reminder'));
     await t.tap(find.text('Save reminder'));
@@ -25,6 +28,36 @@ void main() {
     expect(saved?['target_id'], 'chat-id');
     expect(saved?['title'], 'Follow up');
     expect(saved.toString(), isNot(contains('Sensitive original text')));
+    await t.pumpWidget(const SizedBox());
+    api.dispose();
+  });
+
+  testWidgets('chat deletion waits for confirmation and refreshes the list', (t) async {
+    var deleted = false;
+    final api = SankofaApi(
+      baseUrl: 'https://sankofa.test/api/v1/',
+      client: MockClient((request) async {
+        if (request.method == 'DELETE') {
+          expect(request.url.path, '/api/v1/messaging/conversations/chat-id/');
+          deleted = true;
+          return http.Response('', 204);
+        }
+        return http.Response(jsonEncode(deleted ? [] : [
+          {'id': 'chat-id', 'other_participant': {'user_id': 'peer', 'display_name': 'Friend'}},
+        ]), 200);
+      }),
+    );
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: ChatsPage(api: api))));
+    await t.pumpAndSettle();
+    await t.longPress(find.text('Friend'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Delete chat'));
+    await t.pumpAndSettle();
+    expect(deleted, isFalse);
+    await t.tap(find.text('Confirm'));
+    await t.pumpAndSettle();
+    expect(deleted, isTrue);
+    expect(find.text('Friend'), findsNothing);
     await t.pumpWidget(const SizedBox());
     api.dispose();
   });

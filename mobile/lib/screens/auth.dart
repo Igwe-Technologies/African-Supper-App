@@ -360,7 +360,7 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
     child: ListView(padding: const EdgeInsets.all(24), children: [
       const Note('Choose how your name appears and the @username people can search for. You can change both later.'),
       if (loading) const LinearProgressIndicator(),
-      TextField(controller: name, enabled: !busy && !loading, maxLength: 80,
+      TextField(controller: name, enabled: !busy && !loading, maxLength: 50,
         textCapitalization: TextCapitalization.words,
         decoration: const InputDecoration(labelText: 'Display name')),
       TextField(controller: username, enabled: !busy && !loading, maxLength: 20,

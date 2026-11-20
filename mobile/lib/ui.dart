@@ -272,7 +272,7 @@ class PageListState extends State<PageList> {
       } else if (type == 'chat.status') {
         final ids = payload['message_ids'] as List? ?? [];
         items = items
-            .map((m) => m['is_mine'] == true && ids.contains(m['id'])
+            .map((m) => m['is_mine'] == true && m['status'] != 'read' && ids.contains(m['id'])
                 ? {...m, 'status': payload['status']}
                 : m)
             .toList();
