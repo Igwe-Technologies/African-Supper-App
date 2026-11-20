@@ -50,6 +50,23 @@ class LaunchTests(APITestCase):
             self.client.post("/api/v1/auth/email/register/", data, format="json").status_code, 400
         )
 
+    def test_signup_can_skip_names_and_get_an_opaque_username(self):
+        self.client.force_authenticate(None)
+        response = self.client.post(
+            "/api/v1/auth/email/register/",
+            {
+                "email": "skip-names@example.test",
+                "password": PASSWORD,
+                "device_id": "launch",
+                "platform": "android",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        profile = get_user_model().objects.get(email="skip-names@example.test").profile
+        self.assertEqual(profile.display_name, "")
+        self.assertRegex(profile.username, r"^user[a-f0-9]{12}$")
+
     def test_weak_password_rejected(self):
         self.client.force_authenticate(None)
         r = self.client.post(

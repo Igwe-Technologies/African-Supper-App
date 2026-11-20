@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
-import '../community/clip.dart';
+import '../community/video_feed.dart';
 import '../community/composer.dart';
 import '../api.dart';
 import '../ui.dart';
@@ -119,7 +119,10 @@ class _CommunityState extends State<CommunityPage> {
       empty: stories ? 'No status updates yet' : 'No posts here yet',
       hint: stories ? 'Share a photo or a video with your contacts.' : 'Create a post and choose its audience.',
       tile: (p, reload) => PostCard(key: ValueKey(p['id']), api: widget.api,
-        post: p, story: stories, reload: reload),
+        post: p, story: stories, reload: reload, videoContext: () {
+          final page = list.currentState;
+          return (posts: page?.items ?? [p], next: page?.next);
+        }),
     )),
   ]);
 }
@@ -130,11 +133,13 @@ class PostCard extends StatefulWidget {
       required this.api,
       required this.post,
       required this.story,
-      required this.reload, this.detail = false});
+      required this.reload, this.detail = false, this.videoContext, this.videoPath});
   final SankofaApi api;
   final Json post;
   final bool story, detail;
   final VoidCallback reload;
+  final ({List<Json> posts, String? next}) Function()? videoContext;
+  final String? videoPath;
   @override
   State<PostCard> createState() => _PostState();
 }
@@ -153,6 +158,21 @@ class _PostState extends State<PostCard> {
       widget.reload();
     });
     if (mounted) setState(() => busy = false);
+  }
+
+  Future<void> openVideo() async {
+    final feed = widget.videoContext?.call();
+    final posts = feed?.posts ?? [p];
+    final fallback = widget.story ? 'stories/?media=video' : 'social/posts/?media=video';
+    await go(context, VideoFeedPage(
+      api: widget.api,
+      posts: posts.any((post) => post['id'] == id) ? List<Json>.of(posts) : [p, ...posts],
+      startId: id,
+      nextPage: feed == null ? (widget.videoPath ?? fallback) : feed.next,
+      onWatched: widget.story ? null : (postId, seconds) {
+        if (seconds > 0) unawaited(recordPostActivity(widget.api, postId, 'view', seconds: seconds));
+      },
+    ));
   }
 
   Future<void> openPost() async {
@@ -274,9 +294,7 @@ class _PostState extends State<PostCard> {
               if (media.isNotEmpty) CommunityMedia(
                 api: widget.api, media: media,
                 onPhoto: widget.story || widget.detail ? null : openPost,
-                onWatch: widget.story ? null : (seconds) {
-                  if (seconds > 0) unawaited(recordPostActivity(widget.api, id, 'view', seconds: seconds));
-                },
+                onVideo: openVideo,
               ),
               if ('${p['body'] ?? ''}'.isNotEmpty)
                 Padding(padding: const EdgeInsets.symmetric(vertical: 12),
@@ -371,11 +389,11 @@ class _CommentsState extends State<CommentsPage> {
 }
 
 class CommunityMedia extends StatefulWidget {
-  const CommunityMedia({super.key, required this.api, required this.media, this.onPhoto, this.onWatch});
+  const CommunityMedia({super.key, required this.api, required this.media, this.onPhoto, this.onVideo});
   final SankofaApi api;
   final List<Json> media;
   final VoidCallback? onPhoto;
-  final void Function(int seconds)? onWatch;
+  final VoidCallback? onVideo;
   @override
   State<CommunityMedia> createState() => _CommunityMediaState();
 }
@@ -397,10 +415,7 @@ class _CommunityMediaState extends State<CommunityMedia> {
                   if (video['cover_path'] != null)
                     PrivateImage(api: widget.api, url: video['cover_path'] as String),
                   Center(child: FilledButton.icon(
-                    onPressed: () => go(context, ClipPage(
-                      load: () => widget.api.download(video['path'] as String),
-                      progress: widget.onWatch,
-                    )),
+                    onPressed: widget.onVideo,
                     icon: const Icon(Icons.play_arrow), label: const Text('Play video'),
                   )),
                 ])
@@ -474,7 +489,7 @@ class ProfilePostsPage extends StatelessWidget {
     child: PageList(api: api, path: 'social/posts/?profile=$userId',
       empty: 'No posts available', hint: 'Only posts you can see appear here.',
       tile: (p, reload) => PostCard(key: ValueKey(p['id']), api: api,
-        post: p, story: false, reload: reload)),
+        post: p, story: false, reload: reload, videoPath: 'social/posts/?profile=$userId&media=video')),
   );
 }
 

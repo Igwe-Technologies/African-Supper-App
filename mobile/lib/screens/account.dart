@@ -56,7 +56,7 @@ class _AccountState extends State<AccountPage> {
               child: Padding(
                   padding: const EdgeInsets.all(20),
                   child: Column(children: [
-                    Avatar(personName(profile!)),
+                    PhotoAvatar(api: widget.api, person: profile!, size: 54),
                     const SizedBox(height: 12),
                     Text(personName(profile!),
                         style: Theme.of(c).textTheme.headlineSmall),

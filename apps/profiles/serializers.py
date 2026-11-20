@@ -55,19 +55,23 @@ class MyProfileSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         if not obj.avatar:
             return None
-        url = f"/api/v1/profiles/{obj.user_id}/avatar/"
+        url = f"/api/v1/profiles/{obj.user_id}/avatar/?v={int(obj.updated_at.timestamp() * 1000)}"
         return request.build_absolute_uri(url) if request else url
 
 
 class MyProfileUpdateSerializer(serializers.ModelSerializer):
-    """PATCH payload for /profiles/me/ - deliberately excludes
-    username (has its own dedicated endpoint with availability
-    checking) and the read-only presence/timestamp fields.
-    """
+    """Editable profile fields; also supports saving both names together."""
+
+    username = serializers.CharField(max_length=20, required=False)
+
+    def validate_username(self, value):
+        validator = UsernameUpdateSerializer(context={"current_profile_id": self.instance.id})
+        return validator.validate_username(value)
 
     class Meta:
         model = Profile
         fields = [
+            "username",
             "display_name",
             "bio",
             "country",
@@ -142,7 +146,7 @@ class PublicProfileSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         if not obj.avatar:
             return None
-        url = f"/api/v1/profiles/{obj.user_id}/avatar/"
+        url = f"/api/v1/profiles/{obj.user_id}/avatar/?v={int(obj.updated_at.timestamp() * 1000)}"
         return request.build_absolute_uri(url) if request else url
 
     def get_is_blocked_by_me(self, obj):
@@ -220,7 +224,7 @@ class SearchResultSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         if not obj.avatar:
             return None
-        url = f"/api/v1/profiles/{obj.user_id}/avatar/"
+        url = f"/api/v1/profiles/{obj.user_id}/avatar/?v={int(obj.updated_at.timestamp() * 1000)}"
         return request.build_absolute_uri(url) if request else url
 
 

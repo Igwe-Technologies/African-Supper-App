@@ -5,7 +5,8 @@ from django.db.models import Q
 from apps.core.access import blocked_ids
 from apps.groups.models import Group, GroupMessage, Membership
 from apps.marketplace.models import Listing
-from apps.messaging.models import Conversation, DeletedForUser, Message
+from apps.messaging.history import visible_messages
+from apps.messaging.models import Conversation, ConversationClear, Message
 
 
 def resolve_target(user, kind, ident):
@@ -17,12 +18,17 @@ def resolve_target(user, kind, ident):
             Q(user_a_id__in=blocked) | Q(user_b_id__in=blocked)
         )
         if kind == "message":
-            message = Message.objects.filter(pk=ident, conversation__in=chats, is_deleted=False).first()
-            if not message or DeletedForUser.objects.filter(message=message, user=user).exists():
+            message = visible_messages(
+                Message.objects.filter(pk=ident, conversation__in=chats, is_deleted=False), user.id
+            ).first()
+            if not message:
                 return None
             ident = message.conversation_id
         chat = chats.filter(pk=ident).first()
-        if chat:
+        if chat and (
+            not ConversationClear.objects.filter(conversation=chat, user=user).exists()
+            or visible_messages(chat.messages.all(), user.id).exists()
+        ):
             return {"type": "chat", "id": str(chat.id), "title": "Conversation"}
     elif kind in ("group", "group_message"):
         from apps.profiles.family import family_allows

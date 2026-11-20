@@ -266,3 +266,16 @@ class MessageReaction(TimeStampedModel):
         constraints = [
             models.UniqueConstraint(fields=["message", "user"], name="unique_reaction_per_user_per_message"),
         ]
+
+
+class ConversationClear(TimeStampedModel):
+    """Personal history cutoff. New messages can make the chat visible again."""
+
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="clearances")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    cleared_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["conversation", "user"], name="unique_conversation_clear")
+        ]

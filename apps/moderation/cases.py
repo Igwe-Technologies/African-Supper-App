@@ -8,6 +8,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from apps.administration.models import AuditEvent
 from apps.core.access import blocked_ids
 from apps.marketplace.models import Listing
+from apps.messaging.history import visible_messages
 from apps.messaging.models import Message
 from apps.notifications.models import Notification
 from apps.social.models import Comment, Post
@@ -28,9 +29,12 @@ def capture_evidence(user, kind, ident):
         )
         item = get_object_or_404(comments.exclude(author_id__in=blocked_ids(user)), pk=ident)
     elif kind == "message":
-        messages = Message.objects.filter(
-            Q(conversation__user_a=user) | Q(conversation__user_b=user), is_deleted=False
-        ).exclude(deleted_for__user=user)
+        messages = visible_messages(
+            Message.objects.filter(
+                Q(conversation__user_a=user) | Q(conversation__user_b=user), is_deleted=False
+            ),
+            user.id,
+        )
         item = get_object_or_404(messages.exclude(sender=user), pk=ident)
     elif kind == "listing":
         item = get_object_or_404(Listing, pk=ident, is_published=True, is_hidden=False)

@@ -819,8 +819,9 @@ class EmailRegistrationView(APIView):
                 user = User.objects.create_user(
                     **{self.identity_field: data[self.identity_field]}, password=data["password"]
                 )
-                user.profile.display_name = data["display_name"]
-                user.profile.save(update_fields=["display_name"])
+                if data.get("display_name"):
+                    user.profile.display_name = data["display_name"]
+                    user.profile.save(update_fields=["display_name"])
                 access, refresh, _ = issue_tokens_for_device(
                     user=user,
                     device_id=data["device_id"],

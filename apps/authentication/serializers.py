@@ -259,7 +259,7 @@ class AccountDeactivateSerializer(serializers.Serializer):
 class EmailRegistrationSerializer(DeviceContextSerializer):
     email = serializers.EmailField()
     password = serializers.CharField(write_only=True, validators=[validate_strong_password], max_length=128)
-    display_name = serializers.CharField(max_length=80)
+    display_name = serializers.CharField(max_length=80, required=False, allow_blank=True)
 
     def validate_email(self, value):
         return value.strip().lower()
