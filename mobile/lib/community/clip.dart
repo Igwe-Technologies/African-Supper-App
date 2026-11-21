@@ -10,9 +10,9 @@ import '../ui.dart';
 import 'video_source.dart';
 
 class ClipPage extends StatefulWidget {
-  const ClipPage({super.key, required this.load, this.edit = false, this.progress, this.embedded = false, this.autoplay = false});
+  const ClipPage({super.key, required this.load, this.edit = false, this.progress, this.embedded = false, this.autoplay = false, this.paused = false});
   final Future<Uint8List> Function() load;
-  final bool edit, embedded, autoplay;
+  final bool edit, embedded, autoplay, paused;
   final void Function(int seconds)? progress;
 
   @override
@@ -52,7 +52,7 @@ class _ClipState extends State<ClipPage> with WidgetsBindingObserver {
       });
       opened.controller.addListener(track);
       final lifecycle = WidgetsBinding.instance.lifecycleState;
-      if (widget.autoplay && (lifecycle == null || lifecycle == AppLifecycleState.resumed)) {
+      if (widget.autoplay && !widget.paused && (lifecycle == null || lifecycle == AppLifecycleState.resumed)) {
         try {
           await opened.controller.play();
         } catch (_) {
@@ -83,6 +83,15 @@ class _ClipState extends State<ClipPage> with WidgetsBindingObserver {
 
   Future<void> seek(double time) =>
       source!.controller.seekTo(Duration(milliseconds: (time * 1000).round()));
+
+  @override
+  void didUpdateWidget(covariant ClipPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final controller = source?.controller;
+    if (widget.paused && !oldWidget.paused && controller != null) {
+      unawaited(controller.pause());
+    }
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {

@@ -322,6 +322,11 @@ class _PrivacyState extends State<PrivacyPage> {
                   value: p!['discoverable_by_phone'] == true,
                   onChanged:
                       busy ? null : (v) => change('discoverable_by_phone', v)),
+              SwitchListTile(
+                  title: const Text('Allow new followers'),
+                  subtitle: const Text('Applies to people who can see your profile details.'),
+                  value: p!['allow_followers'] != false,
+                  onChanged: busy ? null : (v) => change('allow_followers', v)),
               ListTile(
                   title: const Text('Blocked people'),
                   trailing: const Icon(Icons.chevron_right),

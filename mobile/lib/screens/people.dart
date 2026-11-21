@@ -87,7 +87,7 @@ class PersonPage extends StatefulWidget {
 
 class _PersonState extends State<PersonPage> {
   Json? person;
-  bool? following;
+  bool following = false, canFollow = false;
   String? error;
   bool busy = false;
   @override
@@ -101,9 +101,12 @@ class _PersonState extends State<PersonPage> {
     if (widget.id == widget.api.userId) return;
     try {
       final data = obj(await widget.api.request("social/follow/${widget.id}/"));
-      if (mounted) setState(() => following = data["following"] == true);
+      if (mounted) setState(() {
+        following = data['following'] == true;
+        canFollow = data['can_follow'] == true;
+      });
     } catch (_) {
-      if (mounted) setState(() => following = null);
+      if (mounted) setState(() => canFollow = false);
     }
   }
 
@@ -153,18 +156,18 @@ class _PersonState extends State<PersonPage> {
               OutlinedButton(
                 onPressed: () => go(c, ProfilePostsPage(api: widget.api, userId: widget.id)),
                 child: const Text('Posts and reposts')),
-              if (following != null && person!['is_blocked_by_me'] != true)
+              if ((following || canFollow) && person!['is_blocked_by_me'] != true)
                 OutlinedButton(
                   onPressed: busy ? null : () async {
                     setState(() => busy = true);
                     await attempt(c, () async {
                       final data = obj(await widget.api.request('social/follow/${widget.id}/',
-                        method: following == true ? 'DELETE' : 'POST'));
+                        method: following ? 'DELETE' : 'POST'));
                       if (mounted) setState(() => following = data['following'] == true);
                     });
                     if (mounted) setState(() => busy = false);
                   },
-                  child: Text(following == true ? 'Unfollow' : 'Follow')),
+                  child: Text(following ? 'Unfollow' : 'Follow')),
               if (widget.id != widget.api.userId &&
                   person!['is_blocked_by_me'] != true)
                 OutlinedButton(

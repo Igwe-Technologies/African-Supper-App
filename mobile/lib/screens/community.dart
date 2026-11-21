@@ -127,6 +127,45 @@ class _CommunityState extends State<CommunityPage> {
   ]);
 }
 
+Future<void> shareCommunityPost(BuildContext context, SankofaApi api, String id) async {
+  final selected = await showModalBottomSheet<String>(
+    context: context,
+    builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      ListTile(title: const Text('Share a link'), leading: const Icon(Icons.link),
+        onTap: () => Navigator.pop(c, 'link')),
+      ListTile(title: const Text('Send in chat'), leading: const Icon(Icons.chat_outlined),
+        onTap: () => Navigator.pop(c, 'chat')),
+    ])),
+  );
+  if (!context.mounted || selected == null) return;
+  final url = postLink(api, id);
+  if (selected == 'chat') {
+    final contacts = await go<Set<String>>(context, ContactSelection(api: api));
+    if (!context.mounted || contacts == null || contacts.isEmpty) return;
+    final chat = obj(await api.request('messaging/conversations/', method: 'POST',
+      data: {'user_id': contacts.first}));
+    await api.request('messaging/conversations/${chat['id']}/messages/',
+      method: 'POST', data: {'body': url});
+    if (context.mounted) notice(context, 'Link sent. The original audience still applies.');
+  } else {
+    final box = context.findRenderObject() as RenderBox?;
+    final origin = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+    final result = await Share.share(url, sharePositionOrigin: origin);
+    if (result.status == ShareResultStatus.dismissed) return;
+  }
+  unawaited(recordPostActivity(api, id, 'share'));
+}
+
+Future<void> replyToStory(BuildContext context, SankofaApi api, String id) async {
+  final sent = await edit(context, title: 'Reply privately', action: 'Send reply',
+    fields: const [Field('body', 'Message', max: 1000, lines: 4)],
+    save: (data) async {
+      await api.request('stories/$id/reply/', method: 'POST', data: data);
+    },
+  );
+  if (sent && context.mounted) notice(context, 'Reply sent to your private chat.');
+}
+
 class PostCard extends StatefulWidget {
   const PostCard(
       {super.key,
@@ -166,6 +205,12 @@ class _PostState extends State<PostCard> {
     final fallback = widget.story ? 'stories/?media=video' : 'social/posts/?media=video';
     await go(context, VideoFeedPage(
       api: widget.api,
+      story: widget.story,
+      onShare: (context, post) => shareCommunityPost(context, widget.api, post['id'] as String),
+      onComments: (context, post) async {
+        await go(context, CommentsPage(api: widget.api, post: post));
+      },
+      onStoryReply: (context, post) => replyToStory(context, widget.api, post['id'] as String),
       posts: posts.any((post) => post['id'] == id) ? List<Json>.of(posts) : [p, ...posts],
       startId: id,
       nextPage: feed == null ? (widget.videoPath ?? fallback) : feed.next,
@@ -173,6 +218,7 @@ class _PostState extends State<PostCard> {
         if (seconds > 0) unawaited(recordPostActivity(widget.api, postId, 'view', seconds: seconds));
       },
     ));
+    if (mounted) widget.reload();
   }
 
   Future<void> openPost() async {
@@ -180,43 +226,6 @@ class _PostState extends State<PostCard> {
     if (mounted) widget.reload();
   }
 
-  Future<void> share() async {
-    final selected = await showModalBottomSheet<String>(context: context, builder: (c) => SafeArea(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        ListTile(title: const Text('Share a link'), leading: const Icon(Icons.link),
-          onTap: () => Navigator.pop(c, 'link')),
-        ListTile(title: const Text('Send in chat'), leading: const Icon(Icons.chat_outlined),
-          onTap: () => Navigator.pop(c, 'chat')),
-      ]),
-    ));
-    if (!mounted || selected == null) return;
-    await attempt(context, () async {
-      final url = postLink(widget.api, id);
-      if (selected == 'chat') {
-        final contacts = await go<Set<String>>(context, ContactSelection(api: widget.api));
-        if (!mounted || contacts == null || contacts.isEmpty) return;
-        final chat = obj(await widget.api.request('messaging/conversations/', method: 'POST',
-          data: {'user_id': contacts.first}));
-        await widget.api.request('messaging/conversations/${chat['id']}/messages/',
-          method: 'POST', data: {'body': url});
-        if (mounted) notice(context, 'Link sent. The original audience still applies.');
-      } else {
-        final box = context.findRenderObject() as RenderBox?;
-        final origin = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
-        final result = await Share.share(url, sharePositionOrigin: origin);
-        if (result.status == ShareResultStatus.dismissed) return;
-      }
-      unawaited(recordPostActivity(widget.api, id, 'share'));
-    });
-  }
-
-  Future<void> storyReply() async {
-    final sent = await edit(context, title: 'Reply privately', action: 'Send reply',
-      fields: const [Field('body', 'Message', max: 1000, lines: 4)],
-      save: (data) async { await widget.api.request('${path}reply/', method: 'POST', data: data); },
-    );
-    if (sent && mounted) notice(context, 'Reply sent to your private chat.');
-  }
   @override
   Widget build(BuildContext c) {
     final p = widget.post;
@@ -306,7 +315,7 @@ class _PostState extends State<PostCard> {
                   TextButton.icon(onPressed: busy ? null : () => act('react', p['reacted_by_me'] == true),
                     icon: Icon(p['reacted_by_me'] == true ? Icons.favorite : Icons.favorite_border),
                     label: const Text('React')),
-                  TextButton.icon(onPressed: storyReply, icon: const Icon(Icons.reply),
+                  TextButton.icon(onPressed: () => replyToStory(c, widget.api, id), icon: const Icon(Icons.reply),
                     label: const Text('Reply privately')),
                 ]),
               if (!widget.story)
@@ -321,7 +330,7 @@ class _PostState extends State<PostCard> {
                     }, icon: const Icon(Icons.chat_bubble_outline),
                     label: Text('${p['comment_count'] ?? 0}')),
                   if (p['audience'] != 'private')
-                    TextButton.icon(onPressed: share, icon: const Icon(Icons.ios_share), label: const Text('Share')),
+                    TextButton.icon(onPressed: () => attempt(c, () => shareCommunityPost(c, widget.api, id)), icon: const Icon(Icons.ios_share), label: const Text('Share')),
                   if (!mine && p['audience'] != 'private')
                     TextButton.icon(onPressed: busy ? null : () => act('repost', p['reposted_by_me'] == true),
                       icon: const Icon(Icons.repeat),

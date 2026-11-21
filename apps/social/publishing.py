@@ -18,7 +18,7 @@ class PublishSerializer(serializers.ModelSerializer):
     publish_key = serializers.UUIDField(write_only=True, required=False)
 
     def get_media(self, obj):
-        return [media_data(item) for item in obj.media.all()]
+        return [media_data(item, downloads_allowed=obj.allow_video_downloads) for item in obj.media.all()]
 
     def validate(self, data):
         if self.instance and ("media_ids" in data or "publish_key" in data):

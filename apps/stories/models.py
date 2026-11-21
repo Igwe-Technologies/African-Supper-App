@@ -13,6 +13,7 @@ class Story(BaseModel):
         default="contacts",
     )
     expires_at = models.DateTimeField(db_index=True)
+    allow_video_downloads = models.BooleanField(default=False)
     is_hidden = models.BooleanField(default=False)
     publish_key = models.UUIDField(null=True, editable=False)
     selected_contacts = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name="+", blank=True)

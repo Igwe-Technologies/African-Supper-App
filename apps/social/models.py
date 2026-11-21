@@ -17,6 +17,7 @@ class Post(BaseModel):
         ],
         default="private",
     )
+    allow_video_downloads = models.BooleanField(default=False)
     is_hidden = models.BooleanField(default=False)
     publish_key = models.UUIDField(null=True, editable=False)
 

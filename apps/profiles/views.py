@@ -335,6 +335,7 @@ class PrivacySettingsView(APIView):
 
     FIELDS = [
         "discoverable_by_phone",
+        "allow_followers",
         "profile_visibility",
         "status_visibility",
         "message_permission",
