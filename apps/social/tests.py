@@ -16,7 +16,7 @@ from apps.contacts.models import Contact
 from apps.messaging.models import Conversation, Message
 from apps.moderation.models import Report
 from apps.profiles.models import BlockedUser
-from apps.social.models import Post
+from apps.social.models import ContentMedia, Follow, Post
 from apps.stories.models import Story
 
 
@@ -128,6 +128,95 @@ class CommunityTests(APITestCase):
         self.assertTrue(
             AuditEvent.objects.filter(actor=self.staff, target_id=rid, action="moderation.hide").exists()
         )
+
+    def test_video_download_requires_poster_opt_in_and_current_audience_access(self):
+        with tempfile.TemporaryDirectory() as directory, override_settings(MEDIA_ROOT=directory):
+            clip = ContentMedia.objects.create(
+                owner=self.owner, kind="video", file=SimpleUploadedFile("clip.mp4", b"video fixture")
+            )
+            download_url = f"/api/v1/social/media/{clip.id}/download/"
+            self.client.force_authenticate(self.owner)
+            self.assertEqual(self.client.get(download_url).status_code, 404)
+            post = self.post(
+                "social/posts/",
+                {
+                    "body": "Test video",
+                    "audience": "contacts",
+                    "media_ids": [str(clip.id)],
+                },
+            )
+            self.assertEqual(post.status_code, 201)
+            self.assertIsNone(post.data["media"][0]["download_path"])
+            url = f"/api/v1/social/posts/{post.data['id']}/"
+            Contact.objects.create(owner=self.owner, contact_user=self.friend)
+            self.client.force_authenticate(self.friend)
+            self.assertEqual(self.client.get("/api/v1/" + post.data["media"][0]["path"]).status_code, 200)
+            self.assertEqual(self.client.get(download_url).status_code, 404)
+            self.assertEqual(self.client.patch(url, {"allow_video_downloads": True}).status_code, 403)
+
+            self.client.force_authenticate(self.owner)
+            enabled = self.client.patch(url, {"allow_video_downloads": True}, format="json")
+            self.assertEqual(enabled.status_code, 200)
+            self.assertEqual("/api/v1/" + enabled.data["media"][0]["download_path"], download_url)
+            self.client.force_authenticate(self.outsider)
+            self.assertEqual(self.client.get(download_url).status_code, 404)
+            self.client.force_authenticate(self.friend)
+            response = self.client.get(download_url)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response["Content-Type"], "video/mp4")
+            self.assertEqual(response["Content-Disposition"], 'attachment; filename="sankofa-video.mp4"')
+            self.assertEqual(response["Cache-Control"], "private, no-store")
+            self.assertEqual(b"".join(response.streaming_content), b"video fixture")
+
+            self.client.force_authenticate(self.owner)
+            self.assertEqual(
+                self.client.patch(url, {"allow_video_downloads": False}, format="json").status_code, 200
+            )
+            self.client.force_authenticate(self.friend)
+            self.assertEqual(self.client.get(download_url).status_code, 404)
+
+    def test_story_video_download_stops_when_status_expires(self):
+        with tempfile.TemporaryDirectory() as directory, override_settings(MEDIA_ROOT=directory):
+            Contact.objects.create(owner=self.owner, contact_user=self.friend)
+            story = Story.objects.create(
+                owner=self.owner,
+                expires_at=timezone.now() + timedelta(hours=1),
+                allow_video_downloads=True,
+            )
+            media = ContentMedia.objects.create(
+                owner=self.owner,
+                story=story,
+                kind="video",
+                file=SimpleUploadedFile("clip.mp4", b"video fixture"),
+            )
+            url = f"/api/v1/social/media/{media.id}/download/"
+            self.client.force_authenticate(self.friend)
+            self.assertEqual(self.client.get(url).status_code, 200)
+            story.expires_at = timezone.now() - timedelta(seconds=1)
+            story.save(update_fields=["expires_at"])
+            self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_follow_opt_out_blocks_new_follows_and_keeps_existing_unfollow(self):
+        url = f"/api/v1/social/follow/{self.owner.id}/"
+        self.client.force_authenticate(self.owner)
+        privacy = "/api/v1/profiles/me/privacy/"
+        self.assertEqual(self.client.patch(privacy, {"profile_visibility": "everyone"}).status_code, 200)
+        self.client.force_authenticate(self.friend)
+        self.assertEqual(self.client.get(url).data, {"can_follow": True, "following": False})
+        self.assertEqual(self.client.post(url).status_code, 200)
+
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(
+            self.client.patch(privacy, {"allow_followers": False}, format="json").data["allow_followers"],
+            False,
+        )
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get(url).data, {"can_follow": False, "following": False})
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.client.force_authenticate(self.friend)
+        self.assertEqual(self.client.get(url).data, {"can_follow": False, "following": True})
+        self.assertEqual(self.client.delete(url).status_code, 200)
+        self.assertFalse(Follow.objects.filter(author=self.owner).exists())
 
     def test_follower_visibility_and_metrics_are_private_and_deduplicated(self):
         Contact.objects.create(owner=self.owner, contact_user=self.friend)

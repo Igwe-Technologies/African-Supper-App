@@ -91,6 +91,7 @@ class Profile(TimeStampedModel):
     last_seen_at = models.DateTimeField(null=True, blank=True)
 
     discoverable_by_phone = models.BooleanField(default=False)
+    allow_followers = models.BooleanField(default=True)
 
     # --- Privacy settings (US: message/profile/status/call controls) ---
     profile_visibility = models.CharField(

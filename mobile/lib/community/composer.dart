@@ -47,6 +47,9 @@ class _ComposerState extends State<CommunityComposer> {
   late String audience = widget.item?['audience'] as String? ?? (widget.story ? 'contacts' : 'private');
   late final selected = Set<String>.from(widget.item?['selected_contacts_for_owner'] as List? ?? []);
   final attachments = <DraftAttachment>[];
+  late bool allowDownloads = widget.item?['allow_video_downloads'] == true;
+  bool get hasVideo => attachments.any((item) => item.video) ||
+      rows(widget.item?['media']).any((item) => item['kind'] == 'video');
   final picker = ImagePicker();
   final publishKey = const Uuid().v4();
   bool busy = false, choosing = false;
@@ -152,6 +155,7 @@ class _ComposerState extends State<CommunityComposer> {
         data: {
           'body': body.text.trim(),
           'audience': audience,
+          if (hasVideo) 'allow_video_downloads': allowDownloads,
           if (audience == 'selected') 'selected_ids': selected.toList(),
           if (item == null) ...{
             'media_ids': attachments.map((a) => a.uploaded).toList(),
@@ -243,6 +247,14 @@ class _ComposerState extends State<CommunityComposer> {
               onPressed: disabled ? null : chooseContacts,
               icon: const Icon(Icons.people_outline),
               label: Text('Choose contacts (${selected.length})'),
+            ),
+          if (hasVideo)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Allow video downloads'),
+              subtitle: const Text('People in this audience can save a copy to their device.'),
+              value: allowDownloads,
+              onChanged: disabled ? null : (value) => setState(() => allowDownloads = value),
             ),
           if (widget.story) const Note('Your status is visible to this audience for 24 hours.'),
           if (error != null) Note(error!),

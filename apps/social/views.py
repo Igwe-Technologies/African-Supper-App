@@ -1,10 +1,12 @@
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.cache import never_cache
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.access import blocked_ids
+from apps.profiles.models import Profile
 from apps.profiles.permissions import can_view_profile
 from apps.social.models import Follow
 from apps.social.visibility import visible_posts
@@ -20,14 +22,20 @@ class FollowView(APIView):
             pk=user_id,
         )
 
+    def can_follow(self, user, profile):
+        return profile.allow_followers and can_view_profile(user.id, profile)
+
     def get(self, request, user_id):
         author = self.author(request, user_id)
-        return Response({"following": Follow.objects.filter(follower=request.user, author=author).exists()})
+        following = Follow.objects.filter(follower=request.user, author=author).exists()
+        return Response({"following": following, "can_follow": self.can_follow(request.user, author.profile)})
 
+    @transaction.atomic
     def post(self, request, user_id):
         author = self.author(request, user_id)
-        if not can_view_profile(request.user.id, author.profile):
-            raise PermissionDenied()
+        profile = get_object_or_404(Profile.objects.select_for_update(), user=author)
+        if not self.can_follow(request.user, profile):
+            raise PermissionDenied("This creator is not accepting new followers.")
         Follow.objects.get_or_create(follower=request.user, author=author)
         return Response({"following": True})
 

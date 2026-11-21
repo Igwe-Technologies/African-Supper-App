@@ -11,6 +11,7 @@ from threading import BoundedSemaphore
 
 from django.core.files import File
 from django.db import transaction
+from django.db.models import Q
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
 from django.http import FileResponse, Http404
@@ -162,7 +163,7 @@ def clean_video(upload, media, start, end, cover_time):
         video_slots.release()
 
 
-def media_data(media):
+def media_data(media, downloads_allowed=False):
     path = f"social/media/{media.id}/"
     return {
         "id": str(media.id),
@@ -170,6 +171,7 @@ def media_data(media):
         "duration_seconds": media.duration_seconds,
         "path": path,
         "cover_path": f"{path}cover/" if media.cover else None,
+        "download_path": f"{path}download/" if downloads_allowed and media.kind == "video" else None,
     }
 
 
@@ -264,13 +266,32 @@ class ContentMediaView(APIView):
         return Response(status=204)
 
 
-def media_response(obj, cover=False):
+class ContentMediaDownloadView(APIView):
+    def get(self, request, media_id):
+        # Evaluate the latest permission and audience together on each save.
+        published_posts = visible_posts(request.user).filter(allow_video_downloads=True)
+        published_stories = visible_stories(request.user).filter(allow_video_downloads=True)
+        media = get_object_or_404(
+            ContentMedia.objects.filter(kind="video").filter(
+                Q(post__in=published_posts) | Q(story__in=published_stories)
+            ),
+            pk=media_id,
+        )
+        return media_response(media, attachment=True)
+
+
+def media_response(obj, cover=False, *, attachment=False):
     field = obj.cover if cover else obj.file
     if not field:
         get_object_or_404(ContentMedia.objects.none(), pk=obj.pk)
     typ = "image/jpeg" if cover or obj.kind == "photo" else "video/mp4"
     try:
-        response = FileResponse(field.open("rb"), content_type=typ)
+        response = FileResponse(
+            field.open("rb"),
+            content_type=typ,
+            as_attachment=attachment,
+            filename="sankofa-video.mp4" if attachment else "",
+        )
     except FileNotFoundError:
         raise Http404 from None
     response["Cache-Control"] = "private, no-store"
