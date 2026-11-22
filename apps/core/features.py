@@ -871,10 +871,12 @@ class GroupViewSet(OwnedViewSet):
         self.require_admin(group)
         membership = group.memberships.select_for_update().filter(user_id=target).first()
         if request.method == "PATCH":
-            self.check_owner(group)
             if membership is None or not membership.accepted:
                 raise ValidationError("Choose a member who has joined this group.")
-            membership.is_admin = serializers.BooleanField().run_validation(request.data.get("is_admin"))
+            make_admin = serializers.BooleanField().run_validation(request.data.get("is_admin"))
+            if membership.is_admin and not make_admin and group.owner_id != request.user.id:
+                raise PermissionDenied("Only the group owner can remove another admin’s role.")
+            membership.is_admin = make_admin
             membership.save(update_fields=["is_admin"])
             return Response({"role": "admin" if membership.is_admin else "member"})
         if membership:

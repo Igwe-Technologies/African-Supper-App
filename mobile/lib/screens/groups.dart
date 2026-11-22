@@ -312,7 +312,7 @@ class _GroupDetailsState extends State<GroupDetails> {
       tile: (m, reload) {
         final role = m['role'];
         final other = m['user_id'] != widget.api.userId && role != 'owner';
-        final changeRole = owner && other && m['accepted'] == true;
+        final changeRole = admin && other && m['accepted'] == true && (owner || role != 'admin');
         final remove = admin && other && (owner || role != 'admin');
         return ListTile(
           leading: PhotoAvatar(api: widget.api, person: m),

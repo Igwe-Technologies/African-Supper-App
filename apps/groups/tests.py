@@ -113,6 +113,9 @@ class GroupUpgradesTests(APITestCase):
                 403,
             )
             self.client.force_authenticate(self.member)
+            promote = self.group + f"members/{self.other.id}/"
+            self.assertEqual(self.client.patch(promote, {"is_admin": True}).data, {"role": "admin"})
+            self.assertEqual(self.client.patch(promote, {"is_admin": False}).status_code, 403)
             self.assertEqual(self.client.delete(link).status_code, 200)
             second = self.client.post(link).data["token"]
             self.assertNotEqual(token, second)

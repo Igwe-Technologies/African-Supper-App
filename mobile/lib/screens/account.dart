@@ -318,7 +318,7 @@ class _PrivacyState extends State<PrivacyPage> {
               SwitchListTile(
                   title: const Text('Find me by phone number'),
                   subtitle: const Text(
-                      'Allow exact-number searches and saved-contact matching when your message settings permit it. Off by default.'),
+                      'Allow exact-number search and saved-contact matching when your message settings permit it. Linked numbers may be unverified.'),
                   value: p!['discoverable_by_phone'] == true,
                   onChanged:
                       busy ? null : (v) => change('discoverable_by_phone', v)),
