@@ -107,7 +107,7 @@ class GroupUpgradesTests(APITestCase):
             photo = self.client.get(avatar)
             self.assertEqual(photo.status_code, 200)
             self.assertTrue(photo["Cache-Control"].startswith("private"))
-            photo.close()
+            self.assertTrue(b"".join(photo.streaming_content).startswith(b"\xff\xd8"))
             self.assertEqual(
                 self.client.patch(self.group + f"members/{self.other.id}/", {"is_admin": True}).status_code,
                 403,
