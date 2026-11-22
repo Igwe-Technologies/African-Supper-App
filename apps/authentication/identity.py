@@ -30,6 +30,7 @@ class PhoneField(serializers.CharField):
 
 
 class PhoneRegistrationSerializer(DeviceContextSerializer):
+    request_id = serializers.UUIDField(required=False)
     phone_number = PhoneField()
     password = serializers.CharField(write_only=True, validators=[validate_strong_password], max_length=128)
     display_name = serializers.CharField(max_length=80, required=False, allow_blank=True)

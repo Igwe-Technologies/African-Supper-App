@@ -35,6 +35,7 @@ from .serializers import (
     RegistrationVerifySerializer,
     TokenRefreshRequestSerializer,
     UserPublicSerializer,
+    session_user_data,
 )
 from .services import (
     OTPRequestError,
@@ -43,6 +44,7 @@ from .services import (
     issue_tokens_for_device,
     verify_otp,
 )
+from .signup import allow_signup_retry, replay_signup
 from .throttling import (
     LoginThrottle,
     OTPRequestIPThrottle,
@@ -57,7 +59,7 @@ User = get_user_model()
 
 def _auth_success_payload(user, access, refresh):
     return {
-        "user": UserPublicSerializer(user).data,
+        "user": session_user_data(user),
         "access": access,
         "refresh": refresh,
     }
@@ -495,6 +497,7 @@ class TokenRefreshView(APIView):
                 rotate_session(
                     serializer.validated_data["refresh"],
                     str(serializer.validated_data.get("request_id", "")),
+                    include_user=serializer.validated_data["include_user"],
                 )
             )
         except TokenError:
@@ -635,16 +638,7 @@ class MeView(APIView):
     permission_classes = [IsAuthenticated, IsAccountActive]
 
     def get(self, request):
-        data = dict(UserPublicSerializer(request.user).data)
-        data["capabilities"] = {
-            "moderation": request.user.has_perm("moderation.view_report"),
-            "moderation_change": request.user.has_perm("moderation.change_report"),
-            "hide_posts": request.user.has_perm("social.change_post"),
-            "hide_listings": request.user.has_perm("marketplace.change_listing"),
-            "analytics": request.user.is_staff
-            and request.user.has_perm("administration.view_community_analytics"),
-        }
-        return Response(data, status=status.HTTP_200_OK)
+        return Response(session_user_data(request.user), status=status.HTTP_200_OK)
 
 
 # ---------------------------------------------------------------------------
@@ -798,44 +792,44 @@ class EmailRegistrationView(APIView):
 
         return EmailRegistrationSerializer
 
+    def existing_account_response(self, user, data):
+        tokens = replay_signup(user, data)
+        if tokens is not None:
+            return Response(_auth_success_payload(user, *tokens), status=201)
+        return Response(
+            {
+                "detail": "Unable to create this account. Try signing in with these details or use another phone number or email."
+            },
+            status=400,
+        )
+
     def post(self, request):
         serializer = self.registration_serializer()(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        if User.objects.filter(
-            **{
-                self.identity_field
-                + ("__iexact" if self.identity_field == "email" else ""): data[self.identity_field]
-            }
-        ).exists():
-            return Response(
-                {
-                    "detail": "Unable to create this account. Try signing in or use another phone number or email."
-                },
-                status=400,
-            )
+        field = self.identity_field
+        key = field + ("__iexact" if field == "email" else "")
+        matches = User.objects.filter(**{key: data[field]})
+        existing = matches.first()
+        if existing is not None:
+            return self.existing_account_response(existing, data)
         try:
             with transaction.atomic():
-                user = User.objects.create_user(
-                    **{self.identity_field: data[self.identity_field]}, password=data["password"]
-                )
+                user = User.objects.create_user(**{field: data[field]}, password=data["password"])
                 if data.get("display_name"):
                     user.profile.display_name = data["display_name"]
                     user.profile.save(update_fields=["display_name"])
-                access, refresh, _ = issue_tokens_for_device(
+                access, refresh, device = issue_tokens_for_device(
                     user=user,
                     device_id=data["device_id"],
                     platform=data["platform"],
                     device_name=data.get("device_name", ""),
                     ip=get_client_ip(request),
                 )
+                allow_signup_retry(device, data.get("request_id"))
         except IntegrityError:
-            return Response(
-                {
-                    "detail": "Unable to create this account. Try signing in or use another phone number or email."
-                },
-                status=400,
-            )
+            # A retry can arrive while the first request is still committing.
+            return self.existing_account_response(matches.first(), data)
         return Response(_auth_success_payload(user, access, refresh), status=201)
 
 

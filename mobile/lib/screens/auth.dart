@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
 import '../api.dart';
+import '../auth/password_requirements.dart';
 import '../ui.dart';
 
 class LoginPage extends StatefulWidget {
@@ -14,57 +18,119 @@ class _LoginState extends State<LoginPage> {
       password = TextEditingController(),
       code = TextEditingController();
   bool busy = false, sent = false, email = true;
+  bool showPassword = false, slow = false;
   String mode = 'password';
-  String? error;
+  String? error, signupRequestId;
+  Timer? slowHint;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(widget.api.warmUp());
+  }
+
   @override
   void dispose() {
+    slowHint?.cancel();
     phone.dispose();
     password.dispose();
     code.dispose();
     super.dispose();
   }
 
+  void credentialsChanged(String _) {
+    if (signupRequestId != null || error != null) {
+      setState(() {
+        signupRequestId = null;
+        error = null;
+      });
+    }
+  }
+
+  String? inputError() {
+    final address = phone.text.trim();
+    if (address.isEmpty) return email ? 'Enter your email address.' : 'Enter your phone number.';
+    if (email && !RegExp(r'^[^@\s]+@[^@\s]+$').hasMatch(address)) {
+      return 'Enter a complete email address, such as you@example.com.';
+    }
+    if (!email) {
+      final formatted = address.replaceAll(RegExp(r'[\s().-]'), '');
+      if (!RegExp(r'^(?:\+|00)[1-9][0-9]{7,14}$').hasMatch(formatted)) {
+        return 'Include the country code, such as +232 for Sierra Leone.';
+      }
+    }
+    if (mode == 'register') return passwordRequirementsError(password.text);
+    if (mode == 'password' && password.text.trim().isEmpty) return 'Enter your password.';
+    if (sent && code.text.trim().isEmpty) return 'Enter your verification code.';
+    return null;
+  }
+
   Future<void> submit() async {
+    if (busy) return;
+    if (!widget.api.hasPendingSession) {
+      final validation = inputError();
+      if (validation != null) {
+        setState(() => error = validation);
+        return;
+      }
+    }
     setState(() {
       busy = true;
+      slow = false;
       error = null;
     });
+    slowHint = Timer(const Duration(seconds: 6), () {
+      if (mounted) setState(() => slow = true);
+    });
     try {
+      if (widget.api.hasPendingSession) {
+        await widget.api.restoreSession();
+        if (widget.api.signedIn || !mounted) return;
+        final validation = inputError();
+        if (validation != null) {
+          setState(() => error = validation);
+          return;
+        }
+      }
       final identity = {email ? 'email' : 'phone_number': phone.text.trim()};
       if (mode == 'register') {
-        await widget.api.authenticate(email ? 'auth/email/register/' : 'auth/phone/register/', {
-          ...identity, 'password': password.text,
-        }, newAccount: true);
-        password.clear();
-      } else if (mode != 'password' && !sent) {
+        final requestId = signupRequestId ??= const Uuid().v4();
+        await widget.api.authenticate(
+          email ? 'auth/email/register/' : 'auth/phone/register/',
+          {...identity, 'password': password.text, 'request_id': requestId},
+          newAccount: true,
+        );
+      } else if (mode == 'otp' && !sent) {
         await widget.api.request(
-            mode == 'register'
-                ? 'auth/register/'
-                : email
-                    ? 'auth/email/otp/request/'
-                    : 'auth/otp/request/',
-            method: 'POST',
-            data: identity,
-            auth: false);
+          email ? 'auth/email/otp/request/' : 'auth/otp/request/',
+          method: 'POST', data: identity, auth: false,
+        );
         if (mounted) setState(() => sent = true);
       } else {
         await widget.api.authenticate(
-            mode == 'register'
-                ? 'auth/register/verify/'
-                : mode == 'otp'
-                    ? (email ? 'auth/email/otp/verify/' : 'auth/otp/verify/')
-                    : (email ? 'auth/email/login/' : 'auth/login/'),
-            {
-              ...identity,
-              if (mode != 'otp') 'password': password.text,
-              if (sent) 'code': code.text.trim()
-            });
+          mode == 'otp'
+              ? (email ? 'auth/email/otp/verify/' : 'auth/otp/verify/')
+              : (email ? 'auth/email/login/' : 'auth/login/'),
+          {
+            ...identity,
+            if (mode == 'password') 'password': password.text,
+            if (mode == 'otp') 'code': code.text.trim(),
+          },
+        );
+      }
+      if (!mounted) return;
+      if (mode != 'otp' || widget.api.signedIn) {
         password.clear();
         code.clear();
       }
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted) setState(() {
+        error = mode == 'register' && e is ApiException && e.isConnectionIssue
+            ? 'We couldn’t confirm your signup yet. Tap Retry signup to continue with the same details.'
+            : '$e';
+      });
     } finally {
+      slowHint?.cancel();
       if (mounted) setState(() => busy = false);
     }
   }
@@ -82,7 +148,7 @@ class _LoginState extends State<LoginPage> {
     if (!ok || !mounted) return;
     await edit(context, title: 'Reset password',
       fields: const [Field('code', 'Six-digit email code', max: 6),
-        Field('new_password', 'New password', secret: true, max: 128)],
+        Field('new_password', 'New password', secret: true, newPassword: true, max: 128)],
       save: (d) async {
         await widget.api.request('auth/email/password/reset/confirm/',
           method: 'POST', data: {...d, 'email': address}, auth: false);
@@ -105,7 +171,7 @@ class _LoginState extends State<LoginPage> {
     if (!ok || !mounted) return;
     await edit(context, title: 'Choose a new password', fields: const [
       Field('code', 'SMS code', max: 10),
-      Field('new_password', 'New password', secret: true, max: 128)
+      Field('new_password', 'New password', secret: true, newPassword: true, max: 128)
     ], save: (d) async {
       await widget.api.request('auth/password/reset/confirm/',
           method: 'POST', data: {...d, 'phone_number': number}, auth: false);
@@ -148,6 +214,8 @@ class _LoginState extends State<LoginPage> {
         sent = false;
         email = true;
         error = null;
+        signupRequestId = null;
+        showPassword = false;
         code.clear();
         password.clear();
       });
@@ -186,6 +254,7 @@ class _LoginState extends State<LoginPage> {
                             TextField(
                                 controller: phone,
                                 enabled: !busy && !sent,
+                                onChanged: credentialsChanged,
                                 keyboardType: email
                                     ? TextInputType.emailAddress
                                     : TextInputType.phone,
@@ -201,11 +270,18 @@ class _LoginState extends State<LoginPage> {
                               TextField(
                                   controller: password,
                                   enabled: !busy,
-                                  obscureText: true,
+                                  obscureText: !showPassword,
                                   autocorrect: false,
                                   enableSuggestions: false,
-                                  decoration: const InputDecoration(
-                                      labelText: 'Password')),
+                                  onChanged: credentialsChanged,
+                                  onSubmitted: (_) => submit(),
+                                  decoration: InputDecoration(
+                                      labelText: 'Password',
+                                      suffixIcon: IconButton(
+                                        tooltip: showPassword ? 'Hide password' : 'Show password',
+                                        onPressed: () => setState(() => showPassword = !showPassword),
+                                        icon: Icon(showPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                                      ))),
                             if (sent)
                               Padding(
                                   padding: const EdgeInsets.only(top: 16),
@@ -218,24 +294,23 @@ class _LoginState extends State<LoginPage> {
                                       ],
                                       decoration: const InputDecoration(
                                           labelText: 'Verification code'))),
-                            if (mode == 'register')
-                              const Note(
-                                  'Use at least 10 characters, with uppercase, lowercase, a number and a symbol.'),
+                            if (mode == 'register') PasswordRequirements(controller: password),
                             if (error != null) Note(error!),
+                            if (busy && slow)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 12),
+                                child: Text('Sankofa Connect is taking longer to respond. Keep this screen open while we reconnect.'),
+                              ),
                             const SizedBox(height: 20),
                             FilledButton(
                                 onPressed: busy ? null : submit,
                                 child: Text(busy
-                                    ? 'Please wait…'
+                                    ? (mode == 'register' ? 'Creating account…' : 'Connecting…')
                                     : mode == 'password'
                                         ? 'Sign in'
                                         : mode == 'register'
-                                            ? 'Create account'
-                                        : !sent
-                                            ? 'Send verification code'
-                                            : mode == 'register'
-                                                ? 'Create account'
-                                                : 'Verify and sign in')),
+                                            ? (signupRequestId != null && error != null ? 'Retry signup' : 'Create account')
+                                            : !sent ? 'Send verification code' : 'Verify and sign in')),
                             if (sent)
                               TextButton(
                                   onPressed: busy
@@ -252,6 +327,8 @@ class _LoginState extends State<LoginPage> {
                                       ? null
                                       : () => setState(() {
                                             email = !email;
+                                            signupRequestId = null;
+                                            error = null;
                                             phone.clear();
                                           }),
                                   child: Text(email

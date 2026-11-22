@@ -135,6 +135,8 @@ class Device(TimeStampedModel):
     refresh_retry_token_hash = models.CharField(max_length=64, blank=True, default="")
     refresh_retry_key_hash = models.CharField(max_length=64, blank=True, default="")
     refresh_retry_claims = models.JSONField(default=dict, blank=True)
+    signup_retry_key_hash = models.CharField(max_length=64, blank=True, default="")
+    signup_retry_until = models.DateTimeField(null=True, blank=True)
     last_ip = models.GenericIPAddressField(null=True, blank=True)
     last_seen_at = models.DateTimeField(null=True, blank=True)
 
@@ -162,7 +164,9 @@ class Device(TimeStampedModel):
 
         self.is_revoked = True
         self.revoked_at = timezone.now()
-        self.save(update_fields=["is_revoked", "revoked_at"])
+        self.signup_retry_key_hash = ""
+        self.signup_retry_until = None
+        self.save(update_fields=["is_revoked", "revoked_at", "signup_retry_key_hash", "signup_retry_until"])
 
     def __str__(self):
         return f"Device({self.user_id}, {self.platform}, revoked={self.is_revoked})"
