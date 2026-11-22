@@ -42,7 +42,7 @@ void main() {
     await tester.tap(find.text('Create account'));
     await tester.pump();
     expect(payload, isNull);
-    expect(find.textContaining('Still needed:'), findsOneWidget);
+    expect(find.textContaining('Requirements still missing'), findsOneWidget);
     await tester.ensureVisible(find.byType(TextField).at(1));
     await tester.enterText(find.byType(TextField).at(1), 'Abcdefghij1!');
     await tester.pump();

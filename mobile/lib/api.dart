@@ -327,11 +327,11 @@ class SankofaApi extends ChangeNotifier {
       if (generation == _sessionGeneration) await clear();
       rethrow;
     }
-    if (generation != _sessionGeneration) return;
+    if (generation != _sessionGeneration) throw ApiException('Your session ended.');
     // The new server includes the authorized account snapshot with its tokens.
     // Older servers only need the profile call after the credentials are saved.
     final profile = _sessionUser(data) ?? obj(await request('auth/me/'));
-    if (generation != _sessionGeneration) return;
+    if (generation != _sessionGeneration) throw ApiException('Your session ended.');
     if (profile['id'] is! String) {
       throw ApiConnectionException('The account details are taking longer to load. Please try again.');
     }

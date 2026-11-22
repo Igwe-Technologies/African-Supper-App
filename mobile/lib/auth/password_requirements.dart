@@ -22,7 +22,7 @@ List<({String label, bool met})> passwordRequirements(String input) {
 
 String? passwordRequirementsError(String value) {
   final missing = passwordRequirements(value).where((rule) => !rule.met);
-  return missing.isEmpty ? null : 'Still needed: ${missing.map((rule) => rule.label).join(', ')}.';
+  return missing.isEmpty ? null : 'Requirements still missing\n${missing.map((rule) => rule.label).join('\n')}';
 }
 
 class PasswordRequirements extends StatelessWidget {
