@@ -55,6 +55,46 @@ void main() {
     });
   }
 
+  test('signup retries the same request after a lost reply and skips another profile call', () async {
+    final store = MemorySessionStore();
+    final requests = <Json>[];
+    final api = SankofaApi(baseUrl: server, sessionStore: store,
+      client: MockClient((r) async {
+        expect(r.url.path, endsWith('/email/register/'));
+        requests.add(obj(jsonDecode(r.body)));
+        if (requests.length == 1) throw http.ClientException('response lost');
+        return ok('{"access":"a1","refresh":"r1","user":{"id":"user","capabilities":{}}}');
+      }));
+    await api.authenticate('auth/email/register/',
+      {'email': 'test@example.test', 'password': 'Sankofa-Strong-6!', 'request_id': 'same'},
+      newAccount: true);
+    expect(requests.length, 2);
+    expect(requests.first, requests.last);
+    expect(api.profileSetupPending, true);
+    expect(api.signedIn, true);
+    expect(store.values[key], isNot(contains('Sankofa-Strong-6!')));
+    api.dispose();
+  });
+
+  test('startup can retry a protected refresh and sign in from that response', () async {
+    final store = saved();
+    final requests = <Json>[];
+    final api = SankofaApi(baseUrl: server, sessionStore: store,
+      client: MockClient((r) async {
+        expect(r.url.path, endsWith('/token/refresh/'));
+        requests.add(obj(jsonDecode(r.body)));
+        if (requests.length == 1) return http.Response('', 503);
+        return ok('{"access":"a2","refresh":"r2","user":{"id":"user","capabilities":{}}}');
+      }));
+    await api.restoreSession();
+    expect(requests.length, 2);
+    expect(requests.first, requests.last);
+    expect(requests.first['include_user'], true);
+    expect(api.userId, 'user');
+    expect(api.signedIn, true);
+    api.dispose();
+  });
+
   test('server failure preserves session and retry restores it', () async {
     final store = saved();
     var offline = true;
@@ -217,6 +257,8 @@ void main() {
     expect(find.text('Opening Sankofa Connect…'), findsOneWidget);
     expect(find.text('Sign in'), findsNothing);
     response.complete(http.Response('{}', 503));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
     await t.pumpAndSettle();
     expect(find.text('Try again'), findsOneWidget);
     expect(find.text('Sign in'), findsNothing);

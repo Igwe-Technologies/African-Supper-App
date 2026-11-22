@@ -595,7 +595,7 @@ class SecurityPage extends StatelessWidget {
               if (await edit(c, title: 'Change password', fields: const [
                 Field('current_password', 'Current password',
                     secret: true, max: 128),
-                Field('new_password', 'New password', secret: true, max: 128)
+                Field('new_password', 'New password', secret: true, newPassword: true, max: 128)
               ], save: (d) async {
                 await api.request('auth/password/change/',
                     method: 'POST', data: d);

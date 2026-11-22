@@ -31,22 +31,34 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     foreground = state == AppLifecycleState.resumed;
+    if (foreground && restoreError != null && !restoring) {
+      unawaited(restore());
+    }
     unawaited(presence());
   }
   late final api = widget.api ?? SankofaApi(sessionStore: SecureSessionStore());
-  bool restoring = true;
+  bool restoring = true, slowStart = false;
   String? restoreError;
+  Timer? startupHint;
 
   Future<void> restore() async {
-    setState(() { restoring = true; restoreError = null; });
+    setState(() { restoring = true; slowStart = false; restoreError = null; });
+    startupHint?.cancel();
+    startupHint = Timer(const Duration(seconds: 6), () {
+      if (mounted) setState(() => slowStart = true);
+    });
     try {
       await api.restoreSession();
     } catch (_) {
-      restoreError = "We couldn’t restore your session yet. The service may be slow to respond. Please try again.";
-    }
-    if (mounted) {
-      setState(() => restoring = false);
-      openPendingLink();
+      restoreError = api.hasPendingSession
+          ? 'Sankofa Connect couldn’t reconnect yet. Your sign-in is saved. Try again when the connection improves.'
+          : 'Sankofa Connect couldn’t finish opening. Try again in a moment.';
+    } finally {
+      startupHint?.cancel();
+      if (mounted) {
+        setState(() => restoring = false);
+        openPendingLink();
+      }
     }
   }
   final nav = GlobalKey<NavigatorState>();
@@ -111,6 +123,7 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     presenceTimer?.cancel();
+    startupHint?.cancel();
     links?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     api.removeListener(changed);
@@ -133,7 +146,8 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
                 if (restoring) ...[
                   const CircularProgressIndicator(),
                   const SizedBox(height: 16),
-                  const Text('Opening Sankofa Connect…'),
+                  Text(slowStart ? 'Reconnecting to Sankofa Connect…' : 'Opening Sankofa Connect…',
+                      textAlign: TextAlign.center),
                 ] else ...[
                   Text(restoreError!, textAlign: TextAlign.center),
                   const SizedBox(height: 16),

@@ -18,8 +18,13 @@ class ApiException implements Exception {
   ApiException(this.message, [this.status]);
   final String message;
   final int? status;
+  bool get isConnectionIssue => this is ApiConnectionException || SankofaApi.transientStatus.contains(status);
   @override
   String toString() => message;
+}
+
+class ApiConnectionException extends ApiException {
+  ApiConnectionException(super.message);
 }
 
 /// Access tokens and private responses stay in memory. Refresh credentials
@@ -82,8 +87,8 @@ class SankofaApi extends ChangeNotifier {
       return;
     }
     try {
-      await _rotate();
-      final profile = obj(await request("auth/me/"));
+      final snapshot = await _rotate(includeUser: true);
+      final profile = snapshot ?? obj(await request("auth/me/"));
       if (generation != _sessionGeneration) return;
       me = profile;
       notifyListeners();
@@ -98,11 +103,12 @@ class SankofaApi extends ChangeNotifier {
     }
   }
   String? _access, _refresh, _refreshRequestId;
-  Future<void>? _refreshing;
+  Future<Json?>? _refreshing;
   int _sessionGeneration = 0;
   Json me = {};
   List<Json> countries = [];
   bool get signedIn => _access != null && me.isNotEmpty;
+  bool get hasPendingSession => !signedIn && _refresh != null;
   String get userId => '${me['id'] ?? ''}';
   Json get device => {
         'device_id': deviceId,
@@ -133,6 +139,7 @@ class SankofaApi extends ChangeNotifier {
   }
 
   String errorText(dynamic data) {
+    if (data is Map && data['errors'] is Map) return errorText(data['errors']);
     if (data is Map)
       return data.entries
           .where((e) => e.key != 'code')
@@ -150,7 +157,7 @@ class SankofaApi extends ChangeNotifier {
     http.BaseRequest Function() build,
     http.BaseRequest initially,
     Duration timeout, {
-    required bool retryRead,
+    required bool allowRetry,
     required bool Function() stillCurrent,
   }) async {
     Future<http.Response> deliver(http.BaseRequest request, Duration deadline) async {
@@ -161,11 +168,11 @@ class SankofaApi extends ChangeNotifier {
     http.Response? first;
     try {
       first = await deliver(initially, timeout);
-      if (!retryRead || !transientStatus.contains(first.statusCode)) return first;
+      if (!allowRetry || !transientStatus.contains(first.statusCode)) return first;
     } on TimeoutException {
-      if (!retryRead) rethrow;
+      if (!allowRetry) rethrow;
     } on http.ClientException {
-      if (!retryRead) rethrow;
+      if (!allowRetry) rethrow;
     }
     final delaySeconds = int.tryParse(first?.headers['retry-after'] ?? '') ?? 1;
     await Future<void>.delayed(Duration(seconds: delaySeconds.clamp(1, 4).toInt()));
@@ -174,7 +181,8 @@ class SankofaApi extends ChangeNotifier {
   }
 
   Future<http.Response> _send(String path, http.BaseRequest Function(Uri) make,
-      {bool auth = true, bool retry = true, Duration requestTimeout = const Duration(seconds: 45)}) async {
+      {bool auth = true, bool retry = true, bool replayable = false,
+      Duration requestTimeout = const Duration(seconds: 45)}) async {
     final generation = _sessionGeneration;
     final sentAccess = _access;
     final uri = resolve(path);
@@ -188,8 +196,8 @@ class SankofaApi extends ChangeNotifier {
     try {
       final response = await _transmit(
         build, request, requestTimeout,
-        retryRead: retry && const {'GET', 'HEAD'}.contains(request.method),
-        stillCurrent: () => !auth || generation == _sessionGeneration,
+        allowRetry: replayable || (retry && const {'GET', 'HEAD'}.contains(request.method)),
+        stillCurrent: () => generation == _sessionGeneration,
       );
       if (auth && generation != _sessionGeneration) {
         throw ApiException("Your session changed. Please sign in again.");
@@ -223,9 +231,9 @@ class SankofaApi extends ChangeNotifier {
     } on ApiException {
       rethrow;
     } on TimeoutException {
-      throw ApiException('Sankofa Connect took too long to respond. Try again in a moment.');
+      throw ApiConnectionException('Sankofa Connect took too long to respond. Try again in a moment.');
     } on http.ClientException {
-      throw ApiException('Sankofa Connect could not be reached. Try again in a moment.');
+      throw ApiConnectionException('Sankofa Connect could not be reached. Try again in a moment.');
     } catch (_) {
       throw ApiException('Could not complete the request. Try again in a moment.');
     }
@@ -236,13 +244,14 @@ class SankofaApi extends ChangeNotifier {
       Json? data,
       bool auth = true,
       bool retry = true,
+      bool replayable = false,
       Duration responseTimeout = const Duration(seconds: 45)}) async {
     final response = await _send(path, (uri) {
       final r = http.Request(method, uri);
       r.headers['Content-Type'] = 'application/json';
       if (data != null) r.body = jsonEncode(data);
       return r;
-    }, auth: auth, retry: retry, requestTimeout: responseTimeout);
+    }, auth: auth, retry: retry, replayable: replayable, requestTimeout: responseTimeout);
     if (response.body.isEmpty) return null;
     try {
       return jsonDecode(utf8.decode(response.bodyBytes));
@@ -251,48 +260,82 @@ class SankofaApi extends ChangeNotifier {
     }
   }
 
-  Future<void> _rotate() async {
+  Json? _sessionUser(dynamic response) {
+    final user = obj(obj(response)['user']);
+    return user['id'] is String && user['capabilities'] is Map ? user : null;
+  }
+
+  void _readTokens(Json data) {
+    final access = data['access'];
+    final refresh = data['refresh'];
+    if (access is! String || access.isEmpty || refresh is! String || refresh.isEmpty) {
+      throw ApiConnectionException('The server response was incomplete. Please try again.');
+    }
+    _access = access;
+    _refresh = refresh;
+    _refreshRequestId = null;
+  }
+
+  Future<Json?> _rotate({bool includeUser = false}) async {
     final generation = _sessionGeneration;
     try {
       _refreshRequestId ??= const Uuid().v4();
-      await _saveSession(); // Persist before sending; reuse after a lost response or restart.
-      if (generation != _sessionGeneration) throw ApiException('Your session ended.');
-      final data = await request('auth/token/refresh/',
-          method: 'POST',
-          data: {'refresh': _refresh, 'request_id': _refreshRequestId},
-          auth: false,
-          retry: false, responseTimeout: const Duration(seconds: 70));
-      if (generation != _sessionGeneration)
-        throw ApiException('Your session ended.');
-      _access = data['access'];
-      _refresh = data['refresh'];
-      _refreshRequestId = null;
       await _saveSession();
+      if (generation != _sessionGeneration) throw ApiException("Your session ended.");
+      final data = obj(await request('auth/token/refresh/',
+          method: 'POST',
+          data: {
+            'refresh': _refresh, 'request_id': _refreshRequestId,
+            if (includeUser) 'include_user': true,
+          },
+          auth: false,
+          retry: false,
+          replayable: true,
+          responseTimeout: const Duration(seconds: 60)));
+      if (generation != _sessionGeneration) throw ApiException("Your session ended.");
+      _readTokens(data);
+      await _saveSession();
+      return _sessionUser(data);
     } on ApiException catch (e) {
       if (generation == _sessionGeneration && [400, 401, 403].contains(e.status)) await clear();
       rethrow;
     }
   }
 
+  Future<void> warmUp() async {
+    try {
+      await request('health/', method: 'HEAD', auth: false, retry: false,
+          responseTimeout: const Duration(seconds: 25));
+    } catch (_) {
+      // Warming the server is optional and must not block or change the form.
+    }
+  }
+
   Future<void> authenticate(String path, Json fields, {bool newAccount = false}) async {
-    final data = await request(path,
-        method: 'POST', data: {...fields, ...device}, auth: false);
-    _sessionGeneration++;
-    final generation = _sessionGeneration;
-    _access = data['access'];
-    _refresh = data['refresh'];
-    _refreshRequestId = null;
+    final started = _sessionGeneration;
+    final register = newAccount && fields['request_id'] is String;
+    final data = obj(await request(path, method: 'POST',
+      data: {...fields, ...device}, auth: false, replayable: register,
+      responseTimeout: const Duration(seconds: 60)));
+    if (started != _sessionGeneration) throw ApiException('Your session ended.');
+    _readTokens(data);
+    final generation = ++_sessionGeneration;
     _profileSetupPending = newAccount;
     try {
       await _saveSession();
-      if (generation != _sessionGeneration) throw ApiException('Your session ended.');
-      final profile = obj(await request('auth/me/'));
-      if (generation != _sessionGeneration) return;
-      me = profile;
     } catch (_) {
       if (generation == _sessionGeneration) await clear();
       rethrow;
     }
+    if (generation != _sessionGeneration) throw ApiException('Your session ended.');
+    // The new server includes the authorized account snapshot with its tokens.
+    // Older servers only need the profile call after the credentials are saved.
+    final profile = _sessionUser(data) ?? obj(await request('auth/me/'));
+    if (generation != _sessionGeneration) throw ApiException('Your session ended.');
+    if (profile['id'] is! String) {
+      throw ApiConnectionException('The account details are taking longer to load. Please try again.');
+    }
+    me = profile;
     notifyListeners();
   }
 

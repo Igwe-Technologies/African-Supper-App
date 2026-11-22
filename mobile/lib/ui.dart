@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'api.dart';
+import 'auth/password_requirements.dart';
 
 export 'branding.dart';
 import 'branding.dart';
@@ -358,13 +359,14 @@ class Field {
       {this.initial = '',
       this.required = true,
       this.secret = false,
+      this.newPassword = false,
       this.max = 200,
       this.lines = 1,
       this.options,
       this.type,
       this.validate});
   final String key, label, initial;
-  final bool required, secret;
+  final bool required, secret, newPassword;
   final int max, lines;
   final Map<String, String>? options;
   final TextInputType? type;
@@ -444,7 +446,7 @@ class _EditState extends State<EditPage> {
           key: form,
           child: ListView(padding: const EdgeInsets.all(24), children: [
             if (widget.description != null) Note(widget.description!),
-            for (final f in widget.fields)
+            for (final f in widget.fields) ...[
               Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: f.options != null
@@ -479,7 +481,11 @@ class _EditState extends State<EditPage> {
                           validator: (v) =>
                               f.required && (v ?? '').trim().isEmpty
                                   ? 'This field is required'
-                                  : f.validate?.call(v ?? ''))),
+                                  : f.newPassword
+                                      ? passwordRequirementsError(v ?? '')
+                                      : f.validate?.call(v ?? ''))),
+              if (f.newPassword) PasswordRequirements(controller: inputs[f.key]!),
+            ],
             if (error != null) Note(error!),
             const SizedBox(height: 16),
             FilledButton(

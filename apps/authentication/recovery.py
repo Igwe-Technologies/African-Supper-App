@@ -22,7 +22,7 @@ class EmailRecoveryInput(serializers.Serializer):
 
 class EmailRecoveryConfirmInput(EmailRecoveryInput):
     code = serializers.RegexField(r"^\d{6}$")
-    new_password = serializers.CharField(max_length=128, write_only=True, trim_whitespace=False)
+    new_password = serializers.CharField(max_length=128, write_only=True)
 
 
 class EmailRecoveryRequestView(APIView):

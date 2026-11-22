@@ -45,6 +45,18 @@ class UserPublicSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+def session_user_data(user):
+    data = dict(UserPublicSerializer(user).data)
+    data["capabilities"] = {
+        "moderation": user.has_perm("moderation.view_report"),
+        "moderation_change": user.has_perm("moderation.change_report"),
+        "hide_posts": user.has_perm("social.change_post"),
+        "hide_listings": user.has_perm("marketplace.change_listing"),
+        "analytics": user.is_staff and user.has_perm("administration.view_community_analytics"),
+    }
+    return data
+
+
 # ---------------------------------------------------------------------------
 # Registration
 # ---------------------------------------------------------------------------
@@ -59,7 +71,11 @@ class RegistrationRequestSerializer(serializers.Serializer):
     phone_number = serializers.CharField(validators=[validate_e164_phone])
     email = serializers.EmailField(required=False, allow_blank=True)
     password = serializers.CharField(
-        write_only=True, required=False, allow_blank=True, validators=[validate_strong_password]
+        write_only=True,
+        required=False,
+        allow_blank=True,
+        max_length=128,
+        validators=[validate_strong_password],
     )
     country_id = serializers.UUIDField(required=False)
 
@@ -102,7 +118,11 @@ class RegistrationVerifySerializer(DeviceContextSerializer):
     code = serializers.CharField(max_length=10)
     email = serializers.EmailField(required=False, allow_blank=True)
     password = serializers.CharField(
-        write_only=True, required=False, allow_blank=True, validators=[validate_strong_password]
+        write_only=True,
+        required=False,
+        allow_blank=True,
+        max_length=128,
+        validators=[validate_strong_password],
     )
     country_id = serializers.UUIDField(required=False)
 
@@ -182,7 +202,9 @@ class PasswordResetRequestSerializer(serializers.Serializer):
 class PasswordResetConfirmSerializer(serializers.Serializer):
     phone_number = serializers.CharField(validators=[validate_e164_phone])
     code = serializers.CharField(max_length=10)
-    new_password = serializers.CharField(write_only=True, validators=[validate_strong_password])
+    new_password = serializers.CharField(
+        write_only=True, max_length=128, validators=[validate_strong_password]
+    )
 
 
 class PasswordChangeSerializer(serializers.Serializer):
@@ -191,7 +213,9 @@ class PasswordChangeSerializer(serializers.Serializer):
     """
 
     current_password = serializers.CharField(write_only=True)
-    new_password = serializers.CharField(write_only=True, validators=[validate_strong_password])
+    new_password = serializers.CharField(
+        write_only=True, max_length=128, validators=[validate_strong_password]
+    )
 
     def validate(self, attrs):
         user = self.context["request"].user
@@ -206,6 +230,7 @@ class PasswordChangeSerializer(serializers.Serializer):
 class TokenRefreshRequestSerializer(serializers.Serializer):
     refresh = serializers.CharField()
     request_id = serializers.UUIDField(required=False)
+    include_user = serializers.BooleanField(required=False, default=False)
 
 
 class LogoutSerializer(serializers.Serializer):
@@ -257,6 +282,7 @@ class AccountDeactivateSerializer(serializers.Serializer):
 
 
 class EmailRegistrationSerializer(DeviceContextSerializer):
+    request_id = serializers.UUIDField(required=False)
     email = serializers.EmailField()
     password = serializers.CharField(write_only=True, validators=[validate_strong_password], max_length=128)
     display_name = serializers.CharField(max_length=80, required=False, allow_blank=True)
