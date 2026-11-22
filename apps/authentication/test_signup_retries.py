@@ -99,7 +99,7 @@ class SignupReliabilityTests(APITestCase):
             data = self.signup_details("email", f"rule{index}@example.test")
             result = self.client.post(register_url, {**data, "password": password}, format="json")
             self.assertEqual(result.status_code, 400)
-            self.assertIn(missing, str(result.data["password"]))
+            self.assertIn(missing, str(result.data["errors"]["password"]))
         data = self.signup_details("email", "legacy@example.test")
         legacy = "legacy password"
         User.objects.create_user(email=data["email"], password=legacy)

@@ -50,7 +50,9 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
     try {
       await api.restoreSession();
     } catch (_) {
-      restoreError = 'Sankofa Connect couldn’t reconnect yet. Your sign-in is saved. Try again when the connection improves.';
+      restoreError = api.hasPendingSession
+          ? 'Sankofa Connect couldn’t reconnect yet. Your sign-in is saved. Try again when the connection improves.'
+          : 'Sankofa Connect couldn’t finish opening. Try again in a moment.';
     } finally {
       startupHint?.cancel();
       if (mounted) {

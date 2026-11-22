@@ -139,6 +139,7 @@ class SankofaApi extends ChangeNotifier {
   }
 
   String errorText(dynamic data) {
+    if (data is Map && data['errors'] is Map) return errorText(data['errors']);
     if (data is Map)
       return data.entries
           .where((e) => e.key != 'code')
