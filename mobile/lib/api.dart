@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'session_store.dart';
 import 'dart:typed_data';
@@ -143,18 +144,53 @@ class SankofaApi extends ChangeNotifier {
     return data?.toString() ?? 'Request could not be completed.';
   }
 
+  static const transientStatus = {502, 503, 504};
+
+  Future<http.Response> _transmit(
+    http.BaseRequest Function() build,
+    http.BaseRequest initially,
+    Duration timeout, {
+    required bool retryRead,
+    required bool Function() stillCurrent,
+  }) async {
+    Future<http.Response> deliver(http.BaseRequest request, Duration deadline) async {
+      final stream = await _client.send(request).timeout(deadline);
+      return http.Response.fromStream(stream).timeout(deadline);
+    }
+
+    http.Response? first;
+    try {
+      first = await deliver(initially, timeout);
+      if (!retryRead || !transientStatus.contains(first.statusCode)) return first;
+    } on TimeoutException {
+      if (!retryRead) rethrow;
+    } on http.ClientException {
+      if (!retryRead) rethrow;
+    }
+    final delaySeconds = int.tryParse(first?.headers['retry-after'] ?? '') ?? 1;
+    await Future<void>.delayed(Duration(seconds: delaySeconds.clamp(1, 4).toInt()));
+    if (!stillCurrent()) throw ApiException('Your session changed. Please sign in again.');
+    return deliver(build(), const Duration(seconds: 65));
+  }
+
   Future<http.Response> _send(String path, http.BaseRequest Function(Uri) make,
-      {bool auth = true, bool retry = true, Duration requestTimeout = const Duration(seconds: 30)}) async {
+      {bool auth = true, bool retry = true, Duration requestTimeout = const Duration(seconds: 45)}) async {
     final generation = _sessionGeneration;
     final sentAccess = _access;
-    final request = make(resolve(path))..followRedirects = false;
-    request.headers['Accept'] = 'application/json';
-    if (auth && _access != null)
-      request.headers['Authorization'] = 'Bearer $_access';
+    final uri = resolve(path);
+    http.BaseRequest build() {
+      final request = make(uri)..followRedirects = false;
+      request.headers['Accept'] = 'application/json';
+      if (auth && sentAccess != null) request.headers['Authorization'] = 'Bearer $sentAccess';
+      return request;
+    }
+    final request = build();
     try {
-      final response = await http.Response.fromStream(
-              await _client.send(request).timeout(requestTimeout))
-          .timeout(const Duration(seconds: 60));
+      final response = await _transmit(
+        build, request, requestTimeout,
+        retryRead: retry && const {'GET', 'HEAD'}.contains(request.method),
+        stillCurrent: () => !auth || generation == _sessionGeneration,
+      );
       if (auth && generation != _sessionGeneration) {
         throw ApiException("Your session changed. Please sign in again.");
       }
@@ -179,16 +215,19 @@ class SankofaApi extends ChangeNotifier {
         } catch (_) {}
         throw ApiException(
             data == null
-                ? 'Server unavailable. Please retry.'
+                ? 'Sankofa Connect is temporarily unavailable. Try again shortly.'
                 : errorText(data),
             response.statusCode);
       }
       return response;
     } on ApiException {
       rethrow;
+    } on TimeoutException {
+      throw ApiException('Sankofa Connect took too long to respond. Try again in a moment.');
+    } on http.ClientException {
+      throw ApiException('Sankofa Connect could not be reached. Try again in a moment.');
     } catch (_) {
-      throw ApiException(
-          'Connection interrupted. Check your connection before retrying.');
+      throw ApiException('Could not complete the request. Try again in a moment.');
     }
   }
 
@@ -196,13 +235,14 @@ class SankofaApi extends ChangeNotifier {
       {String method = 'GET',
       Json? data,
       bool auth = true,
-      bool retry = true}) async {
+      bool retry = true,
+      Duration responseTimeout = const Duration(seconds: 45)}) async {
     final response = await _send(path, (uri) {
       final r = http.Request(method, uri);
       r.headers['Content-Type'] = 'application/json';
       if (data != null) r.body = jsonEncode(data);
       return r;
-    }, auth: auth, retry: retry);
+    }, auth: auth, retry: retry, requestTimeout: responseTimeout);
     if (response.body.isEmpty) return null;
     try {
       return jsonDecode(utf8.decode(response.bodyBytes));
@@ -221,7 +261,7 @@ class SankofaApi extends ChangeNotifier {
           method: 'POST',
           data: {'refresh': _refresh, 'request_id': _refreshRequestId},
           auth: false,
-          retry: false);
+          retry: false, responseTimeout: const Duration(seconds: 70));
       if (generation != _sessionGeneration)
         throw ApiException('Your session ended.');
       _access = data['access'];

@@ -10,15 +10,19 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
+from apps.authentication.identity import PhoneField
 from apps.authentication.permissions import IsAccountActive
+from apps.core.access import blocked_ids
 
 from .models import BlockedUser, Profile
+from .permissions import can_message, can_view_profile
 from .serializers import (
     BlockedUserSerializer,
     BlockUserRequestSerializer,
@@ -249,30 +253,68 @@ class SearchView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        normalized = query.lower()
-        blocked_ids = set(
-            BlockedUser.objects.filter(blocker_id=request.user.id).values_list("blocked_id", flat=True)
-        ) | set(BlockedUser.objects.filter(blocked_id=request.user.id).values_list("blocker_id", flat=True))
-
         if query.startswith(("+", "00")):
-            from apps.authentication.identity import normalize_phone
+            phone = PhoneField(max_length=32).run_validation(query)
+            matches = phone_matches(request, {phone})
+            return Response(
+                {"results": matches, "count": len(matches)}, headers={"Cache-Control": "no-store"}
+            )
 
-            phone = normalize_phone(query)
-            matches = Q(user__phone_number=phone, discoverable_by_phone=True)
-        else:
-            normalized = normalized.lstrip("@")
-            if len(normalized) < 2:
-                return Response({"detail": "Enter at least two username characters."}, status=400)
-            matches = Q(username__istartswith=normalized) | Q(display_name__icontains=normalized)
+        normalized = query.lower().lstrip("@")
+        if len(normalized) < 2:
+            return Response({"detail": "Enter at least two username characters."}, status=400)
         qs = (
-            Profile.objects.filter(matches, user__is_active=True)
+            Profile.objects.filter(
+                Q(username__istartswith=normalized) | Q(display_name__icontains=normalized),
+                user__is_active=True,
+            )
             .exclude(user_id=request.user.id)
-            .exclude(user_id__in=blocked_ids)
+            .exclude(user_id__in=blocked_ids(request.user))
             .select_related("user")
             .order_by("username")[: self.MAX_RESULTS]
         )
         serializer = SearchResultSerializer(qs, many=True, context={"request": request})
         return Response({"results": serializer.data, "count": len(serializer.data)})
+
+
+def phone_matches(request, numbers):
+    profiles = (
+        Profile.objects.filter(
+            user__phone_number__in=numbers,
+            user__is_active=True,
+            discoverable_by_phone=True,
+        )
+        .exclude(user_id=request.user.id)
+        .exclude(user_id__in=blocked_ids(request.user))
+        .select_related("user")
+        .order_by("username")
+    )
+    matches = []
+    for profile in profiles:
+        if can_message(request.user.id, profile):
+            match = SearchResultSerializer(profile, context={"request": request}).data
+            if not can_view_profile(request.user.id, profile):
+                match["avatar_url"] = None
+            matches.append(match)
+    return matches
+
+
+class AddressBookThrottle(UserRateThrottle):
+    scope = "address_book_match"
+    rate = "15/hour"
+
+
+class AddressBookMatchesView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountActive]
+    throttle_classes = [AddressBookThrottle]
+
+    def post(self, request):
+        # Exact comparison only. Names and other fields from the address book are never needed.
+        numbers = serializers.ListField(child=PhoneField(max_length=20), max_length=150).run_validation(
+            request.data.get("phone_numbers")
+        )
+        matches = phone_matches(request, set(numbers))
+        return Response({"results": matches}, headers={"Cache-Control": "no-store"})
 
 
 class BlockedUserListView(APIView):

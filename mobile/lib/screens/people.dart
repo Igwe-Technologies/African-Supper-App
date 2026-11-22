@@ -3,6 +3,7 @@ import '../api.dart';
 import '../ui.dart';
 import 'chat.dart';
 import 'community.dart';
+import 'phone_contacts.dart';
 
 Future<void> startChat(BuildContext c, SankofaApi api, Json p) =>
     attempt(c, () async {
@@ -26,55 +27,93 @@ class PeoplePage extends StatefulWidget {
 class _PeopleState extends State<PeoplePage> {
   final query = TextEditingController();
   String path = 'contacts/';
+  List<Json>? savedMatches;
+  bool matching = false;
+
   @override
   void dispose() {
     query.dispose();
     super.dispose();
   }
 
-  void search() => setState(() => path = query.text.trim().isEmpty
+  void search() => setState(() {
+    savedMatches = null;
+    path = query.text.trim().isEmpty
       ? 'contacts/'
-      : 'profiles/search/?q=${Uri.encodeQueryComponent(query.text.trim())}');
+      : 'profiles/search/?q=${Uri.encodeQueryComponent(query.text.trim())}';
+  });
+
+  Future<void> findSaved() async {
+    setState(() => matching = true);
+    await attempt(context, () async {
+      final matches = await findPhoneContacts(context, widget.api);
+      if (mounted && matches != null) setState(() => savedMatches = matches);
+    });
+    if (mounted) setState(() => matching = false);
+  }
+
+  Widget personTile(BuildContext c, Json p, VoidCallback reload, {bool phoneMatch = false}) => Card(
+    child: ListTile(
+      leading: PhotoAvatar(api: widget.api, person: p),
+      title: Text(personName(p)),
+      subtitle: Text('@${p['username']}'),
+      trailing: Icon(phoneMatch ? Icons.chat_bubble_outline : Icons.chevron_right),
+      onTap: () async {
+        if (widget.select != null) {
+          await attempt(c, () async {
+            await widget.select!(p);
+            if (c.mounted) Navigator.pop(c);
+          });
+        } else if (phoneMatch) {
+          await startChat(c, widget.api, p);
+        } else {
+          await go(c, PersonPage(api: widget.api, id: p['user_id']));
+          reload();
+        }
+      },
+    ),
+  );
+
   @override
   Widget build(BuildContext c) => Frame(
-      title: widget.select == null ? 'People' : 'Choose a person',
-      child: Column(children: [
-        Padding(
-            padding: const EdgeInsets.all(16),
-            child: TextField(
-                controller: query,
-                decoration: InputDecoration(
-                    labelText: 'Username or full phone number',
-                    suffixIcon: IconButton(
-                        tooltip: 'Search',
-                        onPressed: search,
-                        icon: const Icon(Icons.search))),
-                onSubmitted: (_) => search())),
-        Expanded(
-            child: PageList(
-                api: widget.api,
-                path: path,
-                empty: 'Find your people',
-                hint: 'Use a username or full number, such as +23276000000. Phone matches require discovery to be enabled; unverified numbers do not prove identity.',
-                tile: (p, reload) => Card(
-                    child: ListTile(
-                        leading: Avatar(personName(p)),
-                        title: Text(personName(p)),
-                        subtitle: Text('@${p['username']}'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () async {
-                          if (widget.select != null) {
-                            await attempt(c, () async {
-                              await widget.select!(p);
-                              if (c.mounted) Navigator.pop(c);
-                            });
-                          } else {
-                            await go(c,
-                                PersonPage(api: widget.api, id: p['user_id']));
-                            reload();
-                          }
-                        }))))
-      ]));
+    title: widget.select == null ? 'New chat' : 'Choose a person',
+    child: Column(children: [
+      Padding(
+        padding: const EdgeInsets.all(16),
+        child: TextField(
+          controller: query,
+          decoration: InputDecoration(
+            labelText: 'Username or full phone number',
+            suffixIcon: IconButton(tooltip: 'Search', onPressed: matching ? null : search,
+              icon: const Icon(Icons.search))),
+          onSubmitted: matching ? null : (_) => search(),
+        ),
+      ),
+      if (supportsPhoneContacts)
+        TextButton.icon(
+          onPressed: matching ? null : findSaved,
+          icon: const Icon(Icons.contacts_outlined),
+          label: Text(matching ? 'Checking saved contacts…' : 'Find saved phone contacts'),
+        ),
+      if (matching) const LinearProgressIndicator(),
+      if (savedMatches case final List<Json> matches)
+        Expanded(child: ListView(padding: const EdgeInsets.all(16), children: [
+          Row(children: [
+            const Expanded(child: Text('Saved phone contacts on Sankofa Connect')),
+            TextButton(onPressed: search, child: const Text('Back to people')),
+          ]),
+          if (matches.isEmpty) const Empty('No matches', 'People can choose phone discovery in their privacy settings.'),
+          for (final person in matches) personTile(c, person, () {}, phoneMatch: widget.select == null),
+        ]))
+      else
+        Expanded(child: PageList(
+          api: widget.api, path: path,
+          empty: 'Find your people',
+          hint: 'Use a username or a full number with a country code. People must allow phone discovery to appear by number.',
+          tile: (person, reload) => personTile(c, person, reload),
+        )),
+    ]),
+  );
 }
 
 class PersonPage extends StatefulWidget {

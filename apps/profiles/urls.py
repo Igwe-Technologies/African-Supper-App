@@ -13,6 +13,7 @@ urlpatterns = [
     path("profiles/me/privacy/", views.PrivacySettingsView.as_view(), name="me-privacy"),
     # Discovery
     path("profiles/username-available/", views.UsernameAvailabilityView.as_view(), name="username-available"),
+    path("profiles/phone-matches/", views.AddressBookMatchesView.as_view(), name="phone-matches"),
     path("profiles/search/", views.SearchView.as_view(), name="search"),
     path(
         "profiles/username/<str:username>/", views.PublicProfileByUsernameView.as_view(), name="by-username"

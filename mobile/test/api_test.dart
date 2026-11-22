@@ -86,6 +86,42 @@ void main() {
     expect(calls, 1);
     api.dispose();
   });
+  test('retries safe reads after a failed connection and a warming server', () async {
+    var requests = 0;
+    final api = SankofaApi(
+      baseUrl: 'https://sankofa.test/api/v1/',
+      client: MockClient((request) async {
+        requests++;
+        if (request.url.path.endsWith('/warm/') && requests == 1) {
+          return http.Response('', 503);
+        }
+        if (request.url.path.endsWith('/unstable/') && requests == 3) {
+          throw http.ClientException('Connection reset');
+        }
+        return http.Response('{"ok":true}', 200);
+      }),
+    );
+    expect(obj(await api.request('warm/'))['ok'], true);
+    expect(obj(await api.request('unstable/'))['ok'], true);
+    expect(requests, 4);
+    api.dispose();
+  });
+
+  test('ambiguous writes are sent once', () async {
+    var requests = 0;
+    final api = SankofaApi(
+      baseUrl: 'https://sankofa.test/api/v1/',
+      client: MockClient((_) async {
+        requests++;
+        return http.Response('', 504);
+      }),
+    );
+    await expectLater(api.request('orders/', method: 'POST'),
+        throwsA(isA<ApiException>().having((e) => e.status, 'status', 504)));
+    expect(requests, 1);
+    api.dispose();
+  });
+
   test('normalizes array and paginated responses', () {
     expect(
         rows([

@@ -76,8 +76,17 @@ class MarketPage extends StatefulWidget {
 
 class _MarketState extends State<MarketPage> {
   String query = '', area = '', lat = '', lon = '';
+  bool inStock = false;
+  final search = TextEditingController();
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
   String get searchPath => Uri(path: 'marketplace/listings/', queryParameters: {
     if (query.isNotEmpty) 'q': query,
+    if (inStock) 'available': 'true',
     if (area.isNotEmpty) 'area': area,
     if (lat.isNotEmpty) 'lat': lat,
     if (lon.isNotEmpty) 'lon': lon,
@@ -102,10 +111,19 @@ class _MarketState extends State<MarketPage> {
               TextButton.icon(icon: const Icon(Icons.fact_check_outlined),
                 label: const Text('Marketplace appeals'),
                 onPressed: () => go(c, MarketplaceAppealsPage(api: widget.api))),
-              TextField(decoration: const InputDecoration(labelText: 'Search items', suffixIcon: Icon(Icons.search)),
+              TextField(
+                controller: search,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(labelText: 'Search items',
+                  suffixIcon: IconButton(tooltip: 'Search marketplace', icon: const Icon(Icons.search),
+                    onPressed: () => setState(() => query = search.text.trim()))),
                 onSubmitted: (v) => setState(() => query = v.trim())),
+              Align(alignment: Alignment.centerLeft, child: FilterChip(
+                label: const Text('In stock only'),
+                selected: inStock, onSelected: (v) => setState(() => inStock = v),
+              )),
               TextButton.icon(icon: const Icon(Icons.location_on_outlined),
-                label: Text(lat.isEmpty ? 'Choose area / nearest first' : 'Nearest located items first'),
+                label: Text(lat.isNotEmpty ? 'Nearest first' : area.isNotEmpty ? area : 'Choose trading area'),
                 onPressed: () async {
                   await edit(c, title: 'Search location', description: 'Enter a public area name to filter, or both approximate coordinates to sort by distance. No device location is collected. Clear all fields to show all listings.',
                     fields: [Field('area', 'Area name', initial: area, required: false),
@@ -120,7 +138,7 @@ class _MarketState extends State<MarketPage> {
                       setState(() { area = '${d['area']}'.trim(); lat = a; lon = b; });
                     });
                 }),
-              if (lat.isNotEmpty) const Text('Approximate distances. Listings without coordinates are excluded.'),
+              if (lat.isNotEmpty) const Text('Distances are approximate. Listings without a location appear afterward.'),
               Row(children: [
               Expanded(
                   child: Text('Discover something local',

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join a group · Sankofa Connect</title>
+<style>
+body { margin: 0; padding: 32px 20px; color: #15302e; background: #f4faf9; font: 1rem/1.55 system-ui, sans-serif }
+main { max-width: 440px; padding: 28px; margin: 7vh auto; background: white; border: 1px solid #cededa; border-radius: 16px }
+h1 { line-height: 1.2; font-size: 1.85rem }
+a { color: #005b51 }
+#open { display: inline-block; margin: 8px 0; background: #006558; color: white; border-radius: 8px; padding: 10px 15px; text-decoration: none }
+#open[hidden] { display: none }
+</style>
+</head>
+<body>
+<main>
+<h1>Join a Sankofa Connect group</h1>
+<p>Open the invitation in Sankofa Connect and confirm that you want to join.</p>
+<a id="open" hidden>Open Sankofa Connect</a>
+<p>If the app is missing, <a href="https://github.com/VNACI/sankofa-connect-downloads/releases/latest/download/Sankofa-Connect.apk">download it for Android</a>. Then reopen this link or paste it in Groups → Join with link.</p>
+</main>
+<script>
+const token = location.hash.slice(1).toLowerCase();
+if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(token)) {
+  const link = document.getElementById('open');
+  link.href = 'sankofa://group/' + token;
+  link.hidden = false;
+}
+</script>
+</body>
+</html>
