@@ -41,7 +41,7 @@ void main() {
         baseUrl: 'https://sankofa.test/api/v1/',
         client: MockClient((r) async {
           attempts++;
-          if (attempts == 1)
+          if (attempts <= 2)
             return http.Response('{"detail":"Try later"}', 503);
           if (r.url.queryParameters['page'] == '2')
             return http.Response(
@@ -54,7 +54,10 @@ void main() {
         home: Scaffold(
             body: PageList(
                 api: api, path: 'groups/', tile: (p, _) => Text(p['name'])))));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
     await t.pumpAndSettle();
+    expect(attempts, 2);
     await t.tap(find.text('Try again'));
     await t.pumpAndSettle();
     expect(find.text('First'), findsOneWidget);

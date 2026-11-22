@@ -205,8 +205,8 @@ class PageListState extends State<PageList> {
   Future<void> reload({bool preserveHistory = false}) async {
     if (preserveHistory && (loading || busy)) return;
     final gen = ++generation;
-    final keepRecent = preserveHistory && widget.olderFirst && items.isNotEmpty;
-    final anchor = keepRecent ? items.last['id'] : null;
+    final keepRecent = preserveHistory && items.isNotEmpty;
+    final anchor = keepRecent ? (widget.olderFirst ? items.last : items.first)['id'] : null;
     try {
       var d = await widget.api.request(widget.path);
       var refreshed = rows(d);
@@ -218,14 +218,18 @@ class PageListState extends State<PageList> {
         if (!visited.add(following)) throw ApiException('Invalid pagination loop.');
         d = await widget.api.request(following);
         final ids = refreshed.map((m) => m['id']).toSet();
-        refreshed = [...rows(d).where((m) => ids.add(m['id'])), ...refreshed];
+        final additional = rows(d).where((m) => ids.add(m['id']));
+        refreshed = widget.olderFirst ? [...additional, ...refreshed] : [...refreshed, ...additional];
         following = obj(d)['next'];
       }
       if (keepRecent) {
         final ids = refreshed.map((m) => m['id']).toSet();
-        final overlap = items.indexWhere((m) => ids.contains(m['id']));
-        if (overlap > 0 && following != null) {
-          refreshed = [...items.take(overlap), ...refreshed];
+        final ordered = widget.olderFirst ? items : items.reversed;
+        final retained = ordered.takeWhile((m) => !ids.contains(m['id'])).toList();
+        if (retained.isNotEmpty && retained.length < items.length && following != null) {
+          refreshed = widget.olderFirst
+              ? [...retained, ...refreshed]
+              : [...refreshed, ...retained.reversed];
           following = next;
         }
       }

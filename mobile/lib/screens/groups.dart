@@ -17,6 +17,7 @@ String? groupInviteToken(Uri uri, SankofaApi api) {
   if (uri.scheme == 'sankofa' && uri.host == 'group' && uri.pathSegments.length == 1) {
     token = uri.pathSegments.single;
   } else if ((uri.scheme == 'https' || uri.scheme == 'http') &&
+      uri.hasAuthority && uri.userInfo.isEmpty &&
       uri.origin == api.resolve('').origin && uri.path == '/groups/join/') {
     token = uri.fragment;
   }
@@ -374,7 +375,7 @@ class _GroupLinkState extends State<GroupLinkPage> {
     final url = token == null ? null : groupInviteUrl(widget.api, token);
     return Frame(title: 'Invitation link',
       child: ListView(padding: const EdgeInsets.all(24), children: [
-        const Note('Anyone with the link can request to join. Share it with people you trust. Links expire after seven days.'),
+        const Note('Anyone with the link can join after confirming in the app. Share it with people you trust. Links expire after seven days.'),
         if (busy) const LinearProgressIndicator(),
         if (error != null) ...[
           Text(error!),
