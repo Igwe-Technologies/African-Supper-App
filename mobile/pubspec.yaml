@@ -22,6 +22,8 @@ dependencies:
   app_links: 6.3.2
   file_selector: 1.0.3
   flutter_file_dialog: 3.0.2
+  flutter_contacts: 1.1.9+2
+  phone_numbers_parser: 9.0.3
   mime: 1.0.6
   share_plus: 10.1.4
   uuid: 4.5.1

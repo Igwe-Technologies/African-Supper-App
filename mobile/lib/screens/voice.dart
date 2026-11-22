@@ -55,13 +55,24 @@ class _VoiceState extends State<VoiceRecorderPage> with WidgetsBindingObserver {
       await recorder.stop(); await stream?.cancel();
       final pcm = chunks.takeBytes();
       if (pcm.isEmpty) throw Exception('No audio was recorded.');
-      final bytes = Uint8List(44 + pcm.length);
+      // Downsample the known 16 kHz mono stream for a smaller voice upload.
+      final samples = ByteData.sublistView(pcm);
+      final frames = pcm.length ~/ 4;
+      if (frames == 0) throw Exception('No audio was recorded.');
+      final bytes = Uint8List(44 + frames * 2);
       final header = ByteData.sublistView(bytes);
       void tag(int offset, String value) => bytes.setRange(offset, offset + value.length, value.codeUnits);
-      tag(0, 'RIFF'); header.setUint32(4, 36 + pcm.length, Endian.little); tag(8, 'WAVE'); tag(12, 'fmt ');
+      tag(0, 'RIFF'); header.setUint32(4, bytes.length - 8, Endian.little); tag(8, 'WAVE'); tag(12, 'fmt ');
       header.setUint32(16, 16, Endian.little); header.setUint16(20, 1, Endian.little); header.setUint16(22, 1, Endian.little);
-      header.setUint32(24, 16000, Endian.little); header.setUint32(28, 32000, Endian.little); header.setUint16(32, 2, Endian.little); header.setUint16(34, 16, Endian.little);
-      tag(36, 'data'); header.setUint32(40, pcm.length, Endian.little); bytes.setRange(44, bytes.length, pcm);
+      header.setUint32(24, 8000, Endian.little); header.setUint32(28, 16000, Endian.little); header.setUint16(32, 2, Endian.little); header.setUint16(34, 16, Endian.little);
+      tag(36, 'data');
+      header.setUint32(40, bytes.length - 44, Endian.little);
+      for (var i = 0; i < frames; i++) {
+        final offset = i * 4;
+        final first = samples.getInt16(offset, Endian.little);
+        final second = samples.getInt16(offset + 2, Endian.little);
+        header.setInt16(44 + 2 * i, (first + second) ~/ 2, Endian.little);
+      }
       if (mounted) setState(() => audio = bytes);
     } catch (e) { if (mounted) notice(context, e); }
     finally { if (mounted) setState(() => busy = false); }

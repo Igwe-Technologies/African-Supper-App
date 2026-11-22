@@ -205,24 +205,33 @@ class PageListState extends State<PageList> {
   Future<void> reload({bool preserveHistory = false}) async {
     if (preserveHistory && (loading || busy)) return;
     final gen = ++generation;
-    final retainedIds = preserveHistory ? items.map((i) => i['id']).toSet() : <dynamic>{};
-    final anchor = retainedIds.isEmpty ? null : (widget.olderFirst ? items.first['id'] : items.last['id']);
+    final keepRecent = preserveHistory && items.isNotEmpty;
+    final anchor = keepRecent ? (widget.olderFirst ? items.last : items.first)['id'] : null;
     try {
       var d = await widget.api.request(widget.path);
       var refreshed = rows(d);
       String? following = obj(d)['next'];
       final visited = <String>{widget.path};
-      // Fetch through the oldest previously visible record. Do not silently
-      // discard loaded history, or stop updating long/group conversations.
-      while (preserveHistory && following != null &&
-          (refreshed.length < retainedIds.length ||
-           (anchor != null && !refreshed.any((m) => m['id'] == anchor)))) {
+      for (var page = 1; keepRecent && page < 3 && following != null &&
+          !refreshed.any((m) => m['id'] == anchor); page++) {
         if (!mounted || gen != generation) return;
         if (!visited.add(following)) throw ApiException('Invalid pagination loop.');
         d = await widget.api.request(following);
-        final extra = rows(d).where((m) => !refreshed.any((old) => old['id'] == m['id'])).toList();
-        refreshed = widget.olderFirst ? [...extra, ...refreshed] : [...refreshed, ...extra];
+        final ids = refreshed.map((m) => m['id']).toSet();
+        final additional = rows(d).where((m) => ids.add(m['id']));
+        refreshed = widget.olderFirst ? [...additional, ...refreshed] : [...refreshed, ...additional];
         following = obj(d)['next'];
+      }
+      if (keepRecent) {
+        final ids = refreshed.map((m) => m['id']).toSet();
+        final ordered = widget.olderFirst ? items : items.reversed;
+        final retained = ordered.takeWhile((m) => !ids.contains(m['id'])).toList();
+        if (retained.isNotEmpty && retained.length < items.length && following != null) {
+          refreshed = widget.olderFirst
+              ? [...retained, ...refreshed]
+              : [...refreshed, ...retained.reversed];
+          following = next;
+        }
       }
       if (mounted && gen == generation) {
         final readIds = items.where((m) => m['status'] == 'read').map((m) => m['id']).toSet();
@@ -235,11 +244,16 @@ class PageListState extends State<PageList> {
         widget.onItemsLoaded?.call(items);
       }
     } catch (e) {
-      if (mounted && gen == generation)
+      if (mounted && gen == generation) {
         setState(() {
+          if (e is ApiException && (e.status == 403 || e.status == 404)) {
+            items = [];
+            next = null;
+          }
           error = '$e';
           loading = false;
         });
+      }
     }
   }
 

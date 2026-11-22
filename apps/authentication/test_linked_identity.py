@@ -134,6 +134,29 @@ class LinkedIdentityTests(APITestCase):
         )
         self.assertEqual(response.status_code, 400)
 
+    def test_saved_contacts_match_only_discoverable_and_messageable_users(self):
+        phone = "+23276456789"
+        target = User.objects.create_user(phone_number=phone, password=PASSWORD)
+        target.profile.discoverable_by_phone = True
+        target.profile.save(update_fields=["discoverable_by_phone"])
+        path = "/api/v1/profiles/phone-matches/"
+        numbers = {"phone_numbers": [phone, phone, "+23276400000"]}
+        result = self.client.post(path, numbers, format="json")
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(len(result.data["results"]), 1)
+        self.assertNotIn("phone_number", result.data["results"][0])
+        self.assertEqual(result.data["results"][0]["user_id"], str(target.id))
+        self.assertIn("no-store", result["Cache-Control"])
+
+        for field, value in (("message_permission", "nobody"), ("discoverable_by_phone", False)):
+            setattr(target.profile, field, value)
+            target.profile.save(update_fields=["message_permission", "discoverable_by_phone"])
+            self.assertEqual(self.client.post(path, numbers, format="json").data["results"], [])
+            target.profile.message_permission = "everyone"
+        self.assertEqual(
+            self.client.post(path, {"phone_numbers": [phone] * 151}, format="json").status_code, 400
+        )
+
     def test_search_phone_requires_opt_in_and_never_returns_email(self):
         target = User.objects.create_user(phone_number="+23276333333", password=PASSWORD)
         url = "/api/v1/profiles/search/"

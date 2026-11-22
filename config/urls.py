@@ -10,6 +10,7 @@ from django.urls import include, path
 
 from apps.administration import dashboard
 from apps.administration.signin import staff_sign_in
+from apps.groups.invites import invite_landing
 from apps.social.views import shared_post
 
 api_v1_patterns = [
@@ -42,6 +43,7 @@ urlpatterns = [
         name="staff_case_cover",
     ),
     path("community/posts/<uuid:post_id>/", shared_post, name="shared_post"),
+    path("groups/join/", invite_landing, name="group_invite_landing"),
     path(
         "api/v1/profiles/<uuid:user_id>/avatar/",
         __import__("apps.profiles.downloads", fromlist=["AvatarDownloadView"]).AvatarDownloadView.as_view(),

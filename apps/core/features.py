@@ -2,21 +2,27 @@
 
 from datetime import timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 from django.db import transaction
-from django.db.models import DateTimeField, OuterRef, Q, Subquery
+from django.db.models import DateTimeField, Exists, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
+from django.urls import reverse
 from django.utils import timezone
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 
 from apps.businesses.models import Business
 from apps.calls.models import Call
 from apps.core.access import blocked_ids
+from apps.core.media_validation import clean_photo, validate_recorded_wave
+from apps.groups.media import delete_file, private_group_file
 from apps.groups.models import Group, GroupMessage, Membership
 from apps.marketplace.models import Listing
 from apps.marketplace.reputation import check_posting, reputation
@@ -24,6 +30,7 @@ from apps.moderation.cases import capture_evidence
 from apps.moderation.models import Report
 from apps.notifications.models import Notification, Reminder
 from apps.orders.models import Order, SellerRating
+from apps.profiles.family import communication_allowed, family_allows
 from apps.profiles.permissions import can_call, can_message, is_blocked_either_direction
 from apps.profiles.serializers import PublicProfileSerializer
 from apps.social.engagement import post_metrics, record_active, record_engagement
@@ -540,7 +547,7 @@ class ListingViewSet(OwnedViewSet):
     def get_queryset(self):
         from math import isfinite
 
-        from django.db.models import F, FloatField, Value
+        from django.db.models import Case, F, FloatField, Value, When
         from django.db.models.functions import ACos, Cast, Cos, Greatest, Least, Radians, Sin
 
         qs = (
@@ -574,11 +581,16 @@ class ListingViewSet(OwnedViewSet):
                 b - Radians(Value(lon))
             )
             qs = qs.annotate(
-                distance_km=ACos(Least(Value(1.0), Greatest(Value(-1.0), angle))) * Value(6371.0)
+                distance_km=Case(
+                    When(
+                        latitude__isnull=False,
+                        longitude__isnull=False,
+                        then=ACos(Least(Value(1.0), Greatest(Value(-1.0), angle))) * Value(6371.0),
+                    ),
+                    output_field=FloatField(),
+                )
             )
-            # Unknown coordinates must never appear as zero distance.
-            qs = qs.filter(latitude__isnull=False, longitude__isnull=False)
-            return qs.order_by("distance_km", "-created_at", "id")
+            return qs.order_by(F("distance_km").asc(nulls_last=True), "-created_at", "id")
         return qs.order_by("-created_at", "id")
 
 
@@ -720,28 +732,64 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class GroupSerializer(OwnedSerializer):
+    role = serializers.SerializerMethodField()
+    avatar_url = serializers.SerializerMethodField()
+
+    def get_role(self, group):
+        user = self.context["request"].user
+        if group.owner_id == user.id:
+            return "owner"
+        return "admin" if group.viewer_is_admin else "member"
+
+    def get_avatar_url(self, group):
+        if group.avatar:
+            path = reverse("groups-avatar", args=[group.id])
+            version = int(group.updated_at.timestamp() * 1000)
+            return f"{path}?v={version}"
+        return None
+
     class Meta:
         model = Group
-        fields = ["id", "owner", "name", "created_at"]
+        fields = ["id", "owner", "name", "created_at", "role", "avatar_url"]
         read_only_fields = ["id", "owner", "created_at"]
+
+
+class GroupJoinThrottle(UserRateThrottle):
+    scope = "group_link_join"
+    rate = "20/hour"
 
 
 class GroupViewSet(OwnedViewSet):
     serializer_class = GroupSerializer
 
     def get_queryset(self):
-        from apps.profiles.family import family_allows
-
         if not family_allows(self.request.user.id, "groups_allowed"):
             return Group.objects.none()
-        return Group.objects.filter(memberships__user=self.request.user, memberships__accepted=True).order_by(
-            "-created_at"
+        memberships = Membership.objects.filter(
+            group_id=OuterRef("pk"), user=self.request.user, accepted=True
         )
+        latest_message = GroupMessage.objects.filter(group_id=OuterRef("pk")).order_by("-created_at")
+        return (
+            Group.objects.filter(Exists(memberships))
+            .annotate(
+                viewer_is_admin=Exists(memberships.filter(is_admin=True)),
+                last_message_at=Subquery(latest_message.values("created_at")[:1]),
+            )
+            .order_by(Coalesce("last_message_at", "created_at").desc(), "id")
+        )
+
+    def require_admin(self, group):
+        if group.owner_id != self.request.user.id and not group.viewer_is_admin:
+            raise PermissionDenied("Only group admins can do this.")
+
+    def check_owner(self, group):
+        if self.action in {"update", "partial_update"}:
+            self.require_admin(group)
+        else:
+            super().check_owner(group)
 
     @transaction.atomic
     def perform_create(self, serializer):
-        from apps.profiles.family import family_allows
-
         if not family_allows(self.request.user.id, "groups_allowed"):
             raise PermissionDenied("Group access is restricted by your family settings.")
         group = serializer.save(owner=self.request.user)
@@ -755,11 +803,16 @@ class GroupViewSet(OwnedViewSet):
             .select_related("user__profile")
             .order_by("created_at")
         )
-        if group.owner_id != request.user.id:
+        if group.owner_id != request.user.id and not group.viewer_is_admin:
             qs = qs.filter(accepted=True)
         return self.get_paginated_response(
             [
-                {**creator_data(m.user, request), "id": str(m.id), "accepted": m.accepted}
+                {
+                    **creator_data(m.user, request),
+                    "id": str(m.id),
+                    "accepted": m.accepted,
+                    "role": "owner" if m.user_id == group.owner_id else "admin" if m.is_admin else "member",
+                }
                 for m in self.paginate_queryset(qs)
             ]
         )
@@ -767,7 +820,7 @@ class GroupViewSet(OwnedViewSet):
     @action(detail=True, methods=["post"])
     def invite(self, request, pk=None):
         group = self.get_object()
-        self.check_owner(group)
+        self.require_admin(group)
         user_id = serializers.UUIDField().run_validation(request.data.get("user_id"))
         from apps.profiles.models import Profile
 
@@ -791,8 +844,6 @@ class GroupViewSet(OwnedViewSet):
 
     @action(detail=True, methods=["post"])
     def accept(self, request, pk=None):
-        from apps.profiles.family import family_allows
-
         if not family_allows(request.user.id, "groups_allowed"):
             raise PermissionDenied("Group access is restricted by your family settings.")
         membership = get_object_or_404(Membership, user=request.user, group_id=pk, accepted=False)
@@ -810,35 +861,181 @@ class GroupViewSet(OwnedViewSet):
         Membership.objects.filter(group=group, user=request.user).delete()
         return Response(status=204)
 
-    @action(detail=True, methods=["delete"], url_path="members/(?P<user_id>[^/.]+)")
+    @action(detail=True, methods=["patch", "delete"], url_path="members/(?P<user_id>[^/.]+)")
+    @transaction.atomic
     def remove_member(self, request, pk=None, user_id=None):
         group = self.get_object()
-        self.check_owner(group)
-        if str(user_id) == str(group.owner_id):
-            raise ValidationError("Cannot remove owner.")
-        Membership.objects.filter(group=group, user_id=user_id).delete()
+        target = serializers.UUIDField().run_validation(user_id)
+        if target == group.owner_id:
+            raise ValidationError("The group owner’s role cannot be changed here.")
+        self.require_admin(group)
+        membership = group.memberships.select_for_update().filter(user_id=target).first()
+        if request.method == "PATCH":
+            if membership is None or not membership.accepted:
+                raise ValidationError("Choose a member who has joined this group.")
+            make_admin = serializers.BooleanField().run_validation(request.data.get("is_admin"))
+            if membership.is_admin and not make_admin and group.owner_id != request.user.id:
+                raise PermissionDenied("Only the group owner can remove another admin’s role.")
+            membership.is_admin = make_admin
+            membership.save(update_fields=["is_admin"])
+            return Response({"role": "admin" if membership.is_admin else "member"})
+        if membership:
+            if membership.is_admin and group.owner_id != request.user.id:
+                raise PermissionDenied("Only the group owner can remove another admin.")
+            membership.delete()
         return Response(status=204)
+
+    @action(detail=True, methods=["get", "post", "delete"], parser_classes=[MultiPartParser])
+    @transaction.atomic
+    def avatar(self, request, pk=None):
+        group = self.get_object()
+        if request.method == "GET":
+            return private_group_file(group.avatar, "image/jpeg", "group-photo.jpg")
+        self.require_admin(group)
+        old_avatar = Group.objects.select_for_update().get(pk=group.pk).avatar
+        if request.method == "POST":
+            upload = request.FILES.get("avatar")
+            if not upload or upload.size > 5 * 1024 * 1024:
+                raise ValidationError("Choose a group photo under 5 MB.")
+            try:
+                group.avatar = clean_photo(upload, max_dimension=512)
+            except (ValueError, OSError, SyntaxError):
+                raise ValidationError("Choose a valid group photo.") from None
+        else:
+            group.avatar = ""
+        group.save(update_fields=["avatar", "updated_at"])
+        transaction.on_commit(lambda: delete_file(old_avatar))
+        return Response(self.get_serializer(group).data)
+
+    @action(detail=True, methods=["get", "post", "delete"], url_path="invite-link")
+    @transaction.atomic
+    def invite_link(self, request, pk=None):
+        group = self.get_object()
+        self.require_admin(group)
+        group = self.get_queryset().select_for_update().get(pk=group.pk)
+        if request.method == "POST":
+            group.invite_token = uuid4()
+            group.invite_expires_at = timezone.now() + timedelta(days=7)
+            group.save(update_fields=["invite_token", "invite_expires_at"])
+        elif request.method == "DELETE":
+            group.invite_token = group.invite_expires_at = None
+            group.save(update_fields=["invite_token", "invite_expires_at"])
+        active = bool(
+            group.invite_token and group.invite_expires_at and group.invite_expires_at > timezone.now()
+        )
+        return Response(
+            {
+                "token": str(group.invite_token) if active else None,
+                "expires_at": group.invite_expires_at if active else None,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @action(detail=False, methods=["post"], url_path="join-link", throttle_classes=[GroupJoinThrottle])
+    @transaction.atomic
+    def join_link(self, request):
+        if not family_allows(request.user.id, "groups_allowed"):
+            raise PermissionDenied("Group access is restricted by your family settings.")
+        token = serializers.UUIDField().run_validation(request.data.get("token"))
+        group = get_object_or_404(
+            Group.objects.select_for_update().exclude(owner_id__in=blocked_ids(request.user)),
+            invite_token=token,
+            invite_expires_at__gt=timezone.now(),
+            owner__is_active=True,
+        )
+        if not communication_allowed(request.user.id, group.owner_id):
+            raise PermissionDenied("Group access is restricted by your family settings.")
+        membership, created = Membership.objects.get_or_create(
+            group=group, user=request.user, defaults={"accepted": True}
+        )
+        if not created and not membership.accepted:
+            membership.accepted = True
+            membership.save(update_fields=["accepted"])
+        group.viewer_is_admin = membership.is_admin
+        return Response(self.get_serializer(group).data)
+
+    def message_data(self, message, request):
+        data = {
+            "id": str(message.id),
+            "author": str(message.author_id),
+            "body": message.body,
+            "created_at": message.created_at,
+            "creator": creator_data(message.author, request),
+        }
+        if message.voice_file:
+            data.update(
+                message_type="voice_note",
+                attachment={
+                    "file_url": reverse("groups-voice-file", args=[message.group_id, message.id]),
+                    "file_name": "Voice message",
+                    "content_type": "audio/wav",
+                    "duration_seconds": message.duration_seconds,
+                },
+            )
+        return data
+
+    def save_message(self, request, group, *, body="", voice=None, duration=None):
+        client_id = serializers.UUIDField(allow_null=True).run_validation(request.data.get("client_id"))
+        with transaction.atomic():
+            Group.objects.select_for_update().get(pk=group.pk)
+            if not group.memberships.filter(user=request.user, accepted=True).exists():
+                raise PermissionDenied()
+            if client_id:
+                existing = group.messages.filter(author=request.user, client_id=client_id).first()
+                if existing:
+                    if existing.body != body or bool(existing.voice_file) != bool(voice):
+                        raise ValidationError("This message ID is already in use.")
+                    return Response(self.message_data(existing, request))
+            msg = GroupMessage.objects.create(
+                group=group,
+                author=request.user,
+                client_id=client_id,
+                body=body,
+                voice_file=voice or "",
+                duration_seconds=duration,
+            )
+        return Response(self.message_data(msg, request), status=201)
 
     @action(detail=True, methods=["get", "post"])
     def messages(self, request, pk=None):
         group = self.get_object()
         if request.method == "POST":
             body = serializers.CharField(max_length=4000).run_validation(request.data.get("body"))
-            msg = GroupMessage.objects.create(group=group, author=request.user, body=body)
-            return Response({"id": str(msg.id), "body": msg.body}, status=201)
-        qs = group.messages.exclude(author_id__in=blocked_ids(request.user)).order_by("-created_at")
-        return self.get_paginated_response(
-            [
-                {
-                    "id": str(m.id),
-                    "author": str(m.author_id),
-                    "body": m.body,
-                    "created_at": m.created_at,
-                    "creator": creator_data(m.author, request),
-                }
-                for m in self.paginate_queryset(qs)
-            ]
+            return self.save_message(request, group, body=body)
+        qs = (
+            group.messages.filter(author__is_active=True)
+            .exclude(author_id__in=blocked_ids(request.user))
+            .select_related("author__profile")
+            .order_by("-created_at", "-id")
         )
+        page = self.paginate_queryset(qs)
+        if request.query_params.get("chronological") == "true":
+            page = reversed(page)
+        return self.get_paginated_response([self.message_data(m, request) for m in page])
+
+    @action(detail=True, methods=["post"], url_path="messages/attachment", parser_classes=[MultiPartParser])
+    def voice_message(self, request, pk=None):
+        group = self.get_object()
+        voice = request.FILES.get("file")
+        if not voice or voice.size > 2 * 1024 * 1024:
+            raise ValidationError("Choose a voice recording under 2 MB.")
+        try:
+            duration = validate_recorded_wave(voice)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from None
+        voice.name = "voice-message.wav"
+        voice.content_type = "audio/wav"
+        return self.save_message(request, group, voice=voice, duration=duration)
+
+    @action(detail=True, methods=["get"], url_path="messages/(?P<message_id>[^/.]+)/voice")
+    def voice_file(self, request, pk=None, message_id=None):
+        group = self.get_object()
+        message_id = serializers.UUIDField().run_validation(message_id)
+        message = get_object_or_404(
+            group.messages.filter(author__is_active=True).exclude(author_id__in=blocked_ids(request.user)),
+            pk=message_id,
+        )
+        return private_group_file(message.voice_file, "audio/wav", "voice-message.wav")
 
 
 class NotificationSerializer(serializers.ModelSerializer):

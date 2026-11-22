@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:web_socket_channel/web_socket_channel.dart';
+import 'package:uuid/uuid.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:file_selector/file_selector.dart';
@@ -151,6 +152,8 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
   final list = GlobalKey<PageListState>();
   Timer? timer;
   bool sending = false, refreshing = false, foreground = true;
+  Uint8List? pendingVoice;
+  String? pendingVoiceId, groupTextId, groupTextBody;
   Json? reply;
   late Json chatPerson = widget.person ?? {};
   Json? peerPresence;
@@ -278,6 +281,8 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
     }));
   }
 
+  String get messageListPath => widget.group ? '$path?chronological=true' : path;
+
   String get path => widget.group
       ? 'groups/${widget.id}/messages/'
       : 'messaging/conversations/${widget.id}/messages/';
@@ -287,7 +292,9 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     connectSocket();
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(loadPeer()));
-    timer = Timer.periodic(const Duration(seconds: 8), (_) => refresh());
+    timer = Timer.periodic(const Duration(seconds: 10), (tick) {
+      if (!connected || tick.tick % 3 == 0) refresh();
+    });
   }
 
   @override
@@ -323,7 +330,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
     refreshing = true;
     try {
       await list.currentState?.reload(preserveHistory: true);
-      await loadPeer();
+      if (!widget.group) await loadPeer();
     } finally {
       refreshing = false;
     }
@@ -333,13 +340,21 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
     if (sending || text.text.trim().isEmpty) return;
     setState(() => sending = true);
     try {
+      final body = text.text.trim();
+      if (widget.group && body != groupTextBody) {
+        groupTextId = const Uuid().v4();
+        groupTextBody = body;
+      }
       await widget.api.request(path, method: 'POST', data: {
-        'body': text.text.trim(),
+        'body': body,
+        if (widget.group) 'client_id': groupTextId,
         if (reply != null && !widget.group) 'reply_to': reply!['id']
       });
+      if (!mounted) return;
       text.clear();
-      if (mounted) setState(() => reply = null);
-      await list.currentState?.reload();
+      groupTextId = groupTextBody = null;
+      setState(() => reply = null);
+      await list.currentState?.reload(preserveHistory: true);
     } catch (e) {
       if (mounted) notice(context, e);
     } finally {
@@ -348,16 +363,38 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> voice() async {
+    if (sending || pendingVoice != null) return;
     final bytes = await go<Uint8List>(context, const VoiceRecorderPage());
     if (bytes == null || !mounted) return;
-    setState(() => sending = true);
-    try {
-      await widget.api.upload('${path}attachment/', bytes, 'voice-message.wav', 'audio/wav', fields: {'message_type': 'voice_note'});
-      await list.currentState?.reload();
-    } catch (e) { if (mounted) notice(context, e); }
-    finally { if (mounted) setState(() => sending = false); }
+    setState(() {
+      pendingVoice = bytes;
+      pendingVoiceId = const Uuid().v4();
+    });
+    await sendVoice();
   }
 
+  Future<void> sendVoice() async {
+    final bytes = pendingVoice;
+    if (sending || bytes == null) return;
+    setState(() => sending = true);
+    try {
+      await widget.api.upload('${path}attachment/', bytes, 'voice-message.wav',
+          'audio/wav', responseTimeout: const Duration(seconds: 85), fields: {
+        'message_type': 'voice_note',
+        if (widget.group) 'client_id': pendingVoiceId,
+      });
+      if (!mounted) return;
+      setState(() {
+        pendingVoice = null;
+        pendingVoiceId = null;
+      });
+      await list.currentState?.reload(preserveHistory: true);
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
   Future<void> emoji() async {
     final chosen = await showModalBottomSheet<String>(context: context, builder: (c) => SafeArea(child: Padding(padding: const EdgeInsets.all(20), child: Wrap(spacing: 10, children: [
       for (final e in ['😀','😂','😍','🥰','😊','😢','🙏','👍','❤️','🎉','🔥','💪','👏','✅','🇸🇱','🌍'])
@@ -573,7 +610,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                         context,
                         AttachmentPage(
                             api: widget.api, attachment: attachment)),
-                    icon: const Icon(Icons.attach_file),
+                    icon: Icon(m['message_type'] == 'voice_note' ? Icons.play_circle_outline : Icons.attach_file),
                     label: Text('${attachment['file_name']}',
                         overflow: TextOverflow.ellipsis)),
               Text(
@@ -607,7 +644,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext c) => Frame(
       title: widget.title,
-      titleWidget: widget.group ? null : Row(children: [
+      titleWidget: widget.group && chatPerson.isEmpty ? null : Row(children: [
         PhotoAvatar(api: widget.api, person: { ...chatPerson, if (peerPresence != null) 'avatar_url': peerPresence?['avatar_url'] }, size: 34),
         const SizedBox(width: 10),
         Flexible(child: Text(widget.title, overflow: TextOverflow.ellipsis)),
@@ -643,15 +680,31 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
             child: PageList(
                 key: list,
                 api: widget.api,
-                path: path,
-                olderFirst: !widget.group,
+                path: messageListPath,
+                olderFirst: true,
                 empty: 'Start with hello',
                 hint: 'Messages will appear here.',
                 tile: bubble,
-                latestAtBottom: !widget.group,
+                latestAtBottom: true,
                 onItemsLoaded: (_) => queueReceipts())),
         if (!widget.group && (peerPresence?['is_online'] == true || peerPresence?['last_seen_at'] != null))
           Text(peerPresence?['is_online'] == true ? 'Online' : 'Last seen ${dateLabel(peerPresence?['last_seen_at'])}', style: const TextStyle(fontSize: 12, color: AppColors.secondary)),
+        if (pendingVoice != null)
+          ListTile(
+            leading: const Icon(Icons.mic_none),
+            title: Text(sending ? 'Sending voice message…' : 'Voice message ready to retry'),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              TextButton(onPressed: sending ? null : sendVoice, child: const Text('Retry')),
+              IconButton(
+                tooltip: 'Discard recording',
+                onPressed: sending ? null : () => setState(() {
+                  pendingVoice = null;
+                  pendingVoiceId = null;
+                }),
+                icon: const Icon(Icons.close),
+              ),
+            ]),
+          ),
         if (reply != null)
           ListTile(
               title: Text('Replying: ${reply!['body']}',
@@ -667,7 +720,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                 child:
                     Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                   IconButton(tooltip: 'Choose emoji', onPressed: sending ? null : emoji, icon: const Icon(Icons.emoji_emotions_outlined)),
-                  if (!widget.group) IconButton(tooltip: 'Record voice message', onPressed: sending ? null : () => attempt(c, voice), icon: const Icon(Icons.mic_none)),
+                  IconButton(tooltip: 'Record voice message', onPressed: sending || pendingVoice != null ? null : () => attempt(c, voice), icon: const Icon(Icons.mic_none)),
                   if (!widget.group)
                     IconButton(
                         tooltip: 'Attach a file',

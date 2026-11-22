@@ -42,40 +42,46 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
     try {
       await api.restoreSession();
     } catch (_) {
-      restoreError = "We couldn’t restore your session yet. Check your connection and try again.";
+      restoreError = "We couldn’t restore your session yet. The service may be slow to respond. Please try again.";
     }
     if (mounted) {
       setState(() => restoring = false);
-      openPendingPost();
+      openPendingLink();
     }
   }
   final nav = GlobalKey<NavigatorState>();
   bool wasSignedIn = false;
   StreamSubscription<Uri>? links;
-  String? pendingPost;
+  Uri? pendingLink;
 
   void receiveLink(Uri uri) {
     try {
-      final id = sharedPostId(uri, api);
-      if (id != null) {
-        pendingPost = id;
-        openPendingPost();
-      }
+      if (groupInviteToken(uri, api) == null && sharedPostId(uri, api) == null) return;
+      pendingLink = uri;
+      openPendingLink();
     } catch (_) {
-      // A malformed link or unavailable API configuration must not change navigation.
+      // Ignore malformed links.
     }
   }
 
-  void openPendingPost() {
-    if (!mounted || restoring || restoreError != null || !api.signedIn || api.profileSetupPending || pendingPost == null) return;
+  void openPendingLink() {
+    if (!mounted || restoring || restoreError != null || !api.signedIn ||
+        api.profileSetupPending || pendingLink == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final id = pendingPost;
+      final uri = pendingLink;
       final navigator = nav.currentState;
-      if (!mounted || !api.signedIn || id == null || navigator == null) return;
-      pendingPost = null;
-      navigator.push(MaterialPageRoute<void>(builder: (_) => PostDetailPage(api: api, id: id)));
+      if (!mounted || !api.signedIn || uri == null || navigator == null) return;
+      pendingLink = null;
+      final token = groupInviteToken(uri, api);
+      final id = sharedPostId(uri, api);
+      if (token != null) {
+        navigator.push(MaterialPageRoute<void>(builder: (_) => JoinGroupPage(api: api, token: token)));
+      } else if (id != null) {
+        navigator.push(MaterialPageRoute<void>(builder: (_) => PostDetailPage(api: api, id: id)));
+      }
     });
   }
+
   @override
   void initState() {
     super.initState();
@@ -98,7 +104,7 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
       PaintingBinding.instance.imageCache.clearLiveImages();
     }
     wasSignedIn = api.signedIn;
-    openPendingPost();
+    openPendingLink();
     setState(() {});
   }
 
