@@ -26,8 +26,8 @@ from rest_framework.views import APIView
 
 from apps.core.media_validation import clean_photo
 from apps.social.models import ContentMedia
-from apps.social.visibility import visible_posts, visible_stories
 from apps.social.video_effects import VIDEO_FILTERS, VIDEO_STICKERS, artwork
+from apps.social.visibility import visible_posts, visible_stories
 
 logger = logging.getLogger(__name__)
 video_slots = BoundedSemaphore(1)
