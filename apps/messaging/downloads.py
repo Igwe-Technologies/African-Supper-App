@@ -1,3 +1,5 @@
+from pathlib import PurePosixPath
+
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import NotFound
@@ -20,11 +22,19 @@ class AttachmentDownloadView(APIView):
             or not visible_messages(Message.objects.filter(pk=message.pk), request.user.id).exists()
         ):
             raise NotFound()
-        file = attachment.thumbnail if request.query_params.get("thumbnail") == "true" else attachment.file
+        thumbnail = request.query_params.get("thumbnail") == "true"
+        file = attachment.thumbnail if thumbnail else attachment.file
         if not file:
             raise NotFound()
         try:
-            response = FileResponse(file.open("rb"), as_attachment=True, filename="attachment")
+            response = FileResponse(
+                file.open("rb"),
+                as_attachment=True,
+                filename=f"attachment{PurePosixPath(file.name).suffix}",
+                content_type=(
+                    "image/jpeg" if thumbnail else attachment.content_type or "application/octet-stream"
+                ),
+            )
         except FileNotFoundError:
             raise NotFound()
         response["Cache-Control"] = "private, no-store"
