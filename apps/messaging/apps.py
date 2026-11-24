@@ -22,5 +22,7 @@ def notify_recipient(sender, instance, created, raw=False, **kwargs):
         Notification.objects.create(
             user_id=instance.conversation.other_user_id(instance.sender_id),
             kind="chat",
+            target_type="message",
+            target_id=instance.pk,
             text="You have a new chat message.",
         )

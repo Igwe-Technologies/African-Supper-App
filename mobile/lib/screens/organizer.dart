@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 import '../api.dart';
 import '../ui.dart';
 import 'chat.dart';
+import 'community.dart' show PostDetailPage;
 import 'market.dart';
 import '../push.dart';
 
@@ -15,45 +17,116 @@ class InboxBell extends StatefulWidget {
 
 class _InboxBellState extends State<InboxBell> with WidgetsBindingObserver {
   Timer? timer;
+  StreamSubscription<void>? updates;
+  StreamSubscription<dynamic>? socketEvents;
+  WebSocketChannel? socket;
   final inbox = GlobalKey<_InboxState>();
-  int count = 0;
+  int count = 0, revision = 0;
   String? latest;
-  bool busy = false;
-  bool active = true;
+  bool busy = false, resync = false, active = true, online = false, realtime = false;
+
+  SankofaApi get api => widget.api;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    timer = Timer.periodic(const Duration(seconds: 10), (_) => sync());
-    sync();
+    api.addListener(sessionChanged);
+    updates = api.inboxChanges.stream.listen((_) => sync());
+    timer = Timer.periodic(const Duration(seconds: 15), (tick) {
+      connect();
+      if (!realtime || tick.tick % 3 == 0) sync();
+    });
+    sessionChanged();
+  }
+
+  void sessionChanged() {
+    if (online == api.signedIn) return;
+    online = api.signedIn;
+    if (online) {
+      connect();
+      sync();
+    } else {
+      disconnect();
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     active = state == AppLifecycleState.resumed;
-    if (active) sync();
+    if (active) {
+      connect();
+      sync();
+    } else {
+      disconnect();
+    }
+  }
+
+  Future<void> connect() async {
+    if (socket != null || !active || !api.signedIn) return;
+    try {
+      final channel = WebSocketChannel.connect(api.socketAddress('notifications'));
+      socket = channel;
+      socketEvents = channel.stream.listen((_) => sync(),
+        onError: (_) { if (socket == channel) disconnect(); },
+        onDone: () { if (socket == channel) disconnect(); });
+      await channel.ready.timeout(const Duration(seconds: 8));
+      if (mounted && socket == channel) {
+        realtime = true;
+        sync();
+      }
+    } catch (_) {
+      disconnect();
+    }
+  }
+
+  void disconnect() {
+    final old = socket;
+    socket = null;
+    realtime = false;
+    socketEvents?.cancel();
+    socketEvents = null;
+    old?.sink.close();
   }
 
   Future<void> sync() async {
-    if (busy || !active || !widget.api.signedIn) return;
+    if (!mounted || !active || !api.signedIn) return;
+    if (busy) { resync = true; return; }
     busy = true;
+    final started = revision;
     try {
-      final data = obj(await widget.api.request('notifications/unread/'));
-      if (!mounted) return;
+      final data = obj(await api.request('notifications/unread/',
+        responseTimeout: const Duration(seconds: 12)));
+      if (!mounted || started != revision) return;
       final next = data['count'] as int;
       if (count != next || latest != data['latest']) {
         setState(() { count = next; latest = data['latest']; });
-        await inbox.currentState?.refresh();
+        unawaited(inbox.currentState?.refresh());
       }
     } catch (_) {
-      // The next foreground refresh retries after connectivity returns.
-    } finally { busy = false; }
+      // Foreground polling backs up the socket on unstable connections.
+    } finally {
+      busy = false;
+      if (resync) {
+        resync = false;
+        unawaited(sync());
+      }
+    }
+  }
+
+  void read(int number) {
+    if (!mounted) return;
+    revision++;
+    setState(() => count = (count - number).clamp(0, count).toInt());
+    unawaited(sync());
   }
 
   @override
   void dispose() {
     timer?.cancel();
+    updates?.cancel();
+    disconnect();
+    api.removeListener(sessionChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -61,61 +134,141 @@ class _InboxBellState extends State<InboxBell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext c) => IconButton(
     tooltip: 'Notifications',
-    onPressed: () async { await go(c, NotificationsPage(key: inbox, api: widget.api)); if (mounted) await sync(); },
+    onPressed: () async {
+      await go(c, NotificationsPage(key: inbox, api: api, onRead: read));
+      if (mounted) unawaited(sync());
+    },
     icon: Badge(label: Text(count > 99 ? '99+' : '$count'), isLabelVisible: count > 0,
       child: const Icon(Icons.notifications_outlined)));
 }
 
 class NotificationsPage extends StatefulWidget {
-  const NotificationsPage({super.key, required this.api});
+  const NotificationsPage({super.key, required this.api, this.onRead});
   final SankofaApi api;
+  final ValueChanged<int>? onRead;
   @override
   State<NotificationsPage> createState() => _InboxState();
 }
 
 class _InboxState extends State<NotificationsPage> {
   final list = GlobalKey<PageListState>();
+  final opening = <String>{};
+  bool markingAll = false;
   SankofaApi get api => widget.api;
-  Future<void> refresh() async { await list.currentState?.reload(); }
+  Future<void> refresh() async { await list.currentState?.reload(preserveHistory: true); }
+
+  Future<void> select(Json item, {required bool open}) async {
+    final id = item['id'] as String;
+    if (markingAll || !opening.add(id)) return;
+    setState(() {});
+    await attempt(context, () async {
+      Json target = {};
+      if (item['read_at'] == null) {
+        final result = obj(await api.request('notifications/$id/read/', method: 'POST',
+          replayable: true, data: {'open': open}));
+        if (!mounted) return;
+        list.currentState?.notificationRead(id, result['read_at'] ?? DateTime.now().toIso8601String());
+        widget.onRead?.call(result['marked_read'] == false ? 0 : 1);
+        target = obj(result['target']);
+      } else if (open && item['target_id'] != null) {
+        target = obj(obj(await api.request('notifications/$id/destination/'))['target']);
+      }
+      if (open && mounted) await openDestination(item, target);
+    });
+    if (mounted) setState(() => opening.remove(id));
+  }
+
+  Future<void> openDestination(Json item, Json target) async {
+    final id = target['id'] as String?;
+    final type = target['type'];
+    Widget? page;
+    if (id != null) {
+      switch (type) {
+        case 'chat':
+        case 'group':
+          page = ChatPage(api: api, id: id, title: target['title'], group: type == 'group',
+            focusedMessage: target['message_id'] as String?);
+        case 'story':
+          page = PostDetailPage(api: api, id: id, story: true);
+        case 'order':
+          page = OrdersPage(api: api, orderId: id);
+        case 'appeal':
+          page = MarketplaceAppealsPage(api: api, appealId: id);
+        case 'reminder':
+          final reminder = obj(await api.request('reminders/$id/'));
+          page = ReminderEditor(api: api, reminder: reminder);
+      }
+    } else if (item['target_id'] == null) {
+      page = switch (item['kind']) {
+        'reminder' => RemindersPage(api: api),
+        'order' || 'rating' => OrdersPage(api: api),
+        'marketplace_appeal' => MarketplaceAppealsPage(api: api),
+        'chat' => ChatsPage(api: api),
+        _ => null,
+      };
+    }
+    if (!mounted) return;
+    if (page != null) {
+      await go(context, page);
+    } else {
+      await go(context, Frame(title: 'Notification', child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${item['text']}', style: Theme.of(context).textTheme.titleMedium),
+          Text(dateLabel(item['created_at'])),
+          if (item['target_id'] != null) const Note('The linked item is unavailable.'),
+        ]),
+      )));
+    }
+  }
+
+  Future<void> markAll() async {
+    setState(() => markingAll = true);
+    await attempt(context, () async {
+      final result = obj(await api.request('notifications/read-all/', method: 'POST'));
+      if (!mounted) return;
+      widget.onRead?.call(result['marked_read'] as int? ?? 0);
+      await list.currentState?.reload();
+    });
+    if (mounted) setState(() => markingAll = false);
+  }
+
+  IconData iconFor(Json item) => switch (item['kind']) {
+    'chat' => Icons.chat_bubble_outline,
+    'group_chat' => Icons.groups_outlined,
+    'reminder' => Icons.alarm_outlined,
+    'story_reaction' => Icons.favorite_outline,
+    'order' || 'rating' || 'marketplace_appeal' => Icons.storefront_outlined,
+    _ => Icons.notifications_outlined,
+  };
+
   @override
   Widget build(BuildContext c) => Frame(
-      title: 'Notifications',
-      child: PageList(
-          api: api,
-          key: list,
-          path: 'notifications/',
-          empty: 'You’re all caught up',
-          hint: 'Your in-app updates appear here.',
-          tile: (n, reload) => Card(
-              child: ListTile(
-                  leading: Icon(
-                      n['read_at'] == null
-                          ? Icons.notifications_active_outlined
-                          : Icons.notifications_none,
-                      color: AppColors.secondary),
-                  onTap: () => attempt(c, () async {
-                    if (n['read_at'] == null) {
-                      await api.request('notifications/${n['id']}/read/', method: 'POST');
-                      reload();
-                    }
-                    if (!c.mounted) return;
-                    if (n['kind'] == 'reminder') await go(c, RemindersPage(api: api));
-                    if (n['kind'] == 'order' || n['kind'] == 'rating') await go(c, OrdersPage(api: api));
-                    if (n['kind'] == 'marketplace_appeal') await go(c, MarketplaceAppealsPage(api: api));
-                    if (n['kind'] == 'chat') await go(c, ChatsPage(api: api));
-                  }),
-                  title: Text('${n['text']}'),
-                  subtitle: Text(dateLabel(n['created_at'])),
-                  trailing: n['read_at'] == null
-                      ? TextButton(
-                          onPressed: () => attempt(c, () async {
-                                await api.request(
-                                    'notifications/${n['id']}/read/',
-                                    method: 'POST');
-                                reload();
-                              }),
-                          child: const Text('Read'))
-                      : null))));
+    title: 'Notifications',
+    actions: [TextButton(onPressed: markingAll || opening.isNotEmpty ? null : markAll,
+      child: const Text('Mark all read'))],
+    child: PageList(
+      api: api, key: list, path: 'notifications/',
+      empty: 'You’re all caught up', hint: 'Your in-app updates appear here.',
+      tile: (item, _) {
+        final unread = item['read_at'] == null;
+        final waiting = opening.contains(item['id']);
+        return Card(
+          color: unread ? Theme.of(c).colorScheme.secondaryContainer : null,
+          child: ListTile(
+            leading: Badge(isLabelVisible: unread, child: Icon(iconFor(item))),
+            title: Text('${item['text']}',
+              style: TextStyle(fontWeight: unread ? FontWeight.w600 : FontWeight.normal)),
+            subtitle: Text(dateLabel(item['created_at'])),
+            onTap: waiting || markingAll ? null : () => select(item, open: true),
+            trailing: waiting ? const SizedBox.square(dimension: 18,
+              child: CircularProgressIndicator(strokeWidth: 2)) : unread ? IconButton(
+                tooltip: 'Mark as read', icon: const Icon(Icons.done),
+                onPressed: markingAll ? null : () => select(item, open: false),
+              ) : const Icon(Icons.chevron_right),
+          ));
+      }),
+  );
 }
 
 class RemindersPage extends StatefulWidget {
@@ -255,7 +408,7 @@ class _ReminderEditorState extends State<ReminderEditor> {
               final t = obj(widget.reminder!['target']);
               go(c, t['type'] == 'listing'
                 ? ListingPage(api: widget.api, id: t['id'])
-                : ChatPage(api: widget.api, id: t['id'], title: t['title'], group: t['type'] == 'group'));
+                : ChatPage(api: widget.api, id: t['id'], title: t['title'], group: t['type'] == 'group', focusedMessage: t['message_id']));
             }),
         Wrap(spacing: 8, children: [
           for (final hours in [1, 24, 168])

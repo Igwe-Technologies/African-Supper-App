@@ -6,6 +6,7 @@ import '../api.dart';
 import '../ui.dart';
 import 'clip.dart';
 import 'save_video.dart';
+import '../screens/community.dart' show StatusViewersPage, recordStoryView;
 
 Json? postVideo(Json post) {
   for (final media in rows(post['media'])) {
@@ -43,6 +44,7 @@ class _VideoFeedState extends State<VideoFeedPage> {
   String? error;
   final visited = <String>{};
   final liking = <String>{};
+  final openedStatuses = <String>{};
   final followingChanges = <String>{};
   final followStatus = <String, ({bool following, bool allowed})>{};
   bool actionOpen = false;
@@ -54,8 +56,17 @@ class _VideoFeedState extends State<VideoFeedPage> {
   @override
   void initState() {
     super.initState();
-    if (videos.isNotEmpty) unawaited(loadFollow(videos[index]));
+    if (videos.isNotEmpty) beginViewing(videos[index]);
     if (index >= videos.length - 2) unawaited(loadMore());
+  }
+
+  void beginViewing(Json post) {
+    final id = post['id'] as String;
+    if (widget.story) {
+      if (!isOwner(post) && openedStatuses.add(id)) unawaited(recordStoryView(widget.api, id));
+    } else {
+      unawaited(loadFollow(post));
+    }
   }
 
   Future<void> loadMore() async {
@@ -193,6 +204,9 @@ class _VideoFeedState extends State<VideoFeedPage> {
         if ('${post['body'] ?? ''}'.trim().isNotEmpty)
           Text('${post['body']}', maxLines: 2, overflow: TextOverflow.ellipsis),
         Row(children: [
+          if (widget.story && mine)
+            IconButton(tooltip: 'Viewers and likes', icon: const Icon(Icons.visibility_outlined),
+              onPressed: () => go(context, StatusViewersPage(api: widget.api, id: post['id'] as String))),
           if (!widget.story || !mine) ...[
             IconButton(
               tooltip: liked ? 'Unlike' : 'Like',
@@ -269,7 +283,7 @@ class _VideoFeedState extends State<VideoFeedPage> {
         itemCount: videos.length,
         onPageChanged: (value) {
           setState(() => index = value);
-          unawaited(loadFollow(videos[value]));
+          beginViewing(videos[value]);
           if (value >= videos.length - 2) unawaited(loadMore());
         },
         itemBuilder: (context, i) {

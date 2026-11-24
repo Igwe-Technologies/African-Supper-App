@@ -112,6 +112,7 @@ class _GroupsState extends State<GroupsPage> {
             key: list,
             api: widget.api,
             path: 'groups/',
+            cacheOnPhone: true,
             header: Column(children: [
               ListTile(
                 leading: const Icon(Icons.link),
@@ -142,13 +143,15 @@ class _GroupsState extends State<GroupsPage> {
                     subtitle: Text(switch (g['role']) {
                       'owner' => 'Group owner', 'admin' => 'Admin', _ => 'Member',
                     }),
-                    trailing: IconButton(
+                    trailing: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+                      if (g['muted'] == true) const Icon(Icons.notifications_off_outlined, size: 18),
+                      IconButton(
                         tooltip: 'Group details',
                         onPressed: () async {
                           await go(c, GroupDetails(api: widget.api, group: g));
                           reload();
                         },
-                        icon: const Icon(Icons.info_outline)),
+                        icon: const Icon(Icons.info_outline))]),
                     onTap: () async {
                       await go(c, groupChat(widget.api, g));
                       reload();
@@ -262,7 +265,28 @@ class _GroupDetailsState extends State<GroupDetails> {
           const SizedBox(width: 12),
           Expanded(child: Text('${group['name']}', style: Theme.of(c).textTheme.headlineSmall)),
         ]),
+        if ('${group['description'] ?? ''}'.isNotEmpty)
+          Padding(padding: const EdgeInsets.only(top: 12), child: Text('${group['description']}')),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Mute group notifications'),
+          value: group['muted'] == true,
+          onChanged: (value) => attempt(c, () async {
+            await widget.api.request('${path}preferences/', method: 'PATCH', data: {'muted': value});
+            if (mounted) setState(() => group = {...group, 'muted': value});
+          }),
+        ),
         if (admin) ...[
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Only admins can send messages'),
+            value: group['admins_only_posting'] == true,
+            onChanged: (value) => attempt(c, () async {
+              final changed = obj(await widget.api.request(path, method: 'PATCH',
+                data: {'admins_only_posting': value}));
+              if (mounted) setState(() => group = changed);
+            }),
+          ),
           Wrap(spacing: 8, children: [
             TextButton.icon(
               onPressed: savingPhoto ? null : photo,
@@ -286,13 +310,14 @@ class _GroupDetailsState extends State<GroupDetails> {
             icon: const Icon(Icons.link), label: const Text('Manage invitation link'),
           ),
           TextButton(
-            onPressed: () => edit(c, title: 'Rename group', fields: [
+            onPressed: () => edit(c, title: 'Edit group information', fields: [
               Field('name', 'Group name', max: 100, initial: group['name'] as String),
+              Field('description', 'Description', max: 500, lines: 3, required: false, initial: '${group['description'] ?? ''}'),
             ], save: (data) async {
               final changed = obj(await widget.api.request(path, method: 'PATCH', data: data));
               if (mounted) setState(() => group = changed);
             }),
-            child: const Text('Rename group'),
+            child: const Text('Edit group information'),
           ),
         ],
         TextButton(
@@ -301,6 +326,7 @@ class _GroupDetailsState extends State<GroupDetails> {
               owner ? 'The group and its messages will be removed.' : 'You will need an invitation to rejoin.') || !c.mounted) return;
             await attempt(c, () async {
               await widget.api.request(owner ? path : '${path}leave/', method: owner ? 'DELETE' : 'POST');
+              await widget.api.removeLocalList('${path}messages/?chronological=true');
               if (c.mounted) Navigator.pop(c);
             });
           },

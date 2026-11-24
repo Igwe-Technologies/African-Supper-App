@@ -22,7 +22,8 @@ class SankofaApp extends StatefulWidget {
 }
 
 class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
-  Timer? presenceTimer;
+  Timer? presenceTimer, reconnectTimer;
+  bool get reconnecting => api.canOpenOffline && !api.signedIn;
   bool foreground = true;
   Future<void> presence() async {
     if (!api.signedIn) return;
@@ -31,17 +32,18 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     foreground = state == AppLifecycleState.resumed;
-    if (foreground && restoreError != null && !restoring) {
+    if (foreground && (restoreError != null || reconnecting) && !restoring) {
       unawaited(restore());
     }
     unawaited(presence());
   }
-  late final api = widget.api ?? SankofaApi(sessionStore: SecureSessionStore());
+  late final api = widget.api ?? SankofaApi(sessionStore: SecureSessionStore(), enableOffline: true);
   bool restoring = true, slowStart = false;
   String? restoreError;
   Timer? startupHint;
 
   Future<void> restore() async {
+    reconnectTimer?.cancel();
     setState(() { restoring = true; slowStart = false; restoreError = null; });
     startupHint?.cancel();
     startupHint = Timer(const Duration(seconds: 6), () {
@@ -58,11 +60,16 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
       if (mounted) {
         setState(() => restoring = false);
         openPendingLink();
+        if (reconnecting) {
+          reconnectTimer = Timer(const Duration(seconds: 12), () {
+            if (mounted && foreground && reconnecting) unawaited(restore());
+          });
+        }
       }
     }
   }
   final nav = GlobalKey<NavigatorState>();
-  bool wasSignedIn = false;
+  bool wasSignedIn = false, hadHome = false;
   StreamSubscription<Uri>? links;
   Uri? pendingLink;
 
@@ -110,12 +117,14 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
 
   void changed() {
     if (api.signedIn && !wasSignedIn) unawaited(presence());
-    if (!api.signedIn && wasSignedIn) {
+    final hasHome = api.signedIn || api.canOpenOffline;
+    if (!hasHome && hadHome) {
       nav.currentState?.popUntil((r) => r.isFirst);
       PaintingBinding.instance.imageCache.clear();
       PaintingBinding.instance.imageCache.clearLiveImages();
     }
     wasSignedIn = api.signedIn;
+    hadHome = hasHome;
     openPendingLink();
     setState(() {});
   }
@@ -124,6 +133,7 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
   void dispose() {
     presenceTimer?.cancel();
     startupHint?.cancel();
+    reconnectTimer?.cancel();
     links?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     api.removeListener(changed);
@@ -137,7 +147,9 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
       title: 'Sankofa Connect',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      home: restoring || restoreError != null
+      home: api.canOpenOffline && !api.profileSetupPending
+          ? HomePage(key: ValueKey(api.userId), api: api, reconnect: restore)
+          : restoring || restoreError != null
           ? Scaffold(body: Center(child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -155,13 +167,14 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
                 ],
               ]))))
           : api.signedIn
-              ? (api.profileSetupPending ? ProfileSetupPage(api: api) : HomePage(api: api))
+              ? (api.profileSetupPending ? ProfileSetupPage(api: api) : HomePage(key: ValueKey(api.userId), api: api, reconnect: restore))
               : LoginPage(api: api));
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, required this.api});
+  const HomePage({super.key, required this.api, this.reconnect});
   final SankofaApi api;
+  final VoidCallback? reconnect;
   @override
   State<HomePage> createState() => _HomeState();
 }
@@ -176,12 +189,6 @@ class _HomeState extends State<HomePage> {
     Icons.groups_outlined,
     Icons.person_outline
   ];
-  @override
-  void initState() {
-    super.initState();
-    widget.api.allCountries().catchError((_) => <Json>[]);
-  }
-
   @override
   Widget build(BuildContext c) {
     final pages = [
@@ -206,7 +213,12 @@ class _HomeState extends State<HomePage> {
                       icon: const Icon(Icons.alarm_outlined)),
                   InboxBell(key: ValueKey(widget.api.userId), api: widget.api)
                 ]),
-            body: Row(children: [
+            body: Column(children: [
+              if (!widget.api.signedIn && widget.api.canOpenOffline)
+                MaterialBanner(
+                  content: const Text('Reconnecting. Saved chats and downloads are available.'),
+                  actions: [TextButton(onPressed: widget.reconnect, child: const Text('Retry'))]),
+              Expanded(child: Row(children: [
               if (s.maxWidth >= 800)
                 NavigationRail(
                     selectedIndex: tab,
@@ -222,7 +234,7 @@ class _HomeState extends State<HomePage> {
                       child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 850),
                           child: pages[tab])))
-            ]),
+            ]))]),
             bottomNavigationBar: s.maxWidth >= 800
                 ? null
                 : NavigationBar(

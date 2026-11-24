@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'session_store.dart';
+import 'storage/local_files.dart';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -27,15 +28,43 @@ class ApiConnectionException extends ApiException {
   ApiConnectionException(super.message);
 }
 
-/// Access tokens and private responses stay in memory. Refresh credentials
-/// are persisted through the injected session store. Never follow untrusted links.
+/// Access tokens stay in memory. Saved credentials use the secure session store.
 class SankofaApi extends ChangeNotifier {
-  SankofaApi({String? baseUrl, http.Client? client, SessionStore? sessionStore})
+  SankofaApi({String? baseUrl, http.Client? client, SessionStore? sessionStore,
+      this.enableOffline = false})
       : baseUrl = baseUrl ?? const String.fromEnvironment('API_BASE_URL'),
         _client = client ?? http.Client(),
         _store = sessionStore ?? MemorySessionStore();
   final String baseUrl;
   final http.Client _client;
+  final bool enableOffline;
+  LocalFiles? _local;
+  String? _offlineKey;
+  Future<void>? _restoring;
+  final _downloads = <String, Future<Uint8List>>{};
+  Future<void> _downloadIndexQueue = Future.value();
+  final inboxChanges = StreamController<void>.broadcast();
+  bool get canOpenOffline => _offlineKey != null && me['id'] is String;
+  String get _snapshotKey => '$_storageKey.offline';
+
+  void _useOffline(Json snapshot) {
+    _offlineKey = snapshot['key'] as String;
+    _local ??= LocalFiles('$_storageKey.$_offlineKey');
+  }
+
+  Future<void> _saveOfflineIdentity() async {
+    if (!enableOffline || !signedIn) return;
+    final snapshot = {'key': _offlineKey ?? const Uuid().v4(), 'id': userId, 'device_id': deviceId};
+    _useOffline(snapshot);
+    final operation = _storageQueue.then((_) => _store.write(_snapshotKey, jsonEncode(snapshot)));
+    _storageQueue = operation.catchError((Object _) {});
+    try {
+      await operation;
+    } catch (_) {
+      // A failed optional cache write cannot interrupt sign-in.
+    }
+  }
+
   String deviceId = const Uuid().v4();
   final SessionStore _store;
   Future<void> _storageQueue = Future.value();
@@ -67,7 +96,11 @@ class SankofaApi extends ChangeNotifier {
     return operation;
   }
 
-  Future<void> restoreSession() async {
+  Future<void> restoreSession() => _restoring ??= _restoreSession().whenComplete(() {
+    _restoring = null;
+  });
+
+  Future<void> _restoreSession() async {
     if (signedIn) return;
     final generation = _sessionGeneration;
     final saved = await _store.read(_storageKey);
@@ -82,6 +115,19 @@ class SankofaApi extends ChangeNotifier {
       _refresh = data["refresh"];
       deviceId = data["device_id"];
       _refreshRequestId = data["refresh_request_id"] is String ? data["refresh_request_id"] : null;
+      if (enableOffline) {
+        try {
+          final snapshot = obj(jsonDecode(await _store.read(_snapshotKey) ?? '{}'));
+          if (generation != _sessionGeneration) return;
+          if (snapshot['device_id'] == deviceId && snapshot['id'] is String && snapshot['key'] is String) {
+            _useOffline(snapshot);
+            me = {'id': snapshot['id']};
+            notifyListeners();
+          }
+        } catch (_) {
+          // Older installations and unavailable storage still use online restore.
+        }
+      }
     } on FormatException {
       await clear();
       return;
@@ -90,8 +136,13 @@ class SankofaApi extends ChangeNotifier {
       final snapshot = await _rotate(includeUser: true);
       final profile = snapshot ?? obj(await request("auth/me/"));
       if (generation != _sessionGeneration) return;
+      if (canOpenOffline && profile['id'] != userId) {
+        await clear();
+        return;
+      }
       me = profile;
       notifyListeners();
+      await _saveOfflineIdentity();
     } on ApiException catch (e) {
       if (generation != _sessionGeneration) return;
       _access = null;
@@ -183,6 +234,9 @@ class SankofaApi extends ChangeNotifier {
   Future<http.Response> _send(String path, http.BaseRequest Function(Uri) make,
       {bool auth = true, bool retry = true, bool replayable = false,
       Duration requestTimeout = const Duration(seconds: 45)}) async {
+    if (auth && _access == null && canOpenOffline) {
+      throw ApiConnectionException('Reconnecting. Downloaded items are available on this phone.');
+    }
     final generation = _sessionGeneration;
     final sentAccess = _access;
     final uri = resolve(path);
@@ -337,6 +391,7 @@ class SankofaApi extends ChangeNotifier {
     }
     me = profile;
     notifyListeners();
+    await _saveOfflineIdentity();
   }
 
   Future<void> logout() async {
@@ -351,6 +406,10 @@ class SankofaApi extends ChangeNotifier {
 
   Future<void> clear() {
     _sessionGeneration++;
+    final local = _local;
+    _local = null;
+    _offlineKey = null;
+    _downloads.clear();
     _access = null;
     _refresh = null;
     _refreshRequestId = null;
@@ -358,8 +417,10 @@ class SankofaApi extends ChangeNotifier {
     me = {};
     countries = [];
     final deleted = _saveSession();
+    final cleared = enableOffline ? _storageQueue.then((_) => _store.delete(_snapshotKey)) : deleted;
+    _storageQueue = cleared.catchError((Object _) {});
     notifyListeners();
-    return deleted;
+    return Future.wait<void>([deleted, cleared, if (local != null) local.purge().catchError((Object _) {})]).then<void>((_) {});
   }
 
   Future<List<Json>> allCountries() async {
@@ -383,32 +444,138 @@ class SankofaApi extends ChangeNotifier {
   }
 
   Future<dynamic> upload(String path, Uint8List bytes, String name, String mime,
-      {String field = 'file', Json fields = const {}, Duration responseTimeout = const Duration(seconds: 30)}) async {
+      {String field = 'file', Json fields = const {}, Uint8List? videoCover,
+      Duration responseTimeout = const Duration(seconds: 30)}) async {
     final response = await _send(
         path,
         (uri) => http.MultipartRequest('POST', uri)
           ..fields.addAll(fields.map((k, v) => MapEntry(k, '$v')))
           ..files.add(http.MultipartFile.fromBytes(field, bytes,
-              filename: name, contentType: MediaType.parse(mime))),
+              filename: name, contentType: MediaType.parse(mime)))
+          ..files.addAll([
+            if (videoCover != null)
+              http.MultipartFile.fromBytes('cover', videoCover, filename: 'cover.jpg',
+                contentType: MediaType('image', 'jpeg')),
+          ]),
         requestTimeout: responseTimeout);
     return jsonDecode(utf8.decode(response.bodyBytes));
   }
 
-  Future<Uri> messagingSocket() async {
-    await request('auth/me/'); // Refresh expired access before the handshake.
-    if (!signedIn) throw ApiException('Please sign in again.');
+  Future<Uri> messagingSocket() async => socketAddress('messaging');
+
+  Uri socketAddress(String service) {
+    if (!signedIn) throw ApiConnectionException('Connecting to Sankofa Connect.');
+
     final base = resolve('');
     return base.replace(
         scheme: base.scheme == 'https' ? 'wss' : 'ws',
-        path: '/ws/messaging/',
+        path: '/ws/$service/',
         queryParameters: {'token': _access!},
         fragment: '');
   }
 
   Future<Uint8List> download(String path) async =>
       (await _send(path, (uri) => http.Request('GET', uri))).bodyBytes;
+  Future<Uint8List?> localList(String path) async {
+    if (!canOpenOffline || !enableOffline) return null;
+    try {
+      return await _local?.read('history', resolve(path).toString());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveLocalList(String path, dynamic data) async {
+    if (!canOpenOffline || !enableOffline) return;
+    try {
+      await _local?.write('history', resolve(path).toString(), utf8.encode(jsonEncode(data)));
+    } catch (_) {
+      // Full or unavailable phone storage does not interrupt chat sync.
+    }
+  }
+
+  Future<void> removeLocalList(String path) async {
+    if (!canOpenOffline || !enableOffline) return;
+    try {
+      await _local?.remove('history', resolve(path).toString());
+    } catch (_) {}
+  }
+
+  Future<Uint8List> downloadChatAttachment(String path, {Json? attachment}) async {
+    final version = _sessionGeneration;
+    final result = await _chatAttachmentBytes(path);
+    if (version != _sessionGeneration) throw ApiException('Your session ended.');
+    final local = _local;
+    if (attachment != null && local != null) {
+      final operation = _downloadIndexQueue.then((_) async {
+        if (!identical(local, _local)) return;
+        final key = resolve(path).toString();
+        final entries = await _attachmentIndex(local);
+        if (entries.any((item) => item['file_url'] == key) || !await local.exists('media', key)) return;
+        entries.insert(0, {
+          'file_url': key,
+          'file_name': attachment['file_name'],
+          'content_type': attachment['content_type'],
+          'file_size': result.length,
+        });
+        await local.write('media', 'index', utf8.encode(jsonEncode(entries)));
+      });
+      _downloadIndexQueue = operation.catchError((Object _) {});
+      await _downloadIndexQueue;
+    }
+    return result;
+  }
+
+  Future<List<Json>> _attachmentIndex(LocalFiles local) async {
+    try {
+      final bytes = await local.read('media', 'index');
+      return bytes == null ? [] : rows(jsonDecode(utf8.decode(bytes)));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<List<Json>> downloadedAttachments() async {
+    final local = _local;
+    if (local == null) return [];
+    final entries = await _attachmentIndex(local);
+    return identical(local, _local) ? entries : [];
+  }
+
+  Future<Uint8List> _chatAttachmentBytes(String path) {
+    final key = resolve(path).toString();
+    final local = _local;
+    if (local == null) return download(path);
+    return _downloads.putIfAbsent(key, () async {
+      try {
+        Uint8List? cached;
+        try {
+          cached = await local.read('media', key);
+        } catch (_) {}
+        if (cached != null) return cached;
+        final downloaded = await download(path);
+        try {
+          await local.write('media', key, downloaded);
+        } catch (_) {}
+        return downloaded;
+      } finally {
+        if (identical(_local, local)) _downloads.remove(key);
+      }
+    });
+  }
+
+  Future<void> clearDownloadedMedia() async {
+    final local = _local;
+    if (local == null) return;
+    final operation = _downloadIndexQueue.then((_) => local.clearMedia());
+    _downloadIndexQueue = operation.catchError((Object _) {});
+    await operation;
+    notifyListeners();
+  }
+
   @override
   void dispose() {
+    inboxChanges.close();
     _client.close();
     super.dispose();
   }

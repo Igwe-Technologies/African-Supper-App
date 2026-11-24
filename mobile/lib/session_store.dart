@@ -1,7 +1,6 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// A single atomic record, scoped to the API server. Never stores passwords,
-/// access tokens, profiles, messages or downloaded files.
+/// Secure records scoped to the API server. Access tokens and passwords stay out of storage.
 abstract class SessionStore {
   Future<String?> read(String key);
   Future<void> write(String key, String value);

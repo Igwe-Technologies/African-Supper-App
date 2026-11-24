@@ -24,6 +24,14 @@ class Story(BaseModel):
         ]
 
 
+class StoryView(BaseModel):
+    story = models.ForeignKey(Story, on_delete=models.CASCADE, related_name="views")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["story", "user"], name="unique_story_view")]
+
+
 class StoryReaction(BaseModel):
     story = models.ForeignKey(Story, on_delete=models.CASCADE, related_name="reactions")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)

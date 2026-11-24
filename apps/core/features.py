@@ -23,6 +23,13 @@ from apps.calls.models import Call
 from apps.core.access import blocked_ids
 from apps.core.media_validation import clean_photo, validate_recorded_wave
 from apps.groups.media import delete_file, private_group_file
+from apps.groups.messages import (
+    copy_recording,
+    direct_forward_source,
+    forward_to_person,
+    notify_group_members,
+    visible_group_messages,
+)
 from apps.groups.models import Group, GroupMessage, Membership
 from apps.marketplace.models import Listing
 from apps.marketplace.reputation import check_posting, reputation
@@ -37,7 +44,7 @@ from apps.social.engagement import post_metrics, record_active, record_engagemen
 from apps.social.models import Comment, Follow, Like, Post, Repost
 from apps.social.publishing import PublishSerializer, PublishViewMixin, validate_selected_contacts
 from apps.social.visibility import visible_comments, visible_posts, visible_stories
-from apps.stories.models import Story, StoryReaction
+from apps.stories.models import Story, StoryReaction, StoryView
 
 
 class Pages(PageNumberPagination):
@@ -342,16 +349,56 @@ class StoryViewSet(PublishViewMixin, OwnedViewSet):
     def perform_create(self, serializer):
         serializer.save(owner=self.request.user, expires_at=timezone.now() + timedelta(hours=24))
 
+    @action(detail=True, methods=["post"])
+    def view(self, request, pk=None):
+        story = self.get_object()
+        if story.owner_id != request.user.id:
+            StoryView.objects.get_or_create(story=story, user=request.user)
+        return Response(status=204)
+
+    @action(detail=True, methods=["get"])
+    def viewers(self, request, pk=None):
+        story = self.get_object()
+        self.check_owner(story)
+        accounts = type(request.user).objects.filter(is_active=True).exclude(pk__in=blocked_ids(request.user))
+        views = story.views.filter(user_id=OuterRef("pk"))
+        likes = story.reactions.filter(user_id=OuterRef("pk"))
+        people = (
+            accounts.annotate(
+                viewed_at=Subquery(views.values("created_at")[:1]),
+                liked_at=Subquery(likes.values("created_at")[:1]),
+            )
+            .filter(Q(viewed_at__isnull=False) | Q(liked_at__isnull=False))
+            .select_related("profile")
+            .order_by(Coalesce("viewed_at", "liked_at").desc(), "id")
+        )
+        return self.get_paginated_response(
+            [
+                {
+                    "person": creator_data(person, request),
+                    "viewed_at": person.viewed_at or person.liked_at,
+                    "liked": person.liked_at is not None,
+                }
+                for person in self.paginate_queryset(people)
+            ]
+        )
+
     @action(detail=True, methods=["post", "delete"])
+    @transaction.atomic
     def react(self, request, pk=None):
         story = self.get_object()
         if request.user == story.owner:
             raise ValidationError("You cannot react to your own story.")
         if request.method == "POST":
+            StoryView.objects.get_or_create(story=story, user=request.user)
             _, created = StoryReaction.objects.get_or_create(story=story, user=request.user)
             if created:
                 Notification.objects.create(
-                    user=story.owner, kind="story_reaction", text="Someone reacted to your story."
+                    user=story.owner,
+                    kind="story_reaction",
+                    text="Someone liked your status.",
+                    target_type="story",
+                    target_id=story.pk,
                 )
         else:
             StoryReaction.objects.filter(story=story, user=request.user).delete()
@@ -506,7 +553,12 @@ class ListingViewSet(OwnedViewSet):
                 request.data.get("reason")
             )
             submit_appeal(request.user, reason)
-        items = MarketplaceAppeal.objects.filter(seller=request.user).order_by("-created_at")[:20]
+        items = MarketplaceAppeal.objects.filter(seller=request.user).order_by("-created_at")
+        if "id" in request.query_params:
+            ident = serializers.UUIDField().run_validation(request.query_params["id"])
+            items = [get_object_or_404(items, pk=ident)]
+        else:
+            items = items[:20]
         return Response(
             [
                 {
@@ -675,7 +727,11 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
                 idempotency_key=d["idempotency_key"],
             )
             Notification.objects.create(
-                user_id=order.seller_id, kind="order", text="You received a marketplace order."
+                user_id=order.seller_id,
+                kind="order",
+                text="You received a marketplace order.",
+                target_type="order",
+                target_id=order.pk,
             )
         return Response(OrderSerializer(order).data, status=201)
 
@@ -700,7 +756,11 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
             order.save(update_fields=["status"])
             recipient = order.buyer_id if request.user.id == order.seller_id else order.seller_id
             Notification.objects.create(
-                user_id=recipient, kind="order", text=f"Your marketplace order was {state}."
+                user_id=recipient,
+                kind="order",
+                text=f"Your marketplace order was {state}.",
+                target_type="order",
+                target_id=order.pk,
             )
         return Response(OrderSerializer(order).data)
 
@@ -727,13 +787,16 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
             notice = "Posting for this seller profile is paused and its listings were taken down because of low buyer ratings."
         else:
             notice = "A buyer rated their completed marketplace order."
-        Notification.objects.create(user_id=order.seller_id, kind="rating", text=notice)
+        Notification.objects.create(
+            user_id=order.seller_id, kind="rating", text=notice, target_type="order", target_id=order.pk
+        )
         return Response({"stars": stars}, status=201)
 
 
 class GroupSerializer(OwnedSerializer):
     role = serializers.SerializerMethodField()
     avatar_url = serializers.SerializerMethodField()
+    muted = serializers.BooleanField(source="viewer_muted", read_only=True, default=False)
 
     def get_role(self, group):
         user = self.context["request"].user
@@ -750,7 +813,17 @@ class GroupSerializer(OwnedSerializer):
 
     class Meta:
         model = Group
-        fields = ["id", "owner", "name", "created_at", "role", "avatar_url"]
+        fields = [
+            "id",
+            "owner",
+            "name",
+            "created_at",
+            "role",
+            "avatar_url",
+            "description",
+            "admins_only_posting",
+            "muted",
+        ]
         read_only_fields = ["id", "owner", "created_at"]
 
 
@@ -773,6 +846,7 @@ class GroupViewSet(OwnedViewSet):
             Group.objects.filter(Exists(memberships))
             .annotate(
                 viewer_is_admin=Exists(memberships.filter(is_admin=True)),
+                viewer_muted=Exists(memberships.filter(muted=True)),
                 last_message_at=Subquery(latest_message.values("created_at")[:1]),
             )
             .order_by(Coalesce("last_message_at", "created_at").desc(), "id")
@@ -954,11 +1028,95 @@ class GroupViewSet(OwnedViewSet):
         group.viewer_is_admin = membership.is_admin
         return Response(self.get_serializer(group).data)
 
+    @action(detail=True, methods=["patch"])
+    def preferences(self, request, pk=None):
+        group = self.get_object()
+        muted = serializers.BooleanField().run_validation(request.data.get("muted"))
+        group.memberships.filter(user=request.user, accepted=True).update(muted=muted)
+        return Response({"muted": muted})
+
+    @action(detail=True, methods=["post"], url_path="messages/read")
+    def read_messages(self, request, pk=None):
+        from apps.notifications.realtime import mark_inbox_read
+
+        group = self.get_object()
+        ids = serializers.ListField(child=serializers.UUIDField(), max_length=100).run_validation(
+            request.data.get("message_ids")
+        )
+        matches = visible_group_messages(group, request.user).filter(pk__in=ids)
+        count = mark_inbox_read(
+            request.user.pk, target_type="group_message", target_id__in=matches.values("pk")
+        )
+        return Response({"marked_read": count})
+
+    @action(detail=True, methods=["post"], url_path="messages/forward")
+    def receive_forward(self, request, pk=None):
+        group = self.get_object()
+        source_id = serializers.UUIDField().run_validation(request.data.get("source_id"))
+        source_kind = serializers.ChoiceField(choices=["direct", "group"]).run_validation(
+            request.data.get("source_kind")
+        )
+        if source_kind == "group":
+            source_group_id = serializers.UUIDField().run_validation(request.data.get("source_group"))
+            source_group = get_object_or_404(self.get_queryset(), pk=source_group_id)
+            source = get_object_or_404(visible_group_messages(source_group, request.user), pk=source_id)
+            body, voice, duration, content_type = (
+                source.body,
+                source.voice_file,
+                source.duration_seconds,
+                source.voice_content_type,
+            )
+        else:
+            body, attachment = direct_forward_source(request.user, source_id)
+            voice = attachment.file if attachment else None
+            duration = attachment.duration_seconds if attachment else None
+            content_type = attachment.content_type if attachment else "audio/wav"
+        return self.save_message(
+            request,
+            group,
+            body=body,
+            duration=duration,
+            voice_source=voice,
+            forwarded=True,
+            voice_content_type=content_type,
+        )
+
+    @action(detail=True, methods=["post"], url_path="messages/(?P<message_id>[^/.]+)/forward")
+    @transaction.atomic
+    def forward_to_chat(self, request, pk=None, message_id=None):
+        group = self.get_object()
+        ident = serializers.UUIDField().run_validation(message_id)
+        source = get_object_or_404(visible_group_messages(group, request.user), pk=ident)
+        recipient = serializers.UUIDField().run_validation(request.data.get("recipient_user_id"))
+        return Response(forward_to_person(request, source, recipient), status=201)
+
+    @action(detail=True, methods=["delete"], url_path="messages/(?P<message_id>[0-9a-fA-F-]{36})")
+    @transaction.atomic
+    def remove_message(self, request, pk=None, message_id=None):
+        from apps.notifications.realtime import mark_inbox_read
+
+        group = self.get_object()
+        ident = serializers.UUIDField().run_validation(message_id)
+        message = get_object_or_404(visible_group_messages(group, request.user), pk=ident)
+        if message.author_id != request.user.pk:
+            self.require_admin(group)
+        affected = list(
+            Notification.objects.filter(target_type="group_message", target_id=ident).values_list(
+                "user_id", flat=True
+            )
+        )
+        for user_id in affected:
+            mark_inbox_read(user_id, target_type="group_message", target_id=ident)
+        message.delete()
+        return Response(status=204)
+
     def message_data(self, message, request):
         data = {
             "id": str(message.id),
             "author": str(message.author_id),
             "body": message.body,
+            "is_mine": message.author_id == request.user.pk,
+            "is_forwarded": message.is_forwarded,
             "created_at": message.created_at,
             "creator": creator_data(message.author, request),
         }
@@ -968,32 +1126,61 @@ class GroupViewSet(OwnedViewSet):
                 attachment={
                     "file_url": reverse("groups-voice-file", args=[message.group_id, message.id]),
                     "file_name": "Voice message",
-                    "content_type": "audio/wav",
+                    "content_type": message.voice_content_type,
                     "duration_seconds": message.duration_seconds,
                 },
             )
         return data
 
-    def save_message(self, request, group, *, body="", voice=None, duration=None):
+    def save_message(
+        self,
+        request,
+        group,
+        *,
+        body="",
+        voice=None,
+        duration=None,
+        voice_source=None,
+        forwarded=False,
+        voice_content_type="audio/wav",
+    ):
         client_id = serializers.UUIDField(allow_null=True).run_validation(request.data.get("client_id"))
         with transaction.atomic():
-            Group.objects.select_for_update().get(pk=group.pk)
-            if not group.memberships.filter(user=request.user, accepted=True).exists():
+            group = Group.objects.select_for_update().get(pk=group.pk)
+            membership = group.memberships.filter(user=request.user, accepted=True).first()
+            if not membership:
                 raise PermissionDenied()
+            if group.admins_only_posting and group.owner_id != request.user.pk and not membership.is_admin:
+                raise PermissionDenied("Only group admins can send messages in this group.")
             if client_id:
                 existing = group.messages.filter(author=request.user, client_id=client_id).first()
                 if existing:
-                    if existing.body != body or bool(existing.voice_file) != bool(voice):
+                    if (
+                        existing.body != body
+                        or existing.is_forwarded != forwarded
+                        or bool(existing.voice_file) != bool(voice or voice_source)
+                    ):
                         raise ValidationError("This message ID is already in use.")
                     return Response(self.message_data(existing, request))
-            msg = GroupMessage.objects.create(
+            msg = GroupMessage(
                 group=group,
                 author=request.user,
                 client_id=client_id,
                 body=body,
                 voice_file=voice or "",
                 duration_seconds=duration,
+                is_forwarded=forwarded,
+                voice_content_type=voice_content_type,
             )
+            try:
+                if voice_source:
+                    copy_recording(voice_source, msg.voice_file)
+                msg.save()
+                notify_group_members(msg)
+            except Exception:
+                if msg.voice_file and msg.voice_file._committed:
+                    delete_file(msg.voice_file)
+                raise
         return Response(self.message_data(msg, request), status=201)
 
     @action(detail=True, methods=["get", "post"])
@@ -1003,11 +1190,15 @@ class GroupViewSet(OwnedViewSet):
             body = serializers.CharField(max_length=4000).run_validation(request.data.get("body"))
             return self.save_message(request, group, body=body)
         qs = (
-            group.messages.filter(author__is_active=True)
-            .exclude(author_id__in=blocked_ids(request.user))
+            visible_group_messages(group, request.user)
             .select_related("author__profile")
             .order_by("-created_at", "-id")
         )
+        if "focus" in request.query_params:
+            from apps.messaging.history import focused_messages
+
+            page = focused_messages(qs, request.query_params["focus"])
+            return Response({"results": [self.message_data(m, request) for m in page], "next": None})
         page = self.paginate_queryset(qs)
         if request.query_params.get("chronological") == "true":
             page = reversed(page)
@@ -1032,16 +1223,16 @@ class GroupViewSet(OwnedViewSet):
         group = self.get_object()
         message_id = serializers.UUIDField().run_validation(message_id)
         message = get_object_or_404(
-            group.messages.filter(author__is_active=True).exclude(author_id__in=blocked_ids(request.user)),
+            visible_group_messages(group, request.user),
             pk=message_id,
         )
-        return private_group_file(message.voice_file, "audio/wav", "voice-message.wav")
+        return private_group_file(message.voice_file, message.voice_content_type, "voice-message")
 
 
 class NotificationSerializer(serializers.ModelSerializer):
     class Meta:
         model = Notification
-        fields = ["id", "kind", "text", "read_at", "created_at"]
+        fields = ["id", "kind", "text", "read_at", "created_at", "target_type", "target_id"]
         read_only_fields = fields
 
 
@@ -1050,7 +1241,14 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
     pagination_class = Pages
 
     def get_queryset(self):
-        return Notification.objects.filter(user=self.request.user).order_by("-created_at")
+        return Notification.objects.filter(user=self.request.user).order_by("-created_at", "-id")
+
+    @action(detail=True, methods=["get"])
+    def destination(self, request, pk=None):
+        from apps.notifications.targets import notification_target
+
+        n = self.get_object()
+        return Response({"target": notification_target(request.user, n.target_type, n.target_id)})
 
     @action(detail=False, methods=["get"])
     def unread(self, request):
@@ -1065,9 +1263,21 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=True, methods=["post"])
     def read(self, request, pk=None):
         n = self.get_object()
-        n.read_at = timezone.now()
-        n.save(update_fields=["read_at"])
-        return Response(self.get_serializer(n).data)
+        from apps.notifications.realtime import mark_inbox_read
+        from apps.notifications.targets import notification_target
+
+        changed = mark_inbox_read(request.user.pk, pk=n.pk)
+        n.refresh_from_db(fields=["read_at"])
+        data = {**self.get_serializer(n).data, "marked_read": bool(changed)}
+        if request.data.get("open") is True:
+            data["target"] = notification_target(request.user, n.target_type, n.target_id)
+        return Response(data)
+
+    @action(detail=False, methods=["post"], url_path="read-all")
+    def read_all(self, request):
+        from apps.notifications.realtime import mark_inbox_read
+
+        return Response({"marked_read": mark_inbox_read(request.user.pk)})
 
 
 class ReminderSerializer(OwnedSerializer):

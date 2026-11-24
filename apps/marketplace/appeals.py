@@ -51,5 +51,7 @@ def review_appeal(appeal_id, reviewer, decision, reason):
             if decision == "approved"
             else "Your marketplace appeal was declined. Open Marketplace appeals to read the reason."
         )
-        Notification.objects.create(user_id=seller_id, kind="marketplace_appeal", text=text)
+        Notification.objects.create(
+            user_id=seller_id, kind="marketplace_appeal", text=text, target_type="appeal", target_id=appeal.pk
+        )
         return appeal

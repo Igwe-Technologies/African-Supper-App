@@ -12,6 +12,7 @@ from apps.messaging.models import Conversation, ConversationClear, Message
 def resolve_target(user, kind, ident):
     if not kind or not ident:
         return None
+    destination = {}
     blocked = blocked_ids(user)
     if kind in ("chat", "message"):
         chats = Conversation.objects.filter(Q(user_a=user) | Q(user_b=user)).exclude(
@@ -23,13 +24,14 @@ def resolve_target(user, kind, ident):
             ).first()
             if not message:
                 return None
+            destination["message_id"] = str(message.pk)
             ident = message.conversation_id
         chat = chats.filter(pk=ident).first()
         if chat and (
             not ConversationClear.objects.filter(conversation=chat, user=user).exists()
             or visible_messages(chat.messages.all(), user.id).exists()
         ):
-            return {"type": "chat", "id": str(chat.id), "title": "Conversation"}
+            return {"type": "chat", "id": str(chat.id), "title": "Conversation", **destination}
     elif kind in ("group", "group_message"):
         from apps.profiles.family import family_allows
 
@@ -44,10 +46,11 @@ def resolve_target(user, kind, ident):
             )
             if not message:
                 return None
+            destination["message_id"] = str(message.pk)
             ident = message.group_id
         group = groups.filter(pk=ident).first()
         if group:
-            return {"type": "group", "id": str(group.id), "title": group.name}
+            return {"type": "group", "id": str(group.id), "title": group.name, **destination}
     elif kind == "listing":
         listing = (
             Listing.objects.filter(pk=ident, is_hidden=False)
@@ -57,4 +60,33 @@ def resolve_target(user, kind, ident):
         )
         if listing:
             return {"type": "listing", "id": str(listing.id), "title": listing.title}
+    return None
+
+
+def notification_target(user, kind, ident):
+    if not kind or not ident:
+        return None
+    if kind in {"message", "group_message", "chat", "group", "listing"}:
+        return resolve_target(user, kind, ident)
+    if kind == "story":
+        from apps.social.visibility import visible_stories
+
+        if visible_stories(user).filter(pk=ident).exists():
+            return {"type": kind, "id": str(ident)}
+    if kind == "order":
+        from apps.orders.models import Order
+
+        if Order.objects.filter(Q(buyer=user) | Q(seller=user), pk=ident).exists():
+            return {"type": kind, "id": str(ident)}
+    if kind == "appeal":
+        from apps.marketplace.models import MarketplaceAppeal
+
+        if MarketplaceAppeal.objects.filter(seller=user, pk=ident).exists():
+            return {"type": kind, "id": str(ident)}
+    if kind == "reminder":
+        from .models import Reminder
+
+        reminder = Reminder.objects.filter(user=user, pk=ident).first()
+        if reminder:
+            return {"type": kind, "id": str(ident)}
     return None

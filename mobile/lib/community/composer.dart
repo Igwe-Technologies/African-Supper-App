@@ -24,7 +24,7 @@ class DraftAttachment {
   DraftAttachment(this.bytes, this.video, [this.trim = const {}]);
   final Uint8List bytes;
   final bool video;
-  final Json trim;
+  Json trim;
   String? uploaded;
 }
 
@@ -111,6 +111,21 @@ class _ComposerState extends State<CommunityComposer> {
     }
   }
 
+  Future<void> editClip(DraftAttachment attachment) async {
+    final change = await go<Json>(context, ClipPage(
+      load: () async => attachment.bytes, edit: true, initial: attachment.trim));
+    if (change == null || !mounted) return;
+    final old = attachment.uploaded;
+    setState(() { attachment.trim = change; attachment.uploaded = null; });
+    if (old != null) {
+      try {
+        await widget.api.request('social/media/$old/', method: 'DELETE');
+      } catch (_) {
+        // Unused uploads expire automatically.
+      }
+    }
+  }
+
   Future<void> chooseContacts() async {
     final found = await go<Set<String>>(
       context,
@@ -142,7 +157,10 @@ class _ComposerState extends State<CommunityComposer> {
           'social/media/', attachment.bytes,
           attachment.video ? 'clip.mp4' : 'photo',
           attachment.video ? 'video/mp4' : 'application/octet-stream',
-          fields: {'kind': attachment.video ? 'video' : 'photo', ...attachment.trim},
+          fields: {'kind': attachment.video ? 'video' : 'photo',
+            for (final entry in attachment.trim.entries)
+              if (entry.key != 'cover_bytes') entry.key: entry.value},
+          videoCover: attachment.trim['cover_bytes'] as Uint8List?,
           responseTimeout: const Duration(seconds: 150),
         ));
         attachment.uploaded = result['id'] as String;
@@ -219,9 +237,10 @@ class _ComposerState extends State<CommunityComposer> {
                 leading: attachment.video
                     ? const Icon(Icons.movie_outlined)
                     : Image.memory(attachment.bytes, width: 64, height: 52, fit: BoxFit.cover),
-                title: Text(attachment.video ? 'Trimmed video' : 'Photo'),
-                subtitle: attachment.video ? Text('Cover at ${attachment.trim['cover_time']} s into clip') : null,
-                onTap: disabled || !attachment.video ? null : () => go(context, ClipPage(load: () async => attachment.bytes)),
+                title: Text(attachment.video ? 'Edit video' : 'Photo'),
+                subtitle: attachment.video ? Text(attachment.trim['cover_bytes'] != null
+                  ? 'Custom cover photo' : 'Cover at ${attachment.trim['cover_time']} s into clip') : null,
+                onTap: disabled || !attachment.video ? null : () => editClip(attachment),
                 trailing: IconButton(
                   tooltip: 'Remove media',
                   icon: const Icon(Icons.close),
@@ -232,7 +251,7 @@ class _ComposerState extends State<CommunityComposer> {
           const SizedBox(height: 16),
           TextField(
             controller: body, maxLines: 5, maxLength: widget.story ? 1000 : 4000,
-            enabled: !disabled, decoration: const InputDecoration(labelText: 'Caption'),
+            enabled: !disabled, decoration: InputDecoration(labelText: hasVideo ? 'Post caption' : 'Caption'),
           ),
           DropdownButtonFormField<String>(
             value: audience, decoration: const InputDecoration(labelText: 'Audience'),

@@ -26,6 +26,7 @@ from rest_framework.views import APIView
 
 from apps.core.media_validation import clean_photo
 from apps.social.models import ContentMedia
+from apps.social.video_effects import VIDEO_FILTERS, VIDEO_STICKERS, artwork
 from apps.social.visibility import visible_posts, visible_stories
 
 logger = logging.getLogger(__name__)
@@ -43,7 +44,9 @@ def staged(user):
     return ContentMedia.objects.filter(owner=user, post__isnull=True, story__isnull=True)
 
 
-def clean_video(upload, media, start, end, cover_time):
+def clean_video(
+    upload, media, start, end, cover_time, *, look="original", sticker="none", caption="", custom_cover=None
+):
     from imageio_ffmpeg import get_ffmpeg_exe
 
     if not video_slots.acquire(blocking=False):
@@ -59,6 +62,23 @@ def clean_video(upload, media, start, end, cover_time):
             # Accept MP4/MOV only. No network/protocol expansion, metadata or
             # external data references. Limit output, resolution and worker time.
             command = [get_ffmpeg_exe(), "-nostdin", "-loglevel", "error", "-y"]
+            scaling = "scale=720:720:force_original_aspect_ratio=decrease:force_divisible_by=2,fps=24"
+            look_filter = VIDEO_FILTERS[look]
+            chain = ",".join(filter(None, [scaling, look_filter]))
+            overlay_input, overlays = [], ["-vf", chain]
+            video_map = "0:v:0"
+            if caption or sticker != "none":
+                png = Path(directory) / "overlay.png"
+                artwork(caption, sticker, png)
+                overlay_input = ["-i", os.fspath(png)]
+                overlays = [
+                    "-filter_complex_threads",
+                    "1",
+                    "-filter_complex",
+                    f"[0:v]{chain}[video];[1:v][video]scale2ref=w=main_w*0.88:h=ow*192/600[art][base];"
+                    "[base][art]overlay=(W-w)/2:H-h-H*0.04[v]",
+                ]
+                video_map = "[v]"
             subprocess.run(
                 command
                 + [
@@ -72,10 +92,11 @@ def clean_video(upload, media, start, end, cover_time):
                     "mov",
                     "-i",
                     os.fspath(source),
+                    *overlay_input,
                     "-t",
                     str(end - start),
                     "-map",
-                    "0:v:0",
+                    video_map,
                     "-map",
                     "0:a:0?",
                     "-map_metadata",
@@ -84,8 +105,7 @@ def clean_video(upload, media, start, end, cover_time):
                     "-1",
                     "-filter_threads",
                     "1",
-                    "-vf",
-                    "scale=720:720:force_original_aspect_ratio=decrease:force_divisible_by=2,fps=24",
+                    *overlays,
                     "-c:v",
                     "libx264",
                     "-threads",
@@ -128,33 +148,37 @@ def clean_video(upload, media, start, end, cover_time):
             if not 0 < duration <= end - start + 0.2:
                 raise ValueError("Invalid clip duration.")
             media.duration_seconds = max(1, round(duration))
-            subprocess.run(
-                command
-                + [
-                    "-ss",
-                    str(max(0, min(cover_time, duration - 0.1))),
-                    "-i",
-                    os.fspath(target),
-                    "-vf",
-                    "scale=480:480:force_original_aspect_ratio=decrease:force_divisible_by=2",
-                    "-frames:v",
-                    "1",
-                    "-map_metadata",
-                    "-1",
-                    os.fspath(cover),
-                ],
-                check=True,
-                timeout=15,
-                capture_output=True,
-            )
+            if custom_cover is None:
+                subprocess.run(
+                    command
+                    + [
+                        "-ss",
+                        str(max(0, min(cover_time, duration - 0.1))),
+                        "-i",
+                        os.fspath(target),
+                        "-vf",
+                        "scale=480:480:force_original_aspect_ratio=decrease:force_divisible_by=2",
+                        "-frames:v",
+                        "1",
+                        "-map_metadata",
+                        "-1",
+                        os.fspath(cover),
+                    ],
+                    check=True,
+                    timeout=15,
+                    capture_output=True,
+                )
             with target.open("rb") as stream:
                 content = File(stream)
                 content.content_type = "video/mp4"
                 media.file.save("video.mp4", content, save=False)
-            with cover.open("rb") as stream:
-                content = File(stream)
-                content.content_type = "image/jpeg"
-                media.cover.save("cover.jpg", content, save=False)
+            if custom_cover is None:
+                with cover.open("rb") as stream:
+                    content = File(stream)
+                    content.content_type = "image/jpeg"
+                    media.cover.save("cover.jpg", content, save=False)
+            else:
+                media.cover.save("cover.jpg", custom_cover, save=False)
     except (subprocess.SubprocessError, OSError, RuntimeError, ValueError, KeyError, StopIteration):
         raise ValidationError(
             {"file": "Choose a valid MP4 or MOV clip and check the trim and cover times."}
@@ -200,10 +224,22 @@ class UploadSerializer(serializers.Serializer):
     start = serializers.FloatField(default=0, min_value=0, max_value=600)
     end = serializers.FloatField(required=False, min_value=0.1, max_value=690)
     cover_time = serializers.FloatField(default=0, min_value=0, max_value=90)
+    video_filter = serializers.ChoiceField(choices=VIDEO_FILTERS, default="original")
+    sticker = serializers.ChoiceField(choices=VIDEO_STICKERS, default="none")
+    video_caption = serializers.CharField(default="", allow_blank=True, max_length=140)
+    cover = serializers.FileField(required=False)
 
     def validate(self, data):
         if data["file"].size > MAX_BYTES:
             raise ValidationError({"file": "Choose a file smaller than 24 MB."})
+        if "cover" in data:
+            if data["kind"] != "video" or data["cover"].size > 4 * 1024 * 1024:
+                raise ValidationError({"cover": "Choose a cover photo under 4 MB for your video."})
+            try:
+                data["cover"] = clean_photo(data["cover"], max_dimension=720)
+            except (ValueError, OSError, SyntaxError):
+                raise ValidationError({"cover": "Choose a valid cover photo."}) from None
+        data["video_caption"] = " ".join(data["video_caption"].split())
         if data["kind"] == "video":
             if not all(math.isfinite(data[k]) for k in ("start", "end", "cover_time") if k in data):
                 raise ValidationError("Select valid trim and cover times.")
@@ -241,6 +277,10 @@ class ContentMediaUploadView(APIView):
                     data["start"],
                     data.get("end", data["start"] + 90),
                     data["cover_time"],
+                    look=data["video_filter"],
+                    sticker=data["sticker"],
+                    caption=data["video_caption"],
+                    custom_cover=data.get("cover"),
                 )
             media.save()
         except Exception:

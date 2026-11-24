@@ -13,6 +13,7 @@ import 'people.dart';
 import 'community.dart' show PostDetailPage, report, sharedPostId;
 import 'organizer.dart';
 import 'voice.dart';
+import '../community/clip.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
 
@@ -70,6 +71,7 @@ class _ChatsState extends State<ChatsPage> with WidgetsBindingObserver {
       if (!mounted) return;
       await attempt(context, () async {
         await widget.api.request('messaging/conversations/$id/', method: 'DELETE');
+        await widget.api.removeLocalList('messaging/conversations/$id/messages/');
         await list.currentState?.reload();
       });
     }
@@ -81,7 +83,8 @@ class _ChatsState extends State<ChatsPage> with WidgetsBindingObserver {
         PageList(
             key: list,
             api: widget.api,
-            path: 'messaging/conversations/',
+            path: 'messaging/conversations/?compact=true',
+            cacheOnPhone: true,
             empty: 'Say hello',
             hint: 'Start a conversation with someone you know.',
             tile: (p, reload) {
@@ -99,9 +102,13 @@ class _ChatsState extends State<ChatsPage> with WidgetsBindingObserver {
                               ? 'Message deleted'
                               : '${last['body'] ?? ''}'.isNotEmpty
                                   ? '${last['body']}'
-                                  : last['attachment'] != null
-                                      ? 'Attachment'
-                                      : 'Start a conversation',
+                                  : switch (last['message_type']) {
+                                    'voice_note' => 'Voice message',
+                                    'image' => 'Photo',
+                                    'video' => 'Video',
+                                    'document' => 'Attachment',
+                                    _ => 'Start a conversation',
+                                  },
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis),
                       trailing: (p['unread_count'] ?? 0) > 0
@@ -138,10 +145,12 @@ class ChatPage extends StatefulWidget {
       required this.id,
       required this.title,
       this.group = false,
+      this.focusedMessage,
       this.person});
   final SankofaApi api;
   final String id, title;
   final bool group;
+  final String? focusedMessage;
   final Json? person;
   @override
   State<ChatPage> createState() => _ChatState();
@@ -164,22 +173,24 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
       (ModalRoute.of(context)?.isCurrent ?? false);
 
   void queueReceipts() {
-    if (widget.group || !mounted) return;
+    if (!mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(markVisibleRead()));
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   Future<void> markVisibleRead() async {
-    if (widget.group || !isActiveChat || sendingReceipts) return;
+    if (!isActiveChat || sendingReceipts) return;
     final items = list.currentState?.items ?? [];
-    final ids = items.where((item) => item['is_mine'] == false && item['is_deleted'] != true)
+    final ids = items.where((item) => (widget.group ? item['author'] != widget.api.userId : item['is_mine'] == false)
+        && item['is_deleted'] != true && (widget.focusedMessage == null || item['id'] == widget.focusedMessage))
         .map((item) => item['id']).whereType<String>()
         .where((id) => !submittedReadIds.contains(id)).take(100).toList();
     if (ids.isEmpty) return;
     sendingReceipts = true;
     try {
-      await widget.api.request('messaging/conversations/${widget.id}/read/',
-          method: 'POST', data: {'message_ids': ids});
+      await widget.api.request(widget.group ? '${path}read/' : 'messaging/conversations/${widget.id}/read/',
+          method: 'POST', data: {'message_ids': ids}, replayable: true);
+      if (!widget.api.inboxChanges.isClosed) widget.api.inboxChanges.add(null);
       submittedReadIds.addAll(ids);
       queueReceipts();
     } catch (_) {
@@ -190,7 +201,15 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> loadPeer() async {
-    if (widget.group || !isActiveChat) return;
+    if (!isActiveChat) return;
+    if (widget.group) {
+      if (chatPerson['role'] != null) return;
+      try {
+        final group = obj(await widget.api.request('groups/${widget.id}/'));
+        if (mounted) setState(() => chatPerson = {...group, 'display_name': group['name']});
+      } catch (_) {}
+      return;
+    }
     try {
       if (chatPerson['user_id'] == null) {
         final conversation = obj(await widget.api.request('messaging/conversations/${widget.id}/'));
@@ -213,7 +232,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
   DateTime lastTyping = DateTime.fromMillisecondsSinceEpoch(0);
 
   Future<void> connectSocket() async {
-    if (widget.group ||
+    if (widget.group || widget.focusedMessage != null ||
         !foreground ||
         connecting ||
         socket != null ||
@@ -281,7 +300,14 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
     }));
   }
 
-  String get messageListPath => widget.group ? '$path?chronological=true' : path;
+  String get messageListPath {
+    final focus = widget.focusedMessage;
+    if (focus != null) return '$path?focus=${Uri.encodeQueryComponent(focus)}';
+    return widget.group ? '$path?chronological=true' : path;
+  }
+
+  bool get canSend => chatPerson['admins_only_posting'] != true ||
+      ['admin', 'owner'].contains(chatPerson['role']);
 
   String get path => widget.group
       ? 'groups/${widget.id}/messages/'
@@ -330,7 +356,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
     refreshing = true;
     try {
       await list.currentState?.reload(preserveHistory: true);
-      if (!widget.group) await loadPeer();
+      await loadPeer();
     } finally {
       refreshing = false;
     }
@@ -501,19 +527,13 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
         await widget.api.request(endpoint, method: 'PATCH', data: d);
       });
     } else if (v == 'forward') {
-      await go(
-          context,
-          PeoplePage(
-              api: widget.api,
-              select: (p) async {
-                final result = await widget.api
-                    .request('${endpoint}forward/', method: 'POST', data: {
-                  'recipient_user_ids': [p['user_id']]
-                });
-                if (rows(obj(result)['errors']).isNotEmpty)
-                  throw ApiException(
-                      'The recipient cannot receive this message.');
-              }));
+      final sent = await go<bool>(context, ForwardMessagePage(api: widget.api,
+        message: m, sourceGroup: widget.group ? widget.id : null));
+      if (sent == true && mounted) notice(context, 'Message forwarded.');
+      return;
+    } else if (v == 'remove_group') {
+      if (!await confirm(context, 'Remove group message?', 'This removes the message for all members.')) return;
+      await widget.api.request('$path${m['id']}/', method: 'DELETE');
     } else if (v.startsWith('delete')) {
       if (!await confirm(
           context,
@@ -535,10 +555,13 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
     if (m['is_deleted'] != true) ...[
       const PopupMenuItem(value: 'reminder', child: Text('Remind me about this')),
       const PopupMenuItem(value: 'copy', child: Text('Copy text')),
+      const PopupMenuItem(value: 'forward', child: Text('Forward')),
+      if (widget.group && (m['author'] == widget.api.userId ||
+          ['admin', 'owner'].contains(chatPerson['role'])))
+        const PopupMenuItem(value: 'remove_group', child: Text('Remove from group')),
       if (!widget.group) ...[
         if (m['is_mine'] != true) const PopupMenuItem(value: 'report', child: Text('Report message')),
         const PopupMenuItem(value: 'reply', child: Text('Reply')),
-        const PopupMenuItem(value: 'forward', child: Text('Forward')),
         const PopupMenuItem(value: '👍', child: Text('React 👍')),
         const PopupMenuItem(value: '❤️', child: Text('React ❤️')),
         if (m['is_mine'] == true && m['message_type'] == 'text')
@@ -575,10 +598,16 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
             margin: const EdgeInsets.symmetric(vertical: 5),
             padding: const EdgeInsets.fromLTRB(14, 8, 8, 10),
             decoration: BoxDecoration(
-                color: mine ? const Color(0xffe2f1ee) : Colors.white,
+                color: m['id'] == widget.focusedMessage
+                    ? Theme.of(context).colorScheme.secondaryContainer
+                    : mine ? const Color(0xffe2f1ee) : Colors.white,
                 borderRadius: BorderRadius.circular(18)),
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (m['id'] == widget.focusedMessage)
+                const Text('Linked message', style: TextStyle(fontWeight: FontWeight.bold)),
+              if (m['is_forwarded'] == true)
+                const Text('Forwarded', style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic)),
               if (postId != null)
                 TextButton.icon(
                   onPressed: () => go(context, PostDetailPage(api: widget.api, id: postId)),
@@ -681,6 +710,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                 key: list,
                 api: widget.api,
                 path: messageListPath,
+                cacheOnPhone: widget.focusedMessage == null,
                 olderFirst: true,
                 empty: 'Start with hello',
                 hint: 'Messages will appear here.',
@@ -689,7 +719,12 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                 onItemsLoaded: (_) => queueReceipts())),
         if (!widget.group && (peerPresence?['is_online'] == true || peerPresence?['last_seen_at'] != null))
           Text(peerPresence?['is_online'] == true ? 'Online' : 'Last seen ${dateLabel(peerPresence?['last_seen_at'])}', style: const TextStyle(fontSize: 12, color: AppColors.secondary)),
-        if (pendingVoice != null)
+        if (widget.focusedMessage != null)
+          TextButton.icon(icon: const Icon(Icons.chat_outlined), label: const Text('Open full chat'),
+            onPressed: () => Navigator.of(c).pushReplacement(MaterialPageRoute<void>(
+              builder: (_) => ChatPage(api: widget.api, id: widget.id, title: widget.title,
+                group: widget.group, person: chatPerson)))),
+        if (widget.focusedMessage == null && pendingVoice != null)
           ListTile(
             leading: const Icon(Icons.mic_none),
             title: Text(sending ? 'Sending voice message…' : 'Voice message ready to retry'),
@@ -713,6 +748,9 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                   tooltip: 'Cancel reply',
                   onPressed: () => setState(() => reply = null),
                   icon: const Icon(Icons.close))),
+        if (widget.focusedMessage == null && !canSend)
+          const Note('Only admins can send messages in this group.'),
+        if (widget.focusedMessage == null && canSend)
         SafeArea(
             top: false,
             child: Padding(
@@ -746,25 +784,29 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
 }
 
 class PrivateImage extends StatefulWidget {
-  const PrivateImage({super.key, required this.api, required this.url});
+  const PrivateImage({super.key, required this.api, required this.url, this.attachment});
   final SankofaApi api;
   final String url;
+  final Json? attachment;
   @override
   State<PrivateImage> createState() => _ImageState();
 }
 
 class _ImageState extends State<PrivateImage> {
   late Future<Uint8List> bytes;
+  Future<Uint8List> load() => widget.attachment == null
+      ? widget.api.download(widget.url)
+      : widget.api.downloadChatAttachment(widget.url, attachment: widget.attachment);
   @override
   void initState() {
     super.initState();
-    bytes = widget.api.download(widget.url);
+    bytes = load();
   }
 
   @override
   void didUpdateWidget(covariant PrivateImage old) {
     super.didUpdateWidget(old);
-    if (old.url != widget.url) bytes = widget.api.download(widget.url);
+    if (old.url != widget.url) bytes = load();
   }
 
   @override
@@ -776,7 +818,7 @@ class _ImageState extends State<PrivateImage> {
               cacheWidth: 800,
               errorBuilder: (_, __, ___) => const Text('Image unavailable'))
           : s.hasError
-              ? const Text('Image unavailable')
+              ? TextButton(onPressed: () => setState(() => bytes = load()), child: const Text('Image unavailable · Retry'))
               : const Center(child: CircularProgressIndicator()));
 }
 
@@ -800,7 +842,18 @@ class AttachmentPage extends StatefulWidget {
 
 class _AttachmentState extends State<AttachmentPage> {
   final player = AudioPlayer();
-  bool busy = false;
+  bool busy = false, openingAudio = false;
+  String get url => widget.attachment['file_url'] as String;
+  String get mime => widget.attachment['content_type'] as String;
+
+  Future<void> play() async {
+    setState(() => openingAudio = true);
+    await attempt(context, () async {
+      final bytes = await widget.api.downloadChatAttachment(url, attachment: widget.attachment);
+      if (mounted) await player.play(BytesSource(bytes, mimeType: mime));
+    });
+    if (mounted) setState(() => openingAudio = false);
+  }
   @override
   void dispose() { player.dispose(); super.dispose(); }
   @override
@@ -813,24 +866,24 @@ class _AttachmentState extends State<AttachmentPage> {
             '${widget.attachment['content_type']} · ${((widget.attachment['file_size'] ?? 0) / 1024).ceil()} KB'),
         const SizedBox(height: 24),
         if ('${widget.attachment['content_type']}'.startsWith('audio/')) ...[
-          TextButton.icon(onPressed: () => attempt(c, () async {
-            final bytes = await widget.api.download(widget.attachment['file_url']);
-            if (mounted) await player.play(BytesSource(bytes, mimeType: widget.attachment['content_type']));
-          }), icon: const Icon(Icons.play_arrow), label: const Text('Play voice / audio')),
+          TextButton.icon(onPressed: openingAudio ? null : play,
+            icon: const Icon(Icons.play_arrow),
+            label: Text(openingAudio ? 'Opening audio…' : 'Play voice / audio')),
           TextButton(onPressed: () => player.stop(), child: const Text('Stop playback')),
         ],
         if ('${widget.attachment['content_type']}'.startsWith('image/'))
-          PrivateImage(api: widget.api, url: widget.attachment['file_url']),
-        const Note(
-            'Saving or sharing creates a copy outside Sankofa. Only continue on a device you trust.'),
+          PrivateImage(api: widget.api, url: url, attachment: widget.attachment),
+        if (mime.startsWith('video/'))
+          OutlinedButton.icon(icon: const Icon(Icons.play_circle_outline), label: const Text('Play video'),
+            onPressed: () => go(c, ClipPage(load: () => widget.api.downloadChatAttachment(url, attachment: widget.attachment)))),
+        const Note('Opened attachments are kept in Sankofa Connect for offline access on this phone.'),
         FilledButton.icon(
             onPressed: busy
                 ? null
                 : () async {
                     setState(() => busy = true);
                     await attempt(c, () async {
-                      final bytes = await widget.api
-                          .download(widget.attachment['file_url']);
+                      final bytes = await widget.api.downloadChatAttachment(url, attachment: widget.attachment);
                       if (c.mounted)
                         await shareBytes(
                             c,
@@ -843,6 +896,113 @@ class _AttachmentState extends State<AttachmentPage> {
             icon: const Icon(Icons.ios_share),
             label: Text(busy ? 'Preparing…' : 'Save or open a copy'))
       ]));
+}
+
+class DownloadedAttachmentsPage extends StatefulWidget {
+  const DownloadedAttachmentsPage({super.key, required this.api});
+  final SankofaApi api;
+  @override
+  State<DownloadedAttachmentsPage> createState() => _DownloadedAttachmentsState();
+}
+
+class _DownloadedAttachmentsState extends State<DownloadedAttachmentsPage> {
+  late Future<List<Json>> saved = widget.api.downloadedAttachments();
+
+  Future<void> clear() async {
+    if (!await confirm(context, 'Clear downloads?', 'You can download attachments again from their chats.') ||
+        !mounted) return;
+    await attempt(context, () async {
+      await widget.api.clearDownloadedMedia();
+      if (mounted) setState(() => saved = widget.api.downloadedAttachments());
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Frame(
+    title: 'Chat downloads',
+    actions: [TextButton(onPressed: clear, child: const Text('Clear all'))],
+    child: FutureBuilder<List<Json>>(future: saved, builder: (c, snapshot) {
+      final files = snapshot.data;
+      if (files == null) return const Center(child: CircularProgressIndicator());
+      if (files.isEmpty) return const Empty('No downloads yet',
+        'Open an attachment in a chat to keep it on this phone.');
+      return ListView.builder(
+        itemCount: files.length,
+        itemBuilder: (c, i) {
+          final attachment = files[i];
+          final type = '${attachment['content_type']}';
+          return ListTile(
+            leading: Icon(type.startsWith('audio/') ? Icons.mic_none :
+              type.startsWith('video/') ? Icons.movie_outlined :
+              type.startsWith('image/') ? Icons.image_outlined : Icons.attach_file),
+            title: Text('${attachment['file_name']}'),
+            subtitle: const Text('Saved on this phone'),
+            onTap: () => go(c, AttachmentPage(api: widget.api, attachment: attachment)),
+          );
+        },
+      );
+    }),
+  );
+}
+
+class ForwardMessagePage extends StatefulWidget {
+  const ForwardMessagePage({super.key, required this.api, required this.message, this.sourceGroup});
+  final SankofaApi api;
+  final Json message;
+  final String? sourceGroup;
+
+  @override
+  State<ForwardMessagePage> createState() => _ForwardMessageState();
+}
+
+class _ForwardMessageState extends State<ForwardMessagePage> {
+  bool busy = false;
+  final clientId = const Uuid().v4();
+  bool get supportsGroup => widget.sourceGroup != null ||
+      const ['text', 'voice_note'].contains(widget.message['message_type']);
+
+  Future<void> toPerson(Json person) async {
+    final userId = person['user_id'];
+    final source = widget.sourceGroup;
+    final message = widget.message['id'];
+    if (source != null) {
+      await widget.api.request('groups/$source/messages/$message/forward/', method: 'POST',
+        data: {'recipient_user_id': userId});
+      return;
+    }
+    final result = obj(await widget.api.request('messaging/messages/$message/forward/',
+      method: 'POST', data: {'recipient_user_ids': [userId]}));
+    if (rows(result['forwarded']).isEmpty) {
+      throw ApiException('This person cannot receive the message.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext c) => Frame(title: 'Forward message', child: PageList(
+    api: widget.api, path: 'groups/',
+    header: ListTile(leading: const Icon(Icons.person_outline), title: const Text('Send to a person'),
+      onTap: busy ? null : () async {
+        final sent = await go<bool>(c, PeoplePage(api: widget.api, select: toPerson));
+        if (sent == true && c.mounted) Navigator.pop(c, true);
+      }),
+    empty: 'No groups to forward to',
+    hint: 'Choose a person above to forward to a private chat.',
+    tile: (g, _) => ListTile(
+      leading: const Icon(Icons.groups_outlined), title: Text('${g['name']}'),
+      enabled: !busy && supportsGroup &&
+          (g['admins_only_posting'] != true || ['admin', 'owner'].contains(g['role'])),
+      onTap: () async {
+        setState(() => busy = true);
+        await attempt(c, () async {
+          await widget.api.request('groups/${g['id']}/messages/forward/', method: 'POST', replayable: true,
+            data: {'client_id': clientId, 'source_id': widget.message['id'],
+              'source_kind': widget.sourceGroup == null ? 'direct' : 'group',
+              if (widget.sourceGroup != null) 'source_group': widget.sourceGroup});
+          if (c.mounted) Navigator.pop(c, true);
+        });
+        if (mounted) setState(() => busy = false);
+      }),
+  ));
 }
 
 class MessageSearchPage extends StatefulWidget {

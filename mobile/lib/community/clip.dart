@@ -3,16 +3,21 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 
 import '../api.dart';
 import '../ui.dart';
 import 'video_source.dart';
 
+const clipLooks = {'original': 'Original', 'mono': 'Black & white', 'vivid': 'Vivid', 'soft': 'Soft'};
+const clipStickers = {'none': 'None', 'heart': '♥ Heart', 'star': '★ Star', 'sparkle': '✦ Sparkle'};
+
 class ClipPage extends StatefulWidget {
-  const ClipPage({super.key, required this.load, this.edit = false, this.progress, this.embedded = false, this.autoplay = false, this.paused = false});
+  const ClipPage({super.key, required this.load, this.edit = false, this.progress, this.embedded = false, this.autoplay = false, this.paused = false, this.initial = const {}});
   final Future<Uint8List> Function() load;
   final bool edit, embedded, autoplay, paused;
+  final Json initial;
   final void Function(int seconds)? progress;
 
   @override
@@ -23,6 +28,40 @@ class _ClipState extends State<ClipPage> with WidgetsBindingObserver {
   VideoSource? source;
   String? error;
   double start = 0, end = 0, cover = 0;
+  late String look = widget.initial['video_filter'] as String? ?? 'original';
+  late String sticker = widget.initial['sticker'] as String? ?? 'none';
+  late final caption = TextEditingController(text: widget.initial['video_caption'] as String?);
+  late Uint8List? coverBytes = widget.initial['cover_bytes'] as Uint8List?;
+  bool choosingCover = false;
+
+  Future<void> chooseCover() async {
+    setState(() => choosingCover = true);
+    try {
+      final file = await ImagePicker().pickImage(source: ImageSource.gallery,
+        maxWidth: 1280, maxHeight: 1280, imageQuality: 85);
+      if (file == null || !mounted) return;
+      if (await file.length() > 4 * 1024 * 1024) {
+        throw ApiException('Choose a cover photo under 4 MB.');
+      }
+      final bytes = await file.readAsBytes();
+      if (mounted) setState(() => coverBytes = bytes);
+    } catch (error) {
+      if (mounted) notice(context, error);
+    } finally {
+      if (mounted) setState(() => choosingCover = false);
+    }
+  }
+
+  ColorFilter get previewLook => switch (look) {
+    'mono' => const ColorFilter.matrix([
+      .299, .587, .114, 0, 0, .299, .587, .114, 0, 0, .299, .587, .114, 0, 0, 0, 0, 0, 1, 0]),
+    'vivid' => const ColorFilter.matrix([
+      1.25, -.18, -.04, 0, 0, -.09, 1.12, -.04, 0, 0, -.09, -.18, 1.30, 0, 0, 0, 0, 0, 1, 0]),
+    'soft' => const ColorFilter.matrix([
+      .81, .12, .02, 0, 14, .06, .87, .02, 0, 14, .06, .12, .78, 0, 14, 0, 0, 0, 1, 0]),
+    _ => const ColorFilter.mode(Colors.transparent, BlendMode.srcOver),
+  };
+
   Duration played = Duration.zero;
   DateTime? previousTick;
 
@@ -48,8 +87,13 @@ class _ClipState extends State<ClipPage> with WidgetsBindingObserver {
       }
       setState(() {
         source = opened;
-        end = math.min(total, 90.0);
+        start = double.tryParse('${widget.initial['start']}') ?? 0;
+        end = double.tryParse('${widget.initial['end']}') ?? math.min(total, 90.0);
+        end = end.clamp(start + 0.01, total).toDouble();
+        cover = start + (double.tryParse('${widget.initial['cover_time']}') ?? 0);
       });
+      if (start > 0) await seek(start);
+      if (!mounted) return;
       opened.controller.addListener(track);
       final lifecycle = WidgetsBinding.instance.lifecycleState;
       if (widget.autoplay && !widget.paused && (lifecycle == null || lifecycle == AppLifecycleState.resumed)) {
@@ -109,6 +153,7 @@ class _ClipState extends State<ClipPage> with WidgetsBindingObserver {
       current.controller.removeListener(track);
       unawaited(current.dispose());
     }
+    caption.dispose();
     widget.progress?.call(played.inSeconds);
     super.dispose();
   }
@@ -150,7 +195,24 @@ class _ClipState extends State<ClipPage> with WidgetsBindingObserver {
                 return ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
-                    AspectRatio(aspectRatio: aspect, child: VideoPlayer(controller)),
+                    AspectRatio(aspectRatio: aspect, child: widget.edit
+                      ? Stack(fit: StackFit.expand, children: [
+                          ColorFiltered(colorFilter: previewLook, child: VideoPlayer(controller)),
+                          Positioned(bottom: 12, left: 22, right: 22,
+                            child: Column(children: [
+                              if (sticker != 'none')
+                                Text(clipStickers[sticker]!.split(' ').first,
+                                  style: TextStyle(color: switch (sticker) {
+                                    'heart' => const Color(0xffff567b), 'star' => const Color(0xffffca53),
+                                    _ => const Color(0xff82e9d1),
+                                  }, fontSize: 26, fontWeight: FontWeight.bold)),
+                              if (caption.text.trim().isNotEmpty)
+                                Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                  decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(10)),
+                                  child: Text(caption.text.trim(), maxLines: 3, overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center, style: const TextStyle(color: Colors.white))),
+                            ])),
+                        ]) : VideoPlayer(controller)),
                     controls,
                     if (widget.edit) ...[
                       Text('Clip ${start.toStringAsFixed(1)}–${end.toStringAsFixed(1)} s · cover ${cover.toStringAsFixed(1)} s'),
@@ -169,16 +231,36 @@ class _ClipState extends State<ClipPage> with WidgetsBindingObserver {
                       ),
                       OutlinedButton.icon(
                         onPressed: position >= start && position < end
-                            ? () => setState(() => cover = position)
+                            ? () => setState(() { cover = position; coverBytes = null; })
                             : null,
                         icon: const Icon(Icons.image_outlined),
                         label: const Text('Use current frame as cover'),
                       ),
+                      OutlinedButton.icon(onPressed: choosingCover ? null : chooseCover,
+                        icon: const Icon(Icons.photo_library_outlined), label: const Text('Choose cover photo')),
+                      if (coverBytes != null)
+                        Align(alignment: Alignment.centerLeft,
+                          child: Image.memory(coverBytes!, height: 86, cacheHeight: 190, fit: BoxFit.contain)),
+                      DropdownButtonFormField<String>(value: look,
+                        decoration: const InputDecoration(labelText: 'Video filter'),
+                        items: [for (final item in clipLooks.entries)
+                          DropdownMenuItem(value: item.key, child: Text(item.value))],
+                        onChanged: (value) { if (value != null) setState(() => look = value); }),
+                      DropdownButtonFormField<String>(value: sticker,
+                        decoration: const InputDecoration(labelText: 'Sticker'),
+                        items: [for (final item in clipStickers.entries)
+                          DropdownMenuItem(value: item.key, child: Text(item.value))],
+                        onChanged: (value) { if (value != null) setState(() => sticker = value); }),
+                      TextField(controller: caption, maxLength: 140, maxLines: 2,
+                        decoration: const InputDecoration(labelText: 'On-video caption'),
+                        onChanged: (_) => setState(() {})),
                       FilledButton(
-                        onPressed: () => Navigator.pop(context, <String, dynamic>{
+                        onPressed: choosingCover ? null : () => Navigator.pop(context, <String, dynamic>{
                           'start': start.toStringAsFixed(3),
                           'end': end.toStringAsFixed(3),
-                          'cover_time': (cover - start).toStringAsFixed(3)
+                          'cover_time': (cover - start).toStringAsFixed(3),
+                          'video_filter': look, 'sticker': sticker, 'video_caption': caption.text.trim(),
+                          if (coverBytes != null) 'cover_bytes': coverBytes,
                         }),
                         child: const Text('Use clip'),
                       ),
@@ -188,7 +270,7 @@ class _ClipState extends State<ClipPage> with WidgetsBindingObserver {
               },
             );
     return widget.embedded ? body : Frame(
-      title: widget.edit ? 'Trim and choose a cover' : 'Video',
+      title: widget.edit ? 'Edit video' : 'Video',
       child: body,
     );
   }
