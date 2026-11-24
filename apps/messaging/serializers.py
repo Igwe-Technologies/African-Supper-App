@@ -127,6 +127,7 @@ class MessageSerializer(serializers.ModelSerializer):
     status = serializers.SerializerMethodField()
     reply_to = serializers.SerializerMethodField()
     is_mine = serializers.SerializerMethodField()
+    is_forwarded = serializers.SerializerMethodField()
 
     class Meta:
         model = Message
@@ -139,6 +140,7 @@ class MessageSerializer(serializers.ModelSerializer):
             "attachment",
             "reply_to",
             "forwarded_from",
+            "is_forwarded",
             "reactions",
             "status",
             "is_mine",
@@ -156,6 +158,9 @@ class MessageSerializer(serializers.ModelSerializer):
     def _viewer_id(self):
         request = self.context.get("request")
         return str(request.user.id) if request and request.user.is_authenticated else None
+
+    def get_is_forwarded(self, message: Message):
+        return not message.is_deleted and bool(message.forwarded_from_id or message.forwarded_from_group)
 
     def get_is_mine(self, message: Message):
         return str(message.sender_id) == self._viewer_id()
@@ -270,6 +275,20 @@ class ConversationSerializer(serializers.ModelSerializer):
             recipient_id=viewer_id,
             read_at__isnull=True,
         ).count()
+
+
+class CompactConversationSerializer(ConversationSerializer):
+    def get_last_message(self, conversation):
+        if not conversation.visible_message_at:
+            return None
+        return {
+            "body": "" if conversation.visible_message_deleted else conversation.visible_message_preview,
+            "is_deleted": conversation.visible_message_deleted,
+            "message_type": conversation.visible_message_type,
+        }
+
+    def get_unread_count(self, conversation):
+        return conversation.visible_unread
 
 
 class SendMessageSerializer(serializers.Serializer):

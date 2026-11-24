@@ -62,7 +62,7 @@ class _PeopleState extends State<PeoplePage> {
         if (widget.select != null) {
           await attempt(c, () async {
             await widget.select!(p);
-            if (c.mounted) Navigator.pop(c);
+            if (c.mounted) Navigator.pop(c, true);
           });
         } else if (phoneMatch) {
           await startChat(c, widget.api, p);

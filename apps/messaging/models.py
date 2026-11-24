@@ -146,6 +146,7 @@ class Message(TimeStampedModel):
         related_name="forwards",
     )
 
+    forwarded_from_group = models.BooleanField(default=False)
     edited_at = models.DateTimeField(null=True, blank=True)
     is_deleted = models.BooleanField(default=False)
     deleted_at = models.DateTimeField(null=True, blank=True)

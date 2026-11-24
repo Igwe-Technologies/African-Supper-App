@@ -77,6 +77,7 @@ class _AccountState extends State<AccountPage> {
           const LinearProgressIndicator(),
         link(Icons.family_restroom, 'Family safety', FamilyPage(api: widget.api)),
         link(Icons.lock_outline, 'Privacy', PrivacyPage(api: widget.api)),
+        link(Icons.download_outlined, 'Chat downloads', DownloadedAttachmentsPage(api: widget.api)),
         link(
             Icons.contacts_outlined, 'Contacts', ContactsPage(api: widget.api)),
         link(Icons.group_add_outlined, 'Group invitations',

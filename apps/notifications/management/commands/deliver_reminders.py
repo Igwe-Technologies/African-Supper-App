@@ -23,7 +23,9 @@ class Command(BaseCommand):
                 )
                 .order_by("due_at")[:500]
             ):
-                Notification.objects.create(user=r.user, kind="reminder", text=r.title)
+                Notification.objects.create(
+                    user=r.user, kind="reminder", text=r.title, target_type="reminder", target_id=r.pk
+                )
                 if getattr(settings, "REMINDER_PUSH_ENABLED", False):
                     for device in Device.objects.filter(user=r.user, is_revoked=False).exclude(push_token=""):
                         PushDelivery.objects.get_or_create(

@@ -17,18 +17,21 @@ from __future__ import annotations
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Exists, F, OuterRef, Q, Subquery
+from django.db.models import Count, Exists, F, OuterRef, Q, Subquery
+from django.db.models.functions import Coalesce, Substr
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers as validation
 from rest_framework import status
-from rest_framework.pagination import CursorPagination
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.pagination import CursorPagination, PageNumberPagination
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.authentication.permissions import IsAccountActive
+from apps.notifications.realtime import mark_inbox_read
 
 from .history import mark_read, visible_messages
 from .models import (
@@ -40,7 +43,7 @@ from .models import (
     MessageStatus,
     MessageType,
 )
-from .permissions import ensure_can_message, ensure_conversation_participant
+from .permissions import conversation_is_blocked, ensure_can_message, ensure_conversation_participant
 from .realtime import (
     broadcast_message_deleted,
     broadcast_message_edited,
@@ -49,6 +52,7 @@ from .realtime import (
     broadcast_status_update,
 )
 from .serializers import (
+    CompactConversationSerializer,
     ConversationSerializer,
     EditMessageSerializer,
     ForwardMessageSerializer,
@@ -96,8 +100,33 @@ class ConversationListView(APIView):
                 visible_message_at=Subquery(latest.values("created_at")[:1]),
             )
             .filter(Q(cleared_for_viewer=False) | Q(visible_message_at__isnull=False))
-            .order_by(F("visible_message_at").desc(nulls_last=True), "-created_at")
+            .order_by(F("visible_message_at").desc(nulls_last=True), "-created_at", "id")
         )
+        if request.query_params.get("compact") == "true":
+            unread = (
+                MessageStatus.objects.filter(
+                    message__in=visible_messages(Message.objects.filter(is_deleted=False), user_id),
+                    message__conversation=OuterRef("pk"),
+                    recipient_id=user_id,
+                    read_at__isnull=True,
+                )
+                .values("message__conversation")
+                .annotate(total=Count("pk"))
+                .values("total")
+            )
+            compact = conversations.annotate(
+                visible_message_type=Subquery(latest.values("message_type")[:1]),
+                visible_message_deleted=Subquery(latest.values("is_deleted")[:1]),
+                visible_message_preview=Subquery(
+                    latest.annotate(preview=Substr("body", 1, 160)).values("preview")[:1]
+                ),
+                visible_unread=Coalesce(Subquery(unread), 0),
+            )
+            pagination = PageNumberPagination()
+            pagination.page_size = 30
+            page = pagination.paginate_queryset(compact, request, view=self)
+            data = CompactConversationSerializer(page, many=True, context={"request": request}).data
+            return pagination.get_paginated_response(data)
         serializer = ConversationSerializer(conversations, many=True, context={"request": request})
         return Response(serializer.data)
 
@@ -125,9 +154,12 @@ class ConversationDetailView(APIView):
     def delete(self, request, conversation_id):
         conversation = get_object_or_404(Conversation.objects.select_for_update(), id=conversation_id)
         ensure_conversation_participant(conversation, request.user.id)
+        cleared_at = timezone.now()
         ConversationClear.objects.update_or_create(
-            conversation=conversation, user=request.user, defaults={"cleared_at": timezone.now()}
+            conversation=conversation, user=request.user, defaults={"cleared_at": cleared_at}
         )
+        ids = conversation.messages.filter(created_at__lte=cleared_at).values("pk")
+        mark_inbox_read(request.user.pk, target_type="message", target_id__in=ids)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -152,6 +184,14 @@ class MessageListView(APIView):
             .prefetch_related("reactions", "statuses")
             .order_by("-created_at")
         )
+        if "focus" in request.query_params:
+            from .history import focused_messages
+
+            if conversation_is_blocked(conversation):
+                raise PermissionDenied()
+            page = focused_messages(messages, request.query_params["focus"])
+            data = MessageSerializer(page, many=True, context={"request": request}).data
+            return Response({"results": data, "next": None})
         paginator = MessageCursorPagination()
         page = paginator.paginate_queryset(messages, request, view=self)
         serializer = MessageSerializer(page, many=True, context={"request": request})
@@ -343,6 +383,7 @@ class MessageDetailView(APIView):
             from .models import DeletedForUser
 
             DeletedForUser.objects.get_or_create(message=message, user=request.user)
+            mark_inbox_read(request.user.pk, target_type="message", target_id=message.pk)
             return Response(status=status.HTTP_204_NO_CONTENT)
 
         if str(message.sender_id) != str(request.user.id):
@@ -351,6 +392,9 @@ class MessageDetailView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
         message.soft_delete()
+        mark_inbox_read(
+            message.conversation.other_user_id(message.sender_id), target_type="message", target_id=message.pk
+        )
         broadcast_message_deleted(message.conversation, str(message.id))
         return Response(status=status.HTTP_204_NO_CONTENT)
 

@@ -9,6 +9,14 @@ class Notification(BaseModel):
     kind = models.CharField(max_length=32)
     text = models.CharField(max_length=300)
     read_at = models.DateTimeField(null=True, blank=True)
+    target_type = models.CharField(max_length=20, blank=True)
+    target_id = models.UUIDField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["user", "read_at"], name="notification_user_read_idx"),
+            models.Index(fields=["user", "target_type", "target_id"], name="notification_target_idx"),
+        ]
 
 
 class Reminder(BaseModel):

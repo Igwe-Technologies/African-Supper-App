@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -169,6 +171,8 @@ class PageList extends StatefulWidget {
       this.header,
       this.onItemsLoaded,
       this.latestAtBottom = false,
+      this.cacheOnPhone = false,
+      this.singleItem = false,
       this.empty = 'Nothing here yet',
       this.hint = 'New items will appear here.',
       this.olderFirst = false});
@@ -176,7 +180,7 @@ class PageList extends StatefulWidget {
   final String path, empty, hint;
   final Widget Function(Json, VoidCallback) tile;
   final Widget? header;
-  final bool olderFirst, latestAtBottom;
+  final bool olderFirst, latestAtBottom, cacheOnPhone, singleItem;
   final void Function(List<Json>)? onItemsLoaded;
   @override
   State<PageList> createState() => PageListState();
@@ -187,9 +191,19 @@ class PageListState extends State<PageList> {
   String? next, error;
   bool loading = true, busy = false;
   int generation = 0;
+  bool wasOnline = false;
+
+  void connectionChanged() {
+    final online = widget.api.signedIn;
+    if (!wasOnline && online) reload();
+    wasOnline = online;
+  }
+
   @override
   void initState() {
     super.initState();
+    wasOnline = widget.api.signedIn;
+    if (widget.cacheOnPhone) widget.api.addListener(connectionChanged);
     reload();
   }
 
@@ -203,14 +217,31 @@ class PageListState extends State<PageList> {
     }
   }
 
+  @override
+  void dispose() {
+    if (widget.cacheOnPhone) widget.api.removeListener(connectionChanged);
+    super.dispose();
+  }
+
   Future<void> reload({bool preserveHistory = false}) async {
     if (preserveHistory && (loading || busy)) return;
     final gen = ++generation;
     final keepRecent = preserveHistory && items.isNotEmpty;
     final anchor = keepRecent ? (widget.olderFirst ? items.last : items.first)['id'] : null;
     try {
+      if (widget.cacheOnPhone && items.isEmpty) {
+        final bytes = await widget.api.localList(widget.path);
+        if (!mounted || gen != generation) return;
+        if (bytes != null) {
+          final saved = rows(jsonDecode(utf8.decode(bytes)));
+          setState(() { items = saved; next = null; loading = false; error = null; });
+        }
+      }
       var d = await widget.api.request(widget.path);
-      var refreshed = rows(d);
+      if (widget.cacheOnPhone && mounted && gen == generation) {
+        unawaited(widget.api.saveLocalList(widget.path, {'results': rows(d).take(50).toList()}));
+      }
+      var refreshed = widget.singleItem ? [obj(d)] : rows(d);
       String? following = obj(d)['next'];
       final visited = <String>{widget.path};
       for (var page = 1; keepRecent && page < 3 && following != null &&
@@ -248,14 +279,25 @@ class PageListState extends State<PageList> {
       if (mounted && gen == generation) {
         setState(() {
           if (e is ApiException && (e.status == 403 || e.status == 404)) {
+            if (widget.cacheOnPhone) unawaited(widget.api.removeLocalList(widget.path));
             items = [];
             next = null;
           }
-          error = '$e';
+          error = items.isNotEmpty && e is ApiException && e.isConnectionIssue
+              ? 'Showing saved items. Pull down to reconnect.' : '$e';
           loading = false;
         });
       }
     }
+  }
+
+  void notificationRead(String id, Object readAt) {
+    if (!mounted) return;
+    generation++;
+    setState(() {
+      items = [for (final item in items)
+        if (item['id'] == id) {...item, 'read_at': readAt} else item];
+    });
   }
 
   void messageEvent(String type, Json payload) {

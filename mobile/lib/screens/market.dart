@@ -315,14 +315,16 @@ class _ListingState extends State<ListingPage> {
 }
 
 class OrdersPage extends StatelessWidget {
-  const OrdersPage({super.key, required this.api});
+  const OrdersPage({super.key, required this.api, this.orderId});
   final SankofaApi api;
+  final String? orderId;
   @override
   Widget build(BuildContext c) => Frame(
-      title: 'Orders',
+      title: orderId == null ? 'Orders' : 'Order details',
       child: PageList(
           api: api,
-          path: 'orders/',
+          path: orderId == null ? 'orders/' : 'orders/$orderId/',
+          singleItem: orderId != null,
           empty: 'No orders yet',
           hint: 'Your purchases and sales will appear here.',
           header: const Note(
@@ -470,8 +472,9 @@ class _BusinessState extends State<BusinessesPage> {
 }
 
 class MarketplaceAppealsPage extends StatefulWidget {
-  const MarketplaceAppealsPage({super.key, required this.api});
+  const MarketplaceAppealsPage({super.key, required this.api, this.appealId});
   final SankofaApi api;
+  final String? appealId;
   @override
   State<MarketplaceAppealsPage> createState() => _MarketplaceAppealsState();
 }
@@ -480,8 +483,8 @@ class _MarketplaceAppealsState extends State<MarketplaceAppealsPage> {
   final list = GlobalKey<PageListState>();
   @override
   Widget build(BuildContext c) => Frame(
-    title: 'Marketplace appeals',
-    fab: FloatingActionButton.extended(
+    title: widget.appealId == null ? 'Marketplace appeals' : 'Appeal decision',
+    fab: widget.appealId == null ? FloatingActionButton.extended(
       label: const Text('Request review'), icon: const Icon(Icons.rate_review_outlined),
       onPressed: () async {
         final sent = await edit(c, title: 'Appeal posting restriction',
@@ -489,8 +492,9 @@ class _MarketplaceAppealsState extends State<MarketplaceAppealsPage> {
           fields: const [Field('reason', 'Reason for appeal', max: 2000, lines: 5)],
           save: (d) => widget.api.request('marketplace/listings/appeals/', method: 'POST', data: d));
         if (sent) await list.currentState?.reload();
-      }),
-    child: PageList(key: list, api: widget.api, path: 'marketplace/listings/appeals/',
+      }) : null,
+    child: PageList(key: list, api: widget.api, path: widget.appealId == null
+      ? 'marketplace/listings/appeals/' : 'marketplace/listings/appeals/?id=${widget.appealId}',
       empty: 'No appeals yet',
       hint: 'Posting is paused at 2 stars or below from at least 3 buyers. You may request a review. Approval restores posting; old listings remain drafts. Ratings remain visible, and new purchases are monitored again.',
       tile: (item, _) => Card(child: ListTile(

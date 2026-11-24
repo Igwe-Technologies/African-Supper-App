@@ -156,6 +156,14 @@ Future<void> shareCommunityPost(BuildContext context, SankofaApi api, String id)
   unawaited(recordPostActivity(api, id, 'share'));
 }
 
+Future<void> recordStoryView(SankofaApi api, String id) async {
+  try {
+    await api.request('stories/$id/view/', method: 'POST', replayable: true);
+  } catch (_) {
+    // Opening a status remains possible if the view receipt is delayed.
+  }
+}
+
 Future<void> replyToStory(BuildContext context, SankofaApi api, String id) async {
   final sent = await edit(context, title: 'Reply privately', action: 'Send reply',
     fields: const [Field('body', 'Message', max: 1000, lines: 4)],
@@ -222,7 +230,7 @@ class _PostState extends State<PostCard> {
   }
 
   Future<void> openPost() async {
-    await go(context, PostDetailPage(api: widget.api, id: id));
+    await go(context, PostDetailPage(api: widget.api, id: id, story: widget.story, initial: widget.story ? widget.post : null));
     if (mounted) widget.reload();
   }
 
@@ -302,19 +310,27 @@ class _PostState extends State<PostCard> {
               ]),
               if (media.isNotEmpty) CommunityMedia(
                 api: widget.api, media: media,
-                onPhoto: widget.story || widget.detail ? null : openPost,
+                onPhoto: widget.detail ? null : openPost,
                 onVideo: openVideo,
               ),
               if ('${p['body'] ?? ''}'.isNotEmpty)
                 Padding(padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: widget.story || widget.detail
+                  child: widget.detail
                       ? SelectableText('${p['body']}')
                       : InkWell(onTap: openPost, child: Text('${p['body']}'))),
+              if (widget.story && mine)
+                TextButton.icon(
+                  onPressed: () => go(c, StatusViewersPage(api: widget.api, id: id)),
+                  icon: const Icon(Icons.visibility_outlined),
+                  label: const Text('Viewers and likes'),
+                ),
               if (widget.story && !mine)
                 Wrap(children: [
+                  if (!widget.detail)
+                    TextButton(onPressed: openPost, child: const Text('Open status')),
                   TextButton.icon(onPressed: busy ? null : () => act('react', p['reacted_by_me'] == true),
                     icon: Icon(p['reacted_by_me'] == true ? Icons.favorite : Icons.favorite_border),
-                    label: const Text('React')),
+                    label: Text(p['reacted_by_me'] == true ? 'Liked' : 'Like')),
                   TextButton.icon(onPressed: () => replyToStory(c, widget.api, id), icon: const Icon(Icons.reply),
                     label: const Text('Reply privately')),
                 ]),
@@ -448,20 +464,26 @@ class _CommunityMediaState extends State<CommunityMedia> {
 }
 
 class PostDetailPage extends StatefulWidget {
-  const PostDetailPage({super.key, required this.api, required this.id, this.story = false});
+  const PostDetailPage({super.key, required this.api, required this.id, this.story = false, this.initial});
   final SankofaApi api;
   final String id;
   final bool story;
+  final Json? initial;
   @override
   State<PostDetailPage> createState() => _PostDetailState();
 }
 
 class _PostDetailState extends State<PostDetailPage> {
-  late Future<Json> data = fetch();
+  late Future<Json> data = fetch(initial: widget.initial);
   bool recorded = false;
 
-  Future<Json> fetch() async {
-    final post = obj(await widget.api.request('${widget.story ? 'stories' : 'social/posts'}/${widget.id}/'));
+  Future<Json> fetch({Json? initial}) async {
+    final post = initial ?? obj(await widget.api.request('${widget.story ? 'stories' : 'social/posts'}/${widget.id}/'));
+    if (widget.story && !recorded && post['owner'] != widget.api.userId) {
+      recorded = true;
+      unawaited(recordStoryView(widget.api, widget.id));
+    }
+
     if (!widget.story && !recorded && rows(post['media']).every((file) => file['kind'] != 'video')) {
       recorded = true;
       unawaited(recordPostActivity(widget.api, widget.id, 'view'));
@@ -485,6 +507,32 @@ class _PostDetailState extends State<PostDetailPage> {
           reload: () => setState(() => data = fetch())),
       ]);
     }),
+  );
+}
+
+class StatusViewersPage extends StatelessWidget {
+  const StatusViewersPage({super.key, required this.api, required this.id});
+  final SankofaApi api;
+  final String id;
+
+  @override
+  Widget build(BuildContext context) => Frame(
+    title: 'Viewers and likes',
+    child: PageList(
+      api: api, path: 'stories/$id/viewers/',
+      empty: 'No views yet', hint: 'People who open or like this status will appear here.',
+      tile: (item, _) {
+        final person = obj(item['person']);
+        final liked = item['liked'] == true;
+        return ListTile(
+          leading: PhotoAvatar(api: api, person: person),
+          title: Text(personName(person)),
+          subtitle: Text(dateLabel(item['viewed_at'])),
+          trailing: Icon(liked ? Icons.favorite : Icons.visibility_outlined,
+            semanticLabel: liked ? 'Liked this status' : 'Viewed this status'),
+        );
+      },
+    ),
   );
 }
 
@@ -611,7 +659,7 @@ class _StatusStripState extends State<StatusStrip> {
                 final name = item['owner'] == widget.api.userId ? 'You' : personName(obj(item['creator']));
                 return SizedBox(width: 70, child: InkWell(
                   onTap: () async {
-                    await go(c, PostDetailPage(api: widget.api, id: item['id'] as String, story: true));
+                    await go(c, PostDetailPage(api: widget.api, id: item['id'] as String, story: true, initial: item));
                     if (mounted) setState(() => statuses = load());
                   },
                   child: Column(children: [
