@@ -3,17 +3,19 @@ import subprocess
 import tempfile
 import wave
 from pathlib import Path
+from unittest.mock import Mock
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import override_settings
+from django.test import SimpleTestCase, override_settings
 from imageio_ffmpeg import get_ffmpeg_exe
 from PIL import Image
 from rest_framework.test import APITestCase
 
 from apps.contacts.models import Contact
+from apps.groups.messages import copy_recording
 from apps.notifications.models import Notification
 
 API = "/api/v1/"
@@ -220,3 +222,24 @@ class MobileUpdateTests(APITestCase):
             with Image.open(io.BytesIO(b"".join(cover.streaming_content))) as img:
                 r, g, b = img.getpixel((10, 10))
                 self.assertGreater(r - g, 170)
+
+
+class StreamedVoiceTests(SimpleTestCase):
+    def test_forwarding_handles_non_seekable_object_storage(self):
+        class ReadOnlyStream(io.BytesIO):
+            def seek(self, *args):
+                raise io.UnsupportedOperation("seek")
+
+        source = Mock(name="source", **{"open.return_value": ReadOnlyStream(b"RIFF-test")})
+        source.name = "group-voice/test.wav"
+        target = Mock()
+
+        def save(filename, content, *, save):
+            self.assertFalse(save)
+            self.assertEqual(filename, "test.wav")
+            self.assertEqual(content.content_type, "audio/wav")
+            content.seek(0)
+            self.assertEqual(content.read(), b"RIFF-test")
+
+        target.save.side_effect = save
+        self.assertEqual(copy_recording(source, target, "audio/wav"), 9)

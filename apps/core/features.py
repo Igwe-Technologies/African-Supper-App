@@ -1174,7 +1174,7 @@ class GroupViewSet(OwnedViewSet):
             )
             try:
                 if voice_source:
-                    copy_recording(voice_source, msg.voice_file)
+                    copy_recording(voice_source, msg.voice_file, voice_content_type)
                 msg.save()
                 notify_group_members(msg)
             except Exception:

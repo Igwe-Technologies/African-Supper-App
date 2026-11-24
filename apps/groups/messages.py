@@ -1,6 +1,7 @@
 """Forward group messages without exposing source IDs or source storage."""
 
 from pathlib import PurePosixPath
+from tempfile import SpooledTemporaryFile
 
 from django.core.files import File
 from django.shortcuts import get_object_or_404
@@ -45,10 +46,18 @@ def direct_forward_source(user, message_id):
     return message.body, attachment
 
 
-def copy_recording(source, target):
+def copy_recording(source, target, content_type):
     try:
-        with source.open("rb") as data:
-            target.save(PurePosixPath(source.name).name, File(data), save=False)
+        # S3 responses stream forward only; the destination uploader needs a seekable file.
+        with source.open("rb") as data, SpooledTemporaryFile(max_size=1024 * 1024) as buffer:
+            while chunk := data.read(64 * 1024):
+                buffer.write(chunk)
+            size = buffer.tell()
+            buffer.seek(0)
+            content = File(buffer)
+            content.content_type = content_type
+            target.save(PurePosixPath(source.name).name, content, save=False)
+            return size
     except FileNotFoundError:
         raise ValidationError("This recording is unavailable.") from None
 
@@ -69,9 +78,11 @@ def forward_to_person(request, original, recipient):
             file_name="Voice message",
             content_type=original.voice_content_type,
             duration_seconds=original.duration_seconds,
-            file_size=original.voice_file.size,
+            file_size=0,
         )
-        copy_recording(original.voice_file, attachment.file)
+        attachment.file_size = copy_recording(
+            original.voice_file, attachment.file, original.voice_content_type
+        )
         attachment.save()
     MessageStatus.objects.create(message=message, recipient_id=recipient)
     Conversation.objects.filter(pk=conversation.pk).update(last_message_at=message.created_at)
