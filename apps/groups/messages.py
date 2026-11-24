@@ -54,9 +54,10 @@ def copy_recording(source, target, content_type):
                 buffer.write(chunk)
             size = buffer.tell()
             buffer.seek(0)
-            content = File(buffer)
+            name = PurePosixPath(source.name).name
+            content = File(buffer, name=name)
             content.content_type = content_type
-            target.save(PurePosixPath(source.name).name, content, save=False)
+            target.save(name, content, save=False)
             return size
     except FileNotFoundError:
         raise ValidationError("This recording is unavailable.") from None

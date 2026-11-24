@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import Mock
 from uuid import uuid4
 
+from botocore.utils import determine_content_length
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -116,6 +117,8 @@ class MobileUpdateTests(APITestCase):
             self.assertTrue(b"".join(audio.streaming_content).startswith(b"RIFF"))
             self.client.force_authenticate(self.outsider)
             voice = self.client.get(private.data["attachment"]["file_url"])
+            self.assertEqual(voice["Content-Type"], "audio/wav")
+            self.assertIn('filename="attachment.wav"', voice["Content-Disposition"])
             self.assertTrue(b"".join(voice.streaming_content).startswith(b"RIFF"))
             self.assertEqual(self.post(target + "messages/forward/", data).status_code, 404)
 
@@ -238,6 +241,7 @@ class StreamedVoiceTests(SimpleTestCase):
             self.assertFalse(save)
             self.assertEqual(filename, "test.wav")
             self.assertEqual(content.content_type, "audio/wav")
+            self.assertEqual(determine_content_length(content), 9)
             content.seek(0)
             self.assertEqual(content.read(), b"RIFF-test")
 
