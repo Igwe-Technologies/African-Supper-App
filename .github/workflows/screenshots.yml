@@ -1,7 +1,7 @@
 name: Interface screenshots
 on:
   push:
-    branches: [feat/connected-frontend]
+    branches: [verify/echo-polish-preview]
     paths:
       - '.github/workflows/screenshots.yml'
       - 'mobile/preview/**'
