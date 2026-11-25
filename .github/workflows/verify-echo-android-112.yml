@@ -24,27 +24,17 @@ jobs:
       PACKAGE_NAME: org.sankofa.sankofa_connect
     steps:
       - name: Download and verify the two signed releases
-        env:
-          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           curl --fail --silent --show-error --location --retry 3 \
             --output build-111.apk \
             https://github.com/VNACI/sankofa-connect-downloads/releases/download/android-build-111/Sankofa-Connect.apk
-          echo '2e63d72d7ea328360cd3155036cc7c36fbc48a7cd1628bb18fd928b293340cd0  build-111.apk' | sha256sum --check
-          for attempt in $(seq 1 24); do
-            asset=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=8" \
-              --jq '.[] | select(.tag_name == "android-test-45625793247-1" and .draft == true and .target_commitish == "bb33f86121b6fe6e96075a0e04afe68dfe980e97") | .assets[] | select(.name == "app-release.apk") | [.id, .digest] | @tsv')
-            if [[ -n "$asset" ]]; then
-              break
-            fi
-            sleep 10
-          done
-          read -r asset_id digest <<< "$asset"
-          test -n "$asset_id"
-          test -n "$digest"
-          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" > build-112.apk
-          printf '%s  %s\n' "${digest#sha256:}" build-112.apk | sha256sum --check
+          curl --fail --silent --show-error --location --retry 3 \
+            --output build-112.apk \
+            https://github.com/VNACI/sankofa-connect-downloads/releases/download/android-build-112/Echo-Android-112.apk
+          printf '%s\n' \
+            '2e63d72d7ea328360cd3155036cc7c36fbc48a7cd1628bb18fd928b293340cd0  build-111.apk' \
+            'fc83bd498e3d776a5478098d23afd8fd78fbc681e3cc8882b67130ad5f41c959  build-112.apk' | sha256sum --check
           sdkmanager --install 'build-tools;35.0.0'
           android_tools="$ANDROID_HOME/build-tools/35.0.0"
           for build in 111 112; do
