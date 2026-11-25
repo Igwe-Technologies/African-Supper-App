@@ -112,7 +112,7 @@ jobs:
           assert icons, "APK launcher icon was not resolved"
           with zipfile.ZipFile('build/app/outputs/flutter-apk/app-debug.apk') as apk:
               for density, path in icons:
-                  with Image.open(io.BytesIO(apk.read(path))) as icon, Image.open(brand['logo']) as logo:
+                  with Image.open(io.BytesIO(apk.read(path))) as icon, Image.open(brand['mark']) as logo:
                       expected = logo.resize(icon.size, Image.Resampling.LANCZOS).convert("RGB")
                       assert ImageChops.difference(icon.convert("RGB"), expected).getbbox() is None, path
           PYANDROID

@@ -231,21 +231,13 @@ class _LoginState extends State<LoginPage> {
                       child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const Center(child: EchoLogo(size: 210)),
-                            const SizedBox(height: 24),
-                            Text(EchoBrand.name,
-                                textAlign: TextAlign.center,
-                                style: Theme.of(c)
-                                    .textTheme
-                                    .headlineMedium
-                                    ?.copyWith(
-                                        color: AppColors.textPrimary,
-                                        fontWeight: FontWeight.w800)),
-                            const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 20),
+                            const Center(child: EchoLogo(size: 160, wordmark: true)),
+                            Padding(
+                                padding: const EdgeInsets.fromLTRB(8, 14, 8, 28),
                                 child: Text(
                                     EchoBrand.tagline,
-                                    textAlign: TextAlign.center)),
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(c).textTheme.bodyMedium?.copyWith(color: AppColors.textSecondary))),
                             if (mode == 'register')
                               Wrap(alignment: WrapAlignment.center, children: [
                                 TextButton(onPressed: () => go(c, const EchoPolicyPage(document: 'privacy', title: 'Privacy Policy')),

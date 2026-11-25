@@ -9,7 +9,7 @@ MOBILE = Path(__file__).resolve().parents[2] / "mobile"
 BRAND = json.loads((MOBILE / "assets/branding/echo.json").read_text())
 NAME = BRAND["name"]
 TAGLINE = BRAND["tagline"]
-LOGO = MOBILE / BRAND["logo"]
+MARK = MOBILE / BRAND["mark"]
 WORDS = BRAND["words"]
 
 

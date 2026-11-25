@@ -3,7 +3,8 @@
 abstract final class EchoBrand {
   static const name = "Echo";
   static const tagline = "Connecting Beyond Our Imaginary Boundaries.";
-  static const logo = "assets/branding/echo.png";
+  static const logo = "assets/branding/echo-lockup.webp";
+  static const mark = "assets/branding/echo-mark.webp";
 }
 
 abstract final class EchoWords {

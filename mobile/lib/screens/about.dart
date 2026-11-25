@@ -11,10 +11,9 @@ class AboutEchoPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Frame(title: 'About ${EchoBrand.name}',
     child: ListView(padding: const EdgeInsets.all(24), children: [
-      const Center(child: EchoLogo(size: 96)),
+      const Center(child: EchoLogo(size: 168, wordmark: true)),
       const SizedBox(height: 16),
-      Text(EchoBrand.name, textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineMedium),
-      const Text(EchoBrand.tagline, textAlign: TextAlign.center),
+      Text(EchoBrand.tagline, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium),
       const SizedBox(height: 24),
       const Text('Echo is a place to share your voice, find community and stay connected.'),
       for (final (document, title) in [('privacy', 'Privacy Policy'), ('terms', 'Terms and Conditions')])

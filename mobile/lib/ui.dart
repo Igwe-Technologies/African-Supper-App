@@ -61,7 +61,10 @@ class Frame extends StatelessWidget {
   final Widget? fab;
   @override
   Widget build(BuildContext c) => Scaffold(
-      appBar: AppBar(title: titleWidget ?? Text(title), actions: actions),
+      appBar: AppBar(
+        title: titleWidget ?? Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: actions,
+      ),
       body: SafeArea(
           child: Center(
               child: ConstrainedBox(
