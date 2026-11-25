@@ -148,7 +148,7 @@ class EchoUpgradeTests(APITestCase):
                     "-f",
                     "lavfi",
                     "-i",
-                    "color=blue:s=240x320:d=6:r=5",
+                    "color=blue:s=240x320:d=2.4:r=5",
                     "-pix_fmt",
                     "yuv420p",
                     str(raw),
@@ -159,7 +159,7 @@ class EchoUpgradeTests(APITestCase):
             with raw.open("rb") as source, video_export(source, watermark("creator")) as output:
                 rendered.write_bytes(output.read())
             frames = []
-            for seconds in ("1", "5"):
+            for seconds in ("0.2", "1.8"):
                 frame = root / f"{seconds}.png"
                 subprocess.run(
                     [
@@ -210,7 +210,6 @@ class EchoUpgradeTests(APITestCase):
                 return b"".join([chunk async for chunk in result.streaming_content])
 
             self.assertEqual(async_to_sync(contents)(), b"3456")
-            result.close()
             invalid = self.client.get(url, headers={"Range": "bytes=20-"})
             self.assertEqual(invalid.status_code, 416)
             self.assertEqual(invalid["Content-Range"], "bytes */10")

@@ -40,7 +40,7 @@ def photo_export(source, badge):
     output = io.BytesIO()
     with Image.open(source) as decoded:
         image = decoded.convert("RGBA")
-    width = max(1, int(image.width * 0.37))
+    width = max(1, int(min(image.width * 0.37, image.height * 0.7 * badge.width / badge.height)))
     stamp = badge.resize((width, max(1, round(width * badge.height / badge.width))), Image.Resampling.LANCZOS)
     margin = int(min(image.size) * 0.025)
     image.alpha_composite(stamp, (image.width - width - margin, max(0, image.height - stamp.height - margin)))
@@ -63,20 +63,23 @@ def video_export(source, badge):
                 shutil.copyfileobj(source, sink)
             probe = read_frames(str(raw))
             try:
-                frame_width, frame_height = next(probe)["size"]
+                metadata = next(probe)
             finally:
                 probe.close()
+            frame_width, frame_height = metadata["size"]
             width = max(
                 1, min(round(frame_width * 0.38), round(frame_height * 0.32 * badge.width / badge.height))
             )
             badge.resize(
                 (width, max(1, round(width * badge.height / badge.width))), Image.Resampling.LANCZOS
             ).save(artwork)
-            # Burn the badge into each frame, alternating between diagonally opposite corners.
+            # Short clips also show both positions when they have sufficient frames.
+            interval = max(0.05, min(4, metadata["duration"] / 2))
+            first_corner = f"lt(mod(t,{2 * interval:.3f}),{interval:.3f})"
             motion = (
                 "[0:v][1:v]overlay="
-                "x='if(lt(mod(t,8),4),W-w-W*0.025,W*0.025)':"
-                "y='if(lt(mod(t,8),4),H-h-H*0.025,H*0.025)'[out]"
+                f"x='if({first_corner},W-w-W*0.025,W*0.025)':"
+                f"y='if({first_corner},H-h-H*0.025,H*0.025)'[out]"
             )
             subprocess.run(
                 [
