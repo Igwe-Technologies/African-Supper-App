@@ -1,0 +1,97 @@
+name: Verify the signed Echo Android upgrade
+on:
+  push:
+    branches: [verify/echo-android-112]
+    paths: [.github/workflows/verify-echo-android-112.yml]
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    name: Android API ${{ matrix.api }} (${{ matrix.page_size }}-byte pages)
+    runs-on: ubuntu-latest
+    timeout-minutes: 17
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 29
+            image: system-images;android-29;google_apis;x86_64
+            page_size: 4096
+          - api: 35
+            image: system-images;android-35;google_apis_ps16k;x86_64
+            page_size: 16384
+    env:
+      PACKAGE_NAME: org.sankofa.sankofa_connect
+      EXPECTED_COMMIT: bb33f86121b6fe6e96075a0e04afe68dfe980e97
+    steps:
+      - name: Download and verify the two signed releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            --output build-111.apk \
+            https://github.com/VNACI/sankofa-connect-downloads/releases/download/android-build-111/Sankofa-Connect.apk
+          echo '2e63d72d7ea328360cd3155036cc7c36fbc48a7cd1628bb18fd928b293340cd0  build-111.apk' | sha256sum --check
+          for attempt in $(seq 1 24); do
+            asset=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=8" \
+              --jq '.[] | select(.tag_name == "android-test-45625793247-1" and .draft == true and .target_commitish == env.EXPECTED_COMMIT) | .assets[] | select(.name == "app-release.apk") | [.id, .digest] | @tsv')
+            if [[ -n "$asset" ]]; then
+              break
+            fi
+            sleep 10
+          done
+          read -r asset_id digest <<< "$asset"
+          test -n "$asset_id"
+          test -n "$digest"
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" > build-112.apk
+          printf '%s  %s\n' "${digest#sha256:}" build-112.apk | sha256sum --check
+          sdkmanager --install 'build-tools;35.0.0'
+          android_tools="$ANDROID_HOME/build-tools/35.0.0"
+          for build in 111 112; do
+            "$android_tools/aapt" dump badging "build-$build.apk" > "build-$build.badging"
+            grep -F "package: name='$PACKAGE_NAME' versionCode='$build'" "build-$build.badging"
+            "$android_tools/apksigner" verify --print-certs "build-$build.apk" | awk '/certificate SHA-256 digest:/{print $NF}' > "build-$build.cert"
+            test -s "build-$build.cert"
+            "$android_tools/zipalign" -c -P 16 4 "build-$build.apk"
+          done
+          diff -u build-111.cert build-112.cert
+          grep -F "application-label:'Echo'" build-112.badging
+          echo 'APK hashes, application ID, version, certificate and ZIP alignment verified.'
+      - name: Start Android and verify an in-place upgrade
+        env:
+          ANDROID_IMAGE: ${{ matrix.image }}
+          PAGE_BYTES: ${{ matrix.page_size }}
+        shell: bash
+        run: |
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          sdkmanager --install --channel=3 'emulator' 'platform-tools' "$ANDROID_IMAGE"
+          printf '%s\n' no | avdmanager create avd --force --name echo-test --package "$ANDROID_IMAGE"
+          "$ANDROID_HOME/emulator/emulator" -avd echo-test -no-window -no-audio \
+            -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          trap 'adb emu kill >/dev/null 2>&1 || true; tail -20 emulator.log' EXIT
+          timeout 180 adb wait-for-device
+          for attempt in $(seq 1 100); do
+            if [[ $(adb shell getprop sys.boot_completed | tr -d '\r') == 1 ]]; then
+              break
+            fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = "$PAGE_BYTES"
+          adb shell input keyevent 82
+          adb install --no-streaming build-111.apk
+          adb shell am start -W -n "$PACKAGE_NAME/.MainActivity" | grep -F 'Status: ok'
+          adb shell dumpsys package "$PACKAGE_NAME" > before.txt
+          grep -F 'versionCode=111' before.txt
+          adb install -r --no-streaming build-112.apk
+          adb shell dumpsys package "$PACKAGE_NAME" > after.txt
+          grep -F 'versionCode=112' after.txt
+          grep -F firstInstallTime before.txt > install-time.txt
+          test -s install-time.txt
+          grep -F firstInstallTime after.txt | diff -u install-time.txt -
+          adb shell am force-stop "$PACKAGE_NAME"
+          adb shell am start -W -n "$PACKAGE_NAME/.MainActivity" | grep -F 'Status: ok'
+          sleep 5
+          adb shell pidof "$PACKAGE_NAME"
+          echo "Build 111 upgraded to Echo build 112 and relaunched on $PAGE_BYTES-byte pages."
