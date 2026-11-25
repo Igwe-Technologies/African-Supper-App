@@ -343,8 +343,8 @@ class _ComposerState extends State<CommunityComposer> {
               subtitle: const Text('Exports credit you on the picture.'),
               value: allowPhotosDownload, onChanged: disabled ? null : (value) => setState(() => allowPhotosDownload = value)),
           if (!widget.story)
-            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Allow Echo Cards'),
-              subtitle: const Text('People who can view this Echo can export its original text with your name.'),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Allow text and card sharing'),
+              subtitle: const Text('People who can view this Echo can share its text or create a card with your name.'),
               value: allowCards, onChanged: disabled ? null : (value) => setState(() => allowCards = value)),
           if (widget.story) const Note('Your status is visible to this audience for 24 hours.'),
           if (error != null) Note(error!),

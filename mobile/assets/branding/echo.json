@@ -1,7 +1,8 @@
 {
   "name": "Echo",
   "tagline": "Connecting Beyond Our Imaginary Boundaries.",
-  "logo": "assets/branding/echo.png",
+  "logo": "assets/branding/echo-lockup.webp",
+  "mark": "assets/branding/echo-mark.webp",
   "colors": {
     "primary": "E0652D",
     "primaryDark": "B84F1F",

@@ -165,38 +165,71 @@ class _CommunityState extends State<CommunityPage> {
   ]);
 }
 
-Future<void> shareCommunityPost(BuildContext context, SankofaApi api, String id) async {
-  final selected = await showModalBottomSheet<String>(
+enum _EchoShareAction { text, card, shareLink, copyLink, chat }
+
+Future<void> shareCommunityPost(BuildContext context, SankofaApi api, Json post) async {
+  final id = post['id'] as String;
+  final canShareLink = post['audience'] != 'private';
+  final canShareWriting = canShareWrittenEcho(api, post);
+  final selected = await showModalBottomSheet<_EchoShareAction>(
     context: context,
-    builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
-      ListTile(title: const Text(EchoWords.copyEchoLink), leading: const Icon(Icons.copy_outlined),
-        onTap: () => Navigator.pop(c, 'copy')),
-      ListTile(title: const Text(EchoWords.shareEcho), leading: const Icon(Icons.link),
-        onTap: () => Navigator.pop(c, 'link')),
-      ListTile(title: const Text('Send in chat'), leading: const Icon(Icons.chat_outlined),
-        onTap: () => Navigator.pop(c, 'chat')),
-    ])),
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    constraints: const BoxConstraints(maxWidth: 560),
+    builder: (c) => SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: Text(EchoWords.shareEcho, style: Theme.of(c).textTheme.titleLarge)),
+          if (canShareWriting) ...[
+            ListTile(title: const Text('Share written text'), leading: const Icon(Icons.notes_rounded),
+              onTap: () => Navigator.pop(c, _EchoShareAction.text)),
+            ListTile(title: const Text('Share as Echo Card'), leading: const Icon(Icons.image_outlined),
+              subtitle: const Text('Create an image from the original text'),
+              onTap: () => Navigator.pop(c, _EchoShareAction.card)),
+          ],
+          if (canShareWriting && canShareLink) const Divider(height: 12),
+          if (canShareLink) ...[
+            ListTile(title: const Text('Share link'), leading: const Icon(Icons.link_rounded),
+              onTap: () => Navigator.pop(c, _EchoShareAction.shareLink)),
+            ListTile(title: const Text(EchoWords.copyEchoLink), leading: const Icon(Icons.copy_outlined),
+              onTap: () => Navigator.pop(c, _EchoShareAction.copyLink)),
+            ListTile(title: const Text('Send in chat'), leading: const Icon(Icons.chat_outlined),
+              onTap: () => Navigator.pop(c, _EchoShareAction.chat)),
+          ],
+        ]),
+      ),
+    ),
   );
   if (!context.mounted || selected == null) return;
   final url = postLink(api, id);
-  if (selected == 'copy') {
-    await Clipboard.setData(ClipboardData(text: url));
-    if (context.mounted) notice(context, 'Echo link copied.');
-  } else if (selected == 'chat') {
-    final contacts = await go<Set<String>>(context, ContactSelection(api: api));
-    if (!context.mounted || contacts == null || contacts.isEmpty) return;
-    final chat = obj(await api.request('messaging/conversations/', method: 'POST',
-      data: {'user_id': contacts.first}));
-    await api.request('messaging/conversations/${chat['id']}/messages/',
-      method: 'POST', data: {'body': url});
-    if (context.mounted) notice(context, 'Link sent. The original audience still applies.');
-  } else {
-    final box = context.findRenderObject() as RenderBox?;
-    final origin = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
-    final result = await Share.share(url, sharePositionOrigin: origin);
-    if (result.status == ShareResultStatus.dismissed) return;
+  switch (selected) {
+    case _EchoShareAction.card:
+      await go(context, EchoCardPage(api: api, id: id, link: canShareLink ? url : null,
+        openOriginal: (c) => go(c, PostDetailPage(api: api, id: id))));
+      return;
+    case _EchoShareAction.text:
+      final result = await shareWrittenEcho(context, api, id);
+      if (result == null || result.status == ShareResultStatus.dismissed) return;
+    case _EchoShareAction.copyLink:
+      await Clipboard.setData(ClipboardData(text: url));
+      if (context.mounted) notice(context, 'Echo link copied.');
+    case _EchoShareAction.chat:
+      final contacts = await go<Set<String>>(context, ContactSelection(api: api));
+      if (!context.mounted || contacts == null || contacts.isEmpty) return;
+      final chat = obj(await api.request('messaging/conversations/', method: 'POST',
+        data: {'user_id': contacts.first}));
+      await api.request('messaging/conversations/${chat['id']}/messages/',
+        method: 'POST', data: {'body': url});
+      if (context.mounted) notice(context, 'Link sent. The original audience still applies.');
+    case _EchoShareAction.shareLink:
+      final result = await Share.share(url, sharePositionOrigin: echoShareOrigin(context));
+      if (result.status == ShareResultStatus.dismissed) return;
   }
-  unawaited(recordPostActivity(api, id, 'share'));
+  if (canShareLink) unawaited(recordPostActivity(api, id, 'share'));
 }
 
 Future<void> recordStoryView(SankofaApi api, String id) async {
@@ -274,7 +307,7 @@ class _PostState extends State<PostCard> {
     await go(context, VideoFeedPage(
       api: widget.api,
       story: widget.story,
-      onShare: (context, post) => shareCommunityPost(context, widget.api, post['id'] as String),
+      onShare: (context, post) => shareCommunityPost(context, widget.api, post),
       onComments: (context, post) async {
         await go(context, CommentsPage(api: widget.api, post: post));
       },
@@ -316,8 +349,7 @@ class _PostState extends State<PostCard> {
     final audiences = widget.story ? storyAudiences : feedAudiences;
     final reposter = obj(p['reposted_by']);
     final media = rows(p['media']);
-    final canCard = !widget.story && (mine || p['allow_card_exports'] == true)
-        && '${p['body'] ?? ''}'.trim().isNotEmpty;
+    final canCard = !widget.story && canShareWrittenEcho(widget.api, p);
     final redistributor = reposter['user_id'] == widget.api.userId ? 'You' : personName(reposter);
     final label = media.isNotEmpty && media.every((item) => item['kind'] == 'video')
         ? 'video' : media.length == 1 && media.first['kind'] == 'photo' ? 'picture' : EchoWords.echo;
@@ -347,12 +379,12 @@ class _PostState extends State<PostCard> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(name,
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.bold)),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(c).textTheme.titleMedium),
                               Text(
                                   '${audiences[p['audience']]} · ${dateLabel(widget.story ? p['expires_at'] : p['created_at'])}',
-                                  style: const TextStyle(
-                                      fontSize: 11, color: Colors.black54))
+                                  style: Theme.of(c).textTheme.bodySmall)
                             ]))),
                 PopupMenuButton<String>(
                     onSelected: (v) async {
@@ -376,7 +408,7 @@ class _PostState extends State<PostCard> {
                         await go(c, PostInsightsPage(api: widget.api, id: id));
                       if (v == 'card' && c.mounted)
                         await go(c, EchoCardPage(api: widget.api, id: id,
-                          link: postLink(widget.api, id),
+                          link: p['audience'] == 'private' ? null : postLink(widget.api, id),
                           openOriginal: (context) => go(context, PostDetailPage(api: widget.api, id: id))));
                       if (v == 'original' && c.mounted) await openPost();
                     },
@@ -409,8 +441,8 @@ class _PostState extends State<PostCard> {
               if ('${p['body'] ?? ''}'.isNotEmpty)
                 Padding(padding: const EdgeInsets.symmetric(vertical: 12),
                   child: widget.detail
-                      ? SelectableText('${p['body']}')
-                      : InkWell(onTap: openPost, child: Text('${p['body']}'))),
+                      ? SelectableText('${p['body']}', style: Theme.of(c).textTheme.bodyLarge)
+                      : InkWell(onTap: openPost, child: Text('${p['body']}', style: Theme.of(c).textTheme.bodyLarge))),
               if (widget.story && mine)
                 TextButton.icon(
                   onPressed: () => go(c, StatusViewersPage(api: widget.api, id: id)),
@@ -453,8 +485,8 @@ class _PostState extends State<PostCard> {
                       onPressed: busy ? null : () => act('repost', reEchoed),
                       icon: const Icon(Icons.repeat_rounded),
                       label: Text(reEchoed ? EchoWords.undoReEcho : EchoWords.reEcho)),
-                  if (p['audience'] != 'private')
-                    TextButton.icon(onPressed: () => attempt(c, () => shareCommunityPost(c, widget.api, id)),
+                  if (p['audience'] != 'private' || canCard)
+                    TextButton.icon(onPressed: () => attempt(c, () => shareCommunityPost(c, widget.api, p)),
                       icon: const Icon(Icons.share_outlined), label: const Text('Share')),
                 ]),
               ],

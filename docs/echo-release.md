@@ -5,8 +5,8 @@
 Deploy the Django API before distributing the Echo client. The database changes
 add export permissions and an optional notification actor. They do not rename
 models, tables or keys, and existing permission values for video downloads are
-retained. Picture and Echo Card exports are opt-in. The creator can generate a
-card from their own written Echo.
+retained. Picture exports and sharing original text or Echo Cards are opt-in.
+Creators can share the text of their own Echoes directly or generate a card from it.
 
 ## Backend
 
@@ -56,7 +56,8 @@ card from their own written Echo.
   a ReEcho or a copied link.
 - With export access enabled, download a picture and video and verify the Echo
   mark and original creator's handle. Verify the mark changes corners in a
-  longer clip. Generate and share a long Echo Card set. Check the avatar,
+  longer clip. From Share, send the original writing as text and then generate and
+  share a long Echo Card set. Check the avatar,
   original author, text order, page numbers and optional date. Turn export
   access off and confirm the server denies new copies.
 - Reopen recently cached public material with connectivity disabled and test a

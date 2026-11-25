@@ -10,7 +10,7 @@ from django.http import FileResponse, Http404
 from PIL import Image, ImageDraw, ImageFont
 from rest_framework.exceptions import ValidationError
 
-from apps.core.branding import BRAND, LOGO, NAME
+from apps.core.branding import BRAND, MARK, NAME
 
 
 def watermark(username):
@@ -28,7 +28,7 @@ def watermark(username):
     badge = Image.new("RGBA", (width, 116))
     drawer = ImageDraw.Draw(badge)
     drawer.rounded_rectangle((0, 0, width - 1, 115), radius=20, fill=background + "ED")
-    with Image.open(LOGO) as source:
+    with Image.open(MARK) as source:
         icon = source.convert("RGBA").resize((84, 84), Image.Resampling.LANCZOS)
         badge.alpha_composite(icon, (16, 16))
     drawer.text((112, 35), NAME, fill="white", font=title, anchor="lm")

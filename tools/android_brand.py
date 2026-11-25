@@ -91,5 +91,5 @@ def web(source):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", choices=["android", "ios", "web"], default="android")
-    with Image.open(root / brand["logo"]) as image:
+    with Image.open(root / brand["mark"]) as image:
         {"android": android, "ios": ios, "web": web}[parser.parse_args().platform](image)
