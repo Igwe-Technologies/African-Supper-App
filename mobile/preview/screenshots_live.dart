@@ -75,7 +75,7 @@ void main() {
       matching: find.byType(PostCard),
     );
     expect(post, findsOneWidget);
-    final share = find.descendant(of: post, matching: find.widgetWithText(TextButton, 'Share'));
+    final share = find.descendant(of: post, matching: find.text('Share'));
     await tester.ensureVisible(share);
     await tester.tap(share);
     await settle();
