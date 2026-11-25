@@ -88,5 +88,7 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
     api.dispose();
+    // Let the test clock complete the WebSocket close handshake timeout.
+    await tester.pump(const Duration(seconds: 5));
   });
 }

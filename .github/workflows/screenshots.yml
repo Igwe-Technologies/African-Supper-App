@@ -42,7 +42,21 @@ jobs:
       - run: flutter pub get
         working-directory: mobile
       - name: Capture actual Flutter interfaces and verify API writes
-        run: flutter test preview/screenshots_live.dart --reporter expanded
+        run: |
+          tester="$FLUTTER_ROOT/bin/cache/artifacts/engine/linux-x64/flutter_tester"
+          mv "$tester" "$tester.visual"
+          trap 'mv -f "$tester.visual" "$tester"' EXIT
+          cat > "$tester" <<'SHELL'
+          #!/usr/bin/env bash
+          args=()
+          for arg in "$@"; do
+            case "$arg" in --use-test-fonts|--disable-asset-fonts) ;; *) args+=("$arg") ;; esac
+          done
+          unset FONTCONFIG_FILE
+          exec "$(dirname "$0")/flutter_tester.visual" "${args[@]}"
+          SHELL
+          chmod +x "$tester"
+          flutter test preview/screenshots_live.dart --reporter expanded
         working-directory: mobile
       - name: Export screenshot bytes for review
         if: always()
