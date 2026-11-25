@@ -21,7 +21,7 @@ def android(source):
         source.resize((size, size), Image.Resampling.LANCZOS).save(target)
     launcher = f"""<?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="#{brand['colors']['background']}" />
+    <item><shape><solid android:color="#{brand['colors']['background']}" /></shape></item>
     <item><bitmap android:gravity="center" android:src="@mipmap/ic_launcher" /></item>
 </layer-list>
 """
