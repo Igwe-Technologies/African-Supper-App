@@ -22,7 +22,6 @@ jobs:
             page_size: 16384
     env:
       PACKAGE_NAME: org.sankofa.sankofa_connect
-      EXPECTED_COMMIT: bb33f86121b6fe6e96075a0e04afe68dfe980e97
     steps:
       - name: Download and verify the two signed releases
         env:
@@ -35,7 +34,7 @@ jobs:
           echo '2e63d72d7ea328360cd3155036cc7c36fbc48a7cd1628bb18fd928b293340cd0  build-111.apk' | sha256sum --check
           for attempt in $(seq 1 24); do
             asset=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=8" \
-              --jq '.[] | select(.tag_name == "android-test-45625793247-1" and .draft == true and .target_commitish == env.EXPECTED_COMMIT) | .assets[] | select(.name == "app-release.apk") | [.id, .digest] | @tsv')
+              --jq '.[] | select(.tag_name == "android-test-45625793247-1" and .draft == true and .target_commitish == "bb33f86121b6fe6e96075a0e04afe68dfe980e97") | .assets[] | select(.name == "app-release.apk") | [.id, .digest] | @tsv')
             if [[ -n "$asset" ]]; then
               break
             fi
