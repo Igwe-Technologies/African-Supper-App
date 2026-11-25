@@ -8,7 +8,7 @@ permissions:
 jobs:
   upgrade:
     name: Android API ${{ matrix.api }} (${{ matrix.page_size }}-byte pages)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 17
     strategy:
       fail-fast: false
@@ -23,6 +23,14 @@ jobs:
     env:
       PACKAGE_NAME: org.sankofa.sankofa_connect
     steps:
+      - name: Locate the Android SDK
+        shell: bash
+        run: |
+          sdk_root="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          manager=$(find "$sdk_root/cmdline-tools" -name sdkmanager -type f -print -quit)
+          test -x "$manager"
+          printf 'ANDROID_HOME=%s\n' "$sdk_root" >> "$GITHUB_ENV"
+          printf '%s\n' "$(dirname "$manager")" "$sdk_root/platform-tools" "$sdk_root/emulator" >> "$GITHUB_PATH"
       - name: Download and verify the two signed releases
         shell: bash
         run: |
