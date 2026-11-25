@@ -62,7 +62,7 @@ jobs:
         shell: bash
         run: |
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
-          sdkmanager --install --channel=3 'emulator' 'platform-tools' "$ANDROID_IMAGE"
+          sdkmanager --install 'emulator' 'platform-tools' "$ANDROID_IMAGE"
           printf '%s\n' no | avdmanager create avd --force --name echo-test --package "$ANDROID_IMAGE"
           "$ANDROID_HOME/emulator/emulator" -avd echo-test -no-window -no-audio \
             -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
