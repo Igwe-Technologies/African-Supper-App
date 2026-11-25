@@ -188,6 +188,8 @@ class _InboxState extends State<NotificationsPage> {
         case 'group':
           page = ChatPage(api: api, id: id, title: target['title'], group: type == 'group',
             focusedMessage: target['message_id'] as String?);
+        case 'post':
+          page = PostDetailPage(api: api, id: id);
         case 'story':
           page = PostDetailPage(api: api, id: id, story: true);
         case 'order':
@@ -238,6 +240,7 @@ class _InboxState extends State<NotificationsPage> {
     'group_chat' => Icons.groups_outlined,
     'reminder' => Icons.alarm_outlined,
     'story_reaction' => Icons.favorite_outline,
+    'repost' || 'repost_milestone' => Icons.repeat_rounded,
     'order' || 'rating' || 'marketplace_appeal' => Icons.storefront_outlined,
     _ => Icons.notifications_outlined,
   };

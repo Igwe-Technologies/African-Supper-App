@@ -21,7 +21,7 @@ class _FamilyState extends State<FamilyPage> {
     })],
     child: PageList(key: list, api: widget.api, path: 'family/',
       empty: 'No family links', hint: 'Family linking requires both accounts to agree.',
-      header: const Note('Controls apply only inside Sankofa Connect. Guardians cannot read private chats through this feature. Either person can decline or end a link. This is not a device-wide parental lock.'),
+      header: const Note('Controls apply only inside ${EchoBrand.name}. Guardians cannot read private chats through this feature. Either person can decline or end a link. This is not a device-wide parental lock.'),
       tile: (r, reload) {
         final guardian = r['guardian'] == widget.api.userId;
         return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [

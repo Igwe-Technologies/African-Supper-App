@@ -195,7 +195,7 @@ def media_data(media, downloads_allowed=False):
         "duration_seconds": media.duration_seconds,
         "path": path,
         "cover_path": f"{path}cover/" if media.cover else None,
-        "download_path": f"{path}download/" if downloads_allowed and media.kind == "video" else None,
+        "download_path": f"{path}download/" if downloads_allowed else None,
     }
 
 
@@ -270,6 +270,8 @@ class ContentMediaUploadView(APIView):
                 except (ValueError, OSError):
                     raise ValidationError({"file": "Choose a valid JPEG, PNG, WebP or GIF image."}) from None
                 media.file.save("photo.jpg", photo, save=False)
+                photo.seek(0)
+                media.cover.save("preview.jpg", clean_photo(photo, max_dimension=640), save=False)
             else:
                 clean_video(
                     data["file"],
@@ -298,6 +300,12 @@ class ContentMediaView(APIView):
             get_object_or_404(visible_stories(request.user), pk=obj.story_id)
         elif obj.owner_id != request.user.id or obj.created_at < timezone.now() - STAGING_AGE:
             get_object_or_404(ContentMedia.objects.none(), pk=media_id)
+        if not cover and obj.kind == "video" and request.headers.get("Range"):
+            from apps.social.playback import video_range
+
+            if not obj.file:
+                raise Http404
+            return video_range(obj.file, request.headers["Range"])
         return media_response(obj, cover)
 
     @transaction.atomic
@@ -309,15 +317,26 @@ class ContentMediaView(APIView):
 class ContentMediaDownloadView(APIView):
     def get(self, request, media_id):
         # Evaluate the latest permission and audience together on each save.
-        published_posts = visible_posts(request.user).filter(allow_video_downloads=True)
-        published_stories = visible_stories(request.user).filter(allow_video_downloads=True)
-        media = get_object_or_404(
-            ContentMedia.objects.filter(kind="video").filter(
-                Q(post__in=published_posts) | Q(story__in=published_stories)
-            ),
-            pk=media_id,
+        from apps.social.exports import export_response
+
+        posts = visible_posts(request.user)
+        stories = visible_stories(request.user)
+        access = Q(kind="video") & (
+            Q(post__in=posts.filter(allow_video_downloads=True))
+            | Q(story__in=stories.filter(allow_video_downloads=True))
         )
-        return media_response(media, attachment=True)
+        access |= Q(kind="photo") & (
+            Q(post__in=posts.filter(allow_photo_downloads=True))
+            | Q(story__in=stories.filter(allow_photo_downloads=True))
+        )
+        media = get_object_or_404(
+            ContentMedia.objects.select_related("owner__profile").filter(access), pk=media_id
+        )
+        response = export_response(media)
+        if not ContentMedia.objects.filter(access, pk=media.pk).exists():
+            response.close()
+            raise Http404
+        return response
 
 
 def media_response(obj, cover=False, *, attachment=False):
@@ -334,6 +353,8 @@ def media_response(obj, cover=False, *, attachment=False):
         )
     except FileNotFoundError:
         raise Http404 from None
+    if not cover and obj.kind == "video":
+        response["Accept-Ranges"] = "bytes"
     response["Cache-Control"] = "private, no-store"
     response["X-Content-Type-Options"] = "nosniff"
     return response

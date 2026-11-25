@@ -7,6 +7,9 @@ from apps.core.models import BaseModel
 class Notification(BaseModel):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     kind = models.CharField(max_length=32)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
     text = models.CharField(max_length=300)
     read_at = models.DateTimeField(null=True, blank=True)
     target_type = models.CharField(max_length=20, blank=True)

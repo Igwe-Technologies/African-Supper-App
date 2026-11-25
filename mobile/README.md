@@ -1,4 +1,6 @@
-# Sankofa Connect frontend
+# Echo frontend
+
+**Connecting Beyond Our Imaginary Boundaries.**
 
 Flutter 3.24.5 / Dart 3.5 client for the Django API. The generic placeholder list has been replaced with feature-specific screens. No demo accounts, fabricated balances or mock production data are included.
 
@@ -6,7 +8,7 @@ Flutter 3.24.5 / Dart 3.5 client for the Django API. The generic placeholder lis
 
 - Phone/email password and OTP login, SMS registration, password reset and reactivation.
 - Conversations, direct chat, WebSocket updates/typing with polling fallback, earlier-message pagination, replies, edits, forwarding, reactions, read receipts and deletion. File-picker attachments and authenticated image preview / explicit export of other file types.
-- Posts and text stories with explicit audience controls, likes, comments and reporting. Stories expire after 24 hours; the backend does not yet support story media.
+- Echoes support writing, pictures and video in the same publication. ReEchoes reference the original and preserve audience rules. Picture galleries, creator-authorized watermarked exports and Echo Cards are connected to the backend. Status updates expire after 24 hours.
 - Text/area search and nearest-first results from optional approximate public trading coordinates. Listings, draft/published visibility, stock/price/currency editing, order requests, seller acceptance, buyer receipt confirmation and cancellation. Order submission keeps its idempotency key on retries. No checkout payment is claimed.
 - Business profiles, group creation/rename/delete, invitations, membership management and text group messages.
 - Date/time reminder editor, reminder management, notification inbox and read state. Reminders use UTC over the API and local time on screen. Private chat/message/group/listing links, long-press actions, quick times, completion and rescheduling are supported. Android push registration and a server delivery queue are implemented but disabled until Firebase and the server jobs are configured; see [phone testing](../docs/reminders-and-phone-testing.md).
@@ -21,12 +23,16 @@ Flutter 3.24.5 / Dart 3.5 client for the Django API. The generic placeholder lis
 cd mobile
 flutter pub get
 flutter create --platforms=android,ios,web --org=org.sankofa --project-name=sankofa_connect .
+# From the repository root, with Pillow installed, apply each generated platform:
+# python tools/android_brand.py --platform android
+# python tools/android_brand.py --platform ios
+# python tools/android_brand.py --platform web
 flutter analyze --no-fatal-infos
 flutter test
 flutter run --dart-define=API_BASE_URL=https://YOUR-SERVER/api/v1/
 ```
 
-`API_BASE_URL` must include the API prefix and use HTTPS in release builds. There is deliberately no hard-coded live URL. The owner chose to configure it later. Debug localhost, 127.0.0.1 and Android emulator 10.0.2.2 may use HTTP; enable cleartext only in the Android debug manifest if needed. WebSocket connections use the same server origin at `/ws/messaging/`.
+`API_BASE_URL` must include the API prefix and use HTTPS in release builds. There is deliberately no hard-coded live URL. The owner chose to configure it later. Debug localhost, 127.0.0.1 and Android emulator 10.0.2.2 may use HTTP; enable cleartext only in the Android debug manifest if needed. WebSocket connections use the same server origin at `/ws/messaging/` and `/ws/notifications/`.
 
 For web, host the compiled app on the same origin as the API, or configure the backend's exact CORS allowlist for the frontend origin. Do not enable wildcard authenticated CORS. Proxy `/api/v1/` to Django and `/ws/messaging/` to ASGI, with WebSocket upgrade headers. Remove or redact query strings from proxy/access logs because the existing socket protocol uses short-lived access tokens during its handshake.
 
@@ -39,6 +45,15 @@ No offline service worker is enabled. Serve the web shell with `Cache-Control: n
 
 ## Privacy and verification
 
-The app stores only its refresh token and device ID in platform secure storage, scoped to the API server. Access tokens and private responses remain memory-only. Startup restores the saved session before showing the home screen. Temporary network failures show a retry screen and preserve the saved credential. Logout and rejected/revoked sessions delete it. Each successful refresh rotates and saves the new token. The backend expires unused refresh tokens after 30 days, so longer inactivity requires sign-in again. Passwords are never saved. Android backup is disabled. No analytics or advertising SDKs are included. API pagination and private downloads reject cross-origin URLs and redirects before credentials can leave the configured server. Revoked sessions return to sign-in and clear the image cache. Saving/sharing a file is an explicit user action that makes a copy outside the app.
+The app stores refresh credentials and a minimal account snapshot in platform
+secure storage. Native devices can open locally saved chats while reconnecting.
+Public Echoes are eligible for a bounded, 24-hour on-device feed cache. Restricted
+Echoes and statuses require server access. External exports always check
+authorization online. Local Echo Drafts and opened chat files use app-private
+storage. Signing out clears this app's local account storage. Passwords are never
+saved. Web builds do not persist media offline. Access tokens remain in memory.
+Use the same API base URL across upgrades to preserve session storage scope.
 
 CI runs Dart formatting, Flutter analysis, client/widget tests a release web compilation and an Android debug APK build. The downloadable CI artifacts have no server URL and are not deployments. The Android artifact is debug-signed for verification, not a store release. Backend contract tests cover privacy-masked identities, group member access and permission/capability flags. Native device behavior, file sharing, real OTP delivery, production WebSockets/proxies and accessibility still need staging/device verification. Native iOS signing and App Store/Play Store publication are not performed.
+
+See [Echo deployment and acceptance checks](../docs/echo-release.md) for the production rollout.

@@ -1,29 +1,32 @@
 import 'package:flutter/material.dart';
+import 'echo_brand.g.dart';
 
-/// Exact palette recovered from the user's uploaded source archives.
+export 'echo_brand.g.dart';
+
+/// Color roles from the shared Echo palette.
 class AppColors {
   AppColors._();
-  static const primary = Color(0xFFE0652D);
-  static const primaryDark = Color(0xFFB84F1F);
-  static const secondary = Color(0xFF1E7A5F);
-  static const gold = Color(0xFFE8B33D);
-  static const background = Color(0xFFFAF7F2);
-  static const surface = Colors.white;
-  static const textPrimary = Color(0xFF221A16);
-  static const textSecondary = Color(0xFF6E6259);
-  static const danger = Color(0xFFCC3333);
+  static const primary = Color(EchoPalette.primary);
+  static const primaryDark = Color(EchoPalette.primaryDark);
+  static const secondary = Color(EchoPalette.secondary);
+  static const gold = Color(EchoPalette.gold);
+  static const background = Color(EchoPalette.background);
+  static const surface = Color(EchoPalette.surface);
+  static const textPrimary = Color(EchoPalette.textPrimary);
+  static const textSecondary = Color(EchoPalette.textSecondary);
+  static const danger = Color(EchoPalette.danger);
 }
 
-class SankofaLogo extends StatelessWidget {
-  const SankofaLogo({super.key, this.size = 48});
+class EchoLogo extends StatelessWidget {
+  const EchoLogo({super.key, this.size = 48});
   final double size;
   @override
   Widget build(BuildContext context) => Image.asset(
-        'assets/branding/sankofa-connect.png',
+        EchoBrand.logo,
         width: size,
         height: size,
         fit: BoxFit.contain,
-        semanticLabel: 'Sankofa Connect — People, Communities, Opportunities',
+        semanticLabel: '${EchoBrand.name}. ${EchoBrand.tagline}',
       );
 }
 

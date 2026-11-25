@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'session_store.dart';
+import 'echo_brand.g.dart';
 import 'storage/local_files.dart';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
@@ -43,6 +44,8 @@ class SankofaApi extends ChangeNotifier {
   Future<void>? _restoring;
   final _downloads = <String, Future<Uint8List>>{};
   Future<void> _downloadIndexQueue = Future.value();
+  Future<void> _feedWrites = Future.value();
+  static const feedMaxAge = Duration(hours: 24);
   final inboxChanges = StreamController<void>.broadcast();
   bool get canOpenOffline => _offlineKey != null && me['id'] is String;
   String get _snapshotKey => '$_storageKey.offline';
@@ -163,7 +166,7 @@ class SankofaApi extends ChangeNotifier {
   String get userId => '${me['id'] ?? ''}';
   Json get device => {
         'device_id': deviceId,
-        'device_name': 'Sankofa Connect',
+        'device_name': EchoBrand.name,
         'platform': kIsWeb
             ? 'web'
             : defaultTargetPlatform == TargetPlatform.iOS
@@ -277,7 +280,7 @@ class SankofaApi extends ChangeNotifier {
         } catch (_) {}
         throw ApiException(
             data == null
-                ? 'Sankofa Connect is temporarily unavailable. Try again shortly.'
+                ? '${EchoBrand.name} is temporarily unavailable. Try again shortly.'
                 : errorText(data),
             response.statusCode);
       }
@@ -285,9 +288,9 @@ class SankofaApi extends ChangeNotifier {
     } on ApiException {
       rethrow;
     } on TimeoutException {
-      throw ApiConnectionException('Sankofa Connect took too long to respond. Try again in a moment.');
+      throw ApiConnectionException('${EchoBrand.name} took too long to respond. Try again in a moment.');
     } on http.ClientException {
-      throw ApiConnectionException('Sankofa Connect could not be reached. Try again in a moment.');
+      throw ApiConnectionException('${EchoBrand.name} could not be reached. Try again in a moment.');
     } catch (_) {
       throw ApiException('Could not complete the request. Try again in a moment.');
     }
@@ -464,7 +467,7 @@ class SankofaApi extends ChangeNotifier {
   Future<Uri> messagingSocket() async => socketAddress('messaging');
 
   Uri socketAddress(String service) {
-    if (!signedIn) throw ApiConnectionException('Connecting to Sankofa Connect.');
+    if (!signedIn) throw ApiConnectionException('Connecting to ${EchoBrand.name}.');
 
     final base = resolve('');
     return base.replace(
@@ -474,31 +477,110 @@ class SankofaApi extends ChangeNotifier {
         fragment: '');
   }
 
-  Future<Uint8List> download(String path) async =>
-      (await _send(path, (uri) => http.Request('GET', uri))).bodyBytes;
-  Future<Uint8List?> localList(String path) async {
+  Future<Uint8List> download(String path, {Duration timeout = const Duration(seconds: 45)}) async =>
+      (await _send(path, (uri) => http.Request('GET', uri), requestTimeout: timeout)).bodyBytes;
+  /// Only public Echo media is eligible for temporary offline access.
+  /// Downloadable copies always use [download] and a fresh authorization check.
+  Future<Uint8List?> savedCommunityMedia(String path) async {
+    final local = _local;
+    final result = await local?.read('feed', resolve(path).toString(), maxAge: feedMaxAge)
+      .catchError((Object _) => null);
+    return identical(local, _local) ? result : null;
+  }
+
+  ({Uri uri, Map<String, String> headers}) playbackAddress(String path) {
+    if (!signedIn) throw ApiConnectionException('Reconnect to play this video.');
+    return (uri: resolve(path), headers: {'Authorization': 'Bearer $_access'});
+  }
+
+  Future<Uint8List> communityMedia(String path, {required bool public}) async {
+    final local = _local;
+    if (local == null || !public) return download(path);
+    final key = resolve(path).toString();
+    final cached = await local.read('feed', key, maxAge: feedMaxAge).catchError((Object _) => null);
+    if (!identical(_local, local)) throw ApiException('Your session ended.');
+    if (cached != null) return cached;
+    final data = await download(path);
+    if (!identical(_local, local)) throw ApiException('Your session ended.');
+    _feedWrites = _feedWrites.then((_) async {
+      if (!identical(_local, local)) return;
+      await local.write('feed', key, data);
+      await local.trimFeed(bytes: 64 * 1024 * 1024, maxAge: feedMaxAge);
+    }).catchError((Object _) {});
+    return data;
+  }
+
+  Future<void> keepPublicVideoOffline(String path) async {
+    await communityMedia(path, public: true);
+    await _feedWrites;
+    if (await savedCommunityMedia(path) == null) {
+      throw ApiException('Could not save this video on your device.');
+    }
+  }
+
+  Future<Uint8List?> localList(String path, {bool publicOnly = false}) async {
     if (!canOpenOffline || !enableOffline) return null;
     try {
-      return await _local?.read('history', resolve(path).toString());
+      return await _local?.read(publicOnly ? 'feed' : 'history', resolve(path).toString(),
+        maxAge: publicOnly ? feedMaxAge : null);
     } catch (_) {
       return null;
     }
   }
 
-  Future<void> saveLocalList(String path, dynamic data) async {
+  Future<void> saveLocalList(String path, dynamic data, {bool publicOnly = false}) async {
     if (!canOpenOffline || !enableOffline) return;
     try {
-      await _local?.write('history', resolve(path).toString(), utf8.encode(jsonEncode(data)));
+      await _local?.write(publicOnly ? 'feed' : 'history', resolve(path).toString(), utf8.encode(jsonEncode(data)));
     } catch (_) {
       // Full or unavailable phone storage does not interrupt chat sync.
     }
   }
 
-  Future<void> removeLocalList(String path) async {
+  Future<void> removeLocalList(String path, {bool publicOnly = false}) async {
     if (!canOpenOffline || !enableOffline) return;
     try {
-      await _local?.remove('history', resolve(path).toString());
+      await _local?.remove(publicOnly ? 'feed' : 'history', resolve(path).toString());
     } catch (_) {}
+  }
+
+  bool get canSaveEchoDrafts => _local != null && !kIsWeb;
+
+  Future<List<Json>> echoDrafts() async {
+    final bytes = await _local?.read('drafts', 'index');
+    return bytes == null ? [] : rows(jsonDecode(utf8.decode(bytes)));
+  }
+
+  Future<Json> readEchoDraft(String id) async {
+    final local = _local;
+    final bytes = await local?.read('drafts', id);
+    if (bytes == null || !identical(local, _local)) throw ApiException('Echo draft unavailable.');
+    return obj(jsonDecode(utf8.decode(bytes)));
+  }
+
+  Future<void> saveEchoDraft(String id, Json draft) async {
+    final local = _local;
+    if (!canSaveEchoDrafts || local == null) throw ApiException('Draft storage is unavailable.');
+    final entries = await echoDrafts();
+    if (!identical(local, _local)) throw ApiException('Your session ended.');
+    if (entries.length >= 10 && !entries.any((item) => item['id'] == id)) {
+      throw ApiException('You can keep up to ten Echo drafts on this device.');
+    }
+    await local.write('drafts', id, utf8.encode(jsonEncode({...draft, 'id': id})));
+    await local.write('drafts', 'index', utf8.encode(jsonEncode([
+      {'id': id, 'body': draft['body'], 'updated_at': DateTime.now().toIso8601String()},
+      ...entries.where((item) => item['id'] != id),
+    ])));
+  }
+
+  Future<void> deleteEchoDraft(String id) async {
+    final local = _local;
+    if (local == null) return;
+    final entries = await echoDrafts();
+    if (!identical(local, _local)) return;
+    await local.write('drafts', 'index',
+      utf8.encode(jsonEncode(entries.where((entry) => entry['id'] != id).toList())));
+    await local.remove('drafts', id);
   }
 
   Future<Uint8List> downloadChatAttachment(String path, {Json? attachment}) async {

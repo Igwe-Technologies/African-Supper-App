@@ -611,7 +611,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
               if (postId != null)
                 TextButton.icon(
                   onPressed: () => go(context, PostDetailPage(api: widget.api, id: postId)),
-                  icon: const Icon(Icons.link), label: const Text('Open shared post')),
+                  icon: const Icon(Icons.link), label: const Text('Open shared Echo')),
               Row(mainAxisSize: MainAxisSize.min, children: [
                 Flexible(
                     child: Text(
@@ -876,7 +876,7 @@ class _AttachmentState extends State<AttachmentPage> {
         if (mime.startsWith('video/'))
           OutlinedButton.icon(icon: const Icon(Icons.play_circle_outline), label: const Text('Play video'),
             onPressed: () => go(c, ClipPage(load: () => widget.api.downloadChatAttachment(url, attachment: widget.attachment)))),
-        const Note('Opened attachments are kept in Sankofa Connect for offline access on this phone.'),
+        const Note('Opened attachments are kept in ${EchoBrand.name} for offline access on this phone.'),
         FilledButton.icon(
             onPressed: busy
                 ? null

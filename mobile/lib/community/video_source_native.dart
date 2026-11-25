@@ -6,7 +6,10 @@ import 'package:video_player/video_player.dart';
 class VideoSource {
   VideoSource(this.controller, this.directory);
   final VideoPlayerController controller;
-  final Directory directory;
+  final Directory? directory;
+
+  static VideoSource stream(Uri uri, Map<String, String> headers) =>
+      VideoSource(VideoPlayerController.networkUrl(uri, httpHeaders: headers), null);
 
   static Future<VideoSource> fromBytes(Uint8List bytes) async {
     final directory = await Directory.systemTemp.createTemp('sankofa-video-');
@@ -21,6 +24,6 @@ class VideoSource {
 
   Future<void> dispose() async {
     await controller.dispose();
-    await directory.delete(recursive: true);
+    await directory?.delete(recursive: true);
   }
 }

@@ -10,6 +10,7 @@ from django.urls import include, path
 
 from apps.administration import dashboard
 from apps.administration.signin import staff_sign_in
+from apps.core.branding import policy_page
 from apps.groups.invites import invite_landing
 from apps.social.views import shared_post
 
@@ -42,7 +43,10 @@ urlpatterns = [
         {"cover": True},
         name="staff_case_cover",
     ),
+    path("privacy/", policy_page, {"document": "privacy"}, name="echo_privacy"),
+    path("terms/", policy_page, {"document": "terms"}, name="echo_terms"),
     path("community/posts/<uuid:post_id>/", shared_post, name="shared_post"),
+    path("community/echoes/<uuid:post_id>/", shared_post, name="shared_echo"),
     path("groups/join/", invite_landing, name="group_invite_landing"),
     path(
         "api/v1/profiles/<uuid:user_id>/avatar/",

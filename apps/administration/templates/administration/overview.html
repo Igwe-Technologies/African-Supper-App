@@ -1,19 +1,19 @@
 {% extends "administration/base.html" %}
-{% block title %}Overview · Sankofa Connect{% endblock %}
+{% block title %}Overview · {{ brand_name }}{% endblock %}
 {% block content %}
 <h1>Community overview</h1>
 <p><a href="?days=7">Last 7 days</a> · <a href="?days=30">Last 30 days</a></p>
 <div class="grid">
   <div class="card">Signups in {{ days }} days<strong>{{ metrics.signups }}</strong></div>
   <div class="card">Community visitors<strong>{{ metrics.engaged_users }}</strong></div>
-  <div class="card">Total posts<strong>{{ metrics.posts }}</strong></div>
+  <div class="card">Total Echoes<strong>{{ metrics.posts }}</strong></div>
   <div class="card">Live stories<strong>{{ metrics.stories }}</strong></div>
   <div class="card">Open reports<strong>{{ metrics.open_reports }}</strong></div>
 </div>
 <h2>Daily activity</h2>
-<p class="muted">Community visitors are signed-in accounts that opened the feed, published content, or recorded a post interaction in this period.</p>
+<p class="muted">Community visitors are signed-in accounts that opened the feed, published content, or recorded an Echo interaction in this period.</p>
 <div class="table"><table><thead>
-<tr><th>Date</th><th>Signups</th><th>Community visitors</th><th>Posts</th><th>Stories</th><th>Reports</th></tr>
+<tr><th>Date</th><th>Signups</th><th>Community visitors</th><th>Echoes</th><th>Stories</th><th>Reports</th></tr>
 </thead><tbody>
 {% for day in metrics.trends %}
 <tr><td>{{ day.day|date:"M j, Y" }}</td><td>{{ day.signups }}</td><td>{{ day.active }}</td><td>{{ day.posts }}</td><td>{{ day.stories }}</td><td>{{ day.reports }}</td></tr>

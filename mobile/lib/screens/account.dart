@@ -13,6 +13,8 @@ import 'organizer.dart';
 import 'wallet.dart';
 import 'staff.dart';
 import 'family.dart';
+import 'about.dart';
+import '../community/drafts.dart';
 
 class AccountPage extends StatefulWidget {
   const AccountPage({super.key, required this.api});
@@ -77,6 +79,9 @@ class _AccountState extends State<AccountPage> {
           const LinearProgressIndicator(),
         link(Icons.family_restroom, 'Family safety', FamilyPage(api: widget.api)),
         link(Icons.lock_outline, 'Privacy', PrivacyPage(api: widget.api)),
+        link(Icons.info_outline, 'About ${EchoBrand.name}', const AboutEchoPage()),
+        if (widget.api.canSaveEchoDrafts)
+          link(Icons.edit_note, EchoWords.echoDrafts, EchoDraftsPage(api: widget.api)),
         link(Icons.download_outlined, 'Chat downloads', DownloadedAttachmentsPage(api: widget.api)),
         link(
             Icons.contacts_outlined, 'Contacts', ContactsPage(api: widget.api)),
@@ -645,12 +650,12 @@ class _ExportState extends State<ExportPage> {
       title: 'Export your data',
       child: ListView(padding: const EdgeInsets.all(24), children: [
         const Note(
-            'This export includes your profile, posts, sent message text, or contacts. It is not a complete archive of every product or attachment. Saved files are outside Sankofa’s protection.'),
+            'This export includes your profile, Echoes, sent message text, or contacts. It is not a complete archive of every product or attachment. Saved files are outside Echo’s protection.'),
         DropdownButtonFormField<String>(
             value: resource,
             items: const [
               DropdownMenuItem(value: 'profile', child: Text('Profile')),
-              DropdownMenuItem(value: 'posts', child: Text('Your posts')),
+              DropdownMenuItem(value: 'posts', child: Text('Your Echoes')),
               DropdownMenuItem(
                   value: 'sent_messages', child: Text('Sent message text')),
               DropdownMenuItem(value: 'contacts', child: Text('Contacts'))

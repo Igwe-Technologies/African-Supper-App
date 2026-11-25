@@ -1,11 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
 import '../api.dart';
 import '../ui.dart';
 import 'clip.dart';
 import 'save_video.dart';
+import 'gallery.dart';
+import 'echo_updates.dart';
+import 'video_source.dart';
+import 'package:share_plus/share_plus.dart';
 import '../screens/community.dart' show StatusViewersPage, recordStoryView;
 
 Json? postVideo(Json post) {
@@ -47,7 +52,31 @@ class _VideoFeedState extends State<VideoFeedPage> {
   final openedStatuses = <String>{};
   final followingChanges = <String>{};
   final followStatus = <String, ({bool following, bool allowed})>{};
-  bool actionOpen = false;
+  bool actionOpen = false, changingReEcho = false;
+  late final updates = EchoUpdates(widget.api, refreshEcho);
+
+  Future<void> refreshEcho(String id) async {
+    try {
+      final result = obj(await widget.api.request('$collection/$id/'));
+      result.remove('reposted_by');
+      updatePost(id, result);
+    } on ApiException catch (error) {
+      if ([403, 404].contains(error.status)) updatePost(id, {'unavailable': true});
+    }
+  }
+
+  Future<void> toggleReEcho(Json post) async {
+    if (changingReEcho) return;
+    setState(() => changingReEcho = true);
+    final id = post['id'] as String;
+    final remove = post['reposted_by_me'] == true;
+    await attempt(context, () async {
+      final response = obj(await widget.api.request('$collection/$id/repost/',
+        method: remove ? 'DELETE' : 'POST'));
+      updatePost(id, {'reposted_by_me': !remove, 'repost_count': response['count']});
+    });
+    if (mounted) setState(() => changingReEcho = false);
+  }
 
   String get collection => widget.story ? 'stories' : 'social/posts';
   String? authorOf(Json post) => (post['author'] ?? post['owner']) as String?;
@@ -65,6 +94,7 @@ class _VideoFeedState extends State<VideoFeedPage> {
     if (widget.story) {
       if (!isOwner(post) && openedStatuses.add(id)) unawaited(recordStoryView(widget.api, id));
     } else {
+      updates.watch([post]);
       unawaited(loadFollow(post));
     }
   }
@@ -162,11 +192,17 @@ class _VideoFeedState extends State<VideoFeedPage> {
     if (mounted) setState(() => actionOpen = false);
   }
 
-  Future<void> saveCopy(Json post, String path) async {
+  Future<void> saveCopy(Json post, String path, {bool share = false}) async {
     try {
-      final bytes = await widget.api.download(path);
+      final bytes = await widget.api.download(path, timeout: const Duration(seconds: 150));
       if (!mounted) return;
-      if (await saveVideo(bytes, 'sankofa-${post['id']}.mp4') && mounted) {
+      final filename = 'echo-${post['id']}.mp4';
+      if (share) {
+        final box = context.findRenderObject() as RenderBox?;
+        await Share.shareXFiles([XFile.fromData(bytes, mimeType: 'video/mp4', name: filename)],
+          fileNameOverrides: [filename],
+          sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size);
+      } else if (await saveVideo(bytes, filename) && mounted) {
         notice(context, 'Video download started.');
       }
     } on ApiException catch (e) {
@@ -183,12 +219,17 @@ class _VideoFeedState extends State<VideoFeedPage> {
     final mine = isOwner(post);
     final author = authorOf(post);
     final creator = obj(post['creator']);
+    final redistributor = obj(post['reposted_by']);
+    final displayReEcho = redistributor['user_id'] == widget.api.userId ? 'You' : personName(redistributor);
+    final reEchoed = post['reposted_by_me'] == true;
     final follow = followStatus[author];
     final liked = post[widget.story ? 'reacted_by_me' : 'liked_by_me'] == true;
     final downloadPath = media['download_path'];
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (redistributor.isNotEmpty)
+          Text('$displayReEcho ${EchoWords.reEchoed} this video.'),
         Row(children: [
           PhotoAvatar(api: widget.api, person: creator, size: 30),
           const SizedBox(width: 8),
@@ -203,7 +244,7 @@ class _VideoFeedState extends State<VideoFeedPage> {
         ]),
         if ('${post['body'] ?? ''}'.trim().isNotEmpty)
           Text('${post['body']}', maxLines: 2, overflow: TextOverflow.ellipsis),
-        Row(children: [
+        Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
           if (widget.story && mine)
             IconButton(tooltip: 'Viewers and likes', icon: const Icon(Icons.visibility_outlined),
               onPressed: () => go(context, StatusViewersPage(api: widget.api, id: post['id'] as String))),
@@ -235,18 +276,34 @@ class _VideoFeedState extends State<VideoFeedPage> {
               onPressed: actionOpen ? null : () => openAction(() => widget.onStoryReply!(context, post)),
               icon: const Icon(Icons.reply),
             ),
+          if (!widget.story && !mine && post['audience'] != 'private') ...[
+            IconButton(tooltip: reEchoed ? EchoWords.undoReEcho : EchoWords.reEcho,
+              onPressed: changingReEcho ? null : () => toggleReEcho(post),
+              icon: Icon(Icons.repeat_rounded, color: reEchoed ? AppColors.secondary : null)),
+            Text('${post['repost_count'] ?? 0}'),
+          ],
           if (!widget.story && post['audience'] != 'private' && widget.onShare != null)
             IconButton(
               tooltip: 'Share video',
               onPressed: actionOpen ? null : () => openAction(() => widget.onShare!(context, post)),
               icon: const Icon(Icons.ios_share),
             ),
-          if (downloadPath is String)
+          if (!widget.story && post['audience'] == 'public' && widget.api.canSaveEchoDrafts)
+            IconButton(tooltip: 'Keep video offline', icon: const Icon(Icons.offline_pin_outlined),
+              onPressed: actionOpen ? null : () => openAction(() async {
+                await widget.api.keepPublicVideoOffline(media['path'] as String);
+                if (mounted) notice(context, 'Video saved for temporary offline viewing.');
+              })),
+          if (downloadPath is String) ...[
             IconButton(
               tooltip: 'Download video',
               onPressed: actionOpen ? null : () => openAction(() => saveCopy(post, downloadPath)),
               icon: const Icon(Icons.download_outlined),
             ),
+            IconButton(tooltip: 'Share watermarked video',
+              onPressed: actionOpen ? null : () => openAction(() => saveCopy(post, downloadPath, share: true)),
+              icon: const Icon(Icons.video_file_outlined)),
+          ],
         ]),
       ]),
     );
@@ -260,6 +317,7 @@ class _VideoFeedState extends State<VideoFeedPage> {
 
   @override
   void dispose() {
+    if (!widget.story) updates.dispose();
     controller.dispose();
     super.dispose();
   }
@@ -290,10 +348,23 @@ class _VideoFeedState extends State<VideoFeedPage> {
           final post = videos[i];
           if (i != index) return const SizedBox.expand();
           final media = postVideo(post)!;
+          if (post['unavailable'] == true) return const Center(child: Text(EchoWords.unavailable));
+          final canCache = !widget.story && post['audience'] == 'public';
           return Column(children: [
             Expanded(child: ClipPage(
               key: ValueKey(post['id']),
-              load: () => widget.api.download(media['path'] as String),
+              load: () => widget.api.communityMedia(media['path'] as String, public: canCache),
+              streamSource: kIsWeb ? null : () async {
+                final path = media['path'] as String;
+                final saved = canCache ? await widget.api.savedCommunityMedia(path) : null;
+                if (saved != null) return VideoSource.fromBytes(saved);
+                if (!widget.api.signedIn) return null;
+                final location = widget.api.playbackAddress(path);
+                return VideoSource.stream(location.uri, location.headers);
+              },
+              placeholder: media['cover_path'] is String ? EchoImage(api: widget.api,
+                path: media['cover_path'] as String, cachePublic: canCache,
+                fit: BoxFit.contain, decodeWidth: 480) : null,
               embedded: true,
               autoplay: true,
               paused: actionOpen,

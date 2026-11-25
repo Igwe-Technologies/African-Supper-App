@@ -1,11 +1,11 @@
 {% extends "administration/base.html" %}
-{% block title %}Reports · Sankofa Connect{% endblock %}
+{% block title %}Reports · {{ brand_name }}{% endblock %}
 {% block content %}
 <h1>Reports</h1>
 <p><a href="?status=open">Open and in review</a> · <a href="?status=resolved">Resolved</a></p>
 <div class="table"><table><thead><tr><th>Submitted</th><th>Item</th><th>Reason</th><th>Status</th></tr></thead>
 <tbody>{% for report in page %}
-<tr><td>{{ report.created_at|date:"M j, Y H:i" }}</td><td><a href="{% url 'staff_case' report.id %}">{{ report.get_target_type_display }}</a></td><td>{{ report.get_category_display }}</td><td>{{ report.get_status_display }}</td></tr>
+<tr><td>{{ report.created_at|date:"M j, Y H:i" }}</td><td><a href="{% url 'staff_case' report.id %}">{% if report.target_type == 'post' %}Echo{% else %}{{ report.get_target_type_display }}{% endif %}</a></td><td>{{ report.get_category_display }}</td><td>{{ report.get_status_display }}</td></tr>
 {% empty %}<tr><td colspan="4">No reports in this view.</td></tr>{% endfor %}</tbody>
 </table></div>
 {% include "administration/pagination.html" %}

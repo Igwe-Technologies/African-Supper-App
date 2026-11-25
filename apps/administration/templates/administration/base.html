@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>{% block title %}Sankofa Connect staff{% endblock %}</title>
+<title>{% block title %}{{ brand_name }} staff{% endblock %}</title>
 <style>
 :root{color-scheme:light;--ink:#182524;--muted:#50615e;--green:#064f47;--cream:#f8f7f2;--line:#dce4de;--paper:#fff}
 *{box-sizing:border-box}body{margin:0;background:var(--cream);font:16px system-ui,sans-serif;color:var(--ink)}
@@ -23,8 +23,8 @@ img,video{max-width:min(100%,350px);max-height:42vh;border-radius:.5rem}.error{c
 </style>
 </head>
 <body>
-<header><strong>Sankofa Connect · Staff</strong><nav aria-label="Staff navigation">
-{% if perms.administration.view_community_analytics %}<a href="{% url 'staff_home' %}">Overview</a><a href="{% url 'staff_content' %}">Content analytics</a>{% endif %}
+<header><strong>{{ brand_name }} · Staff</strong><nav aria-label="Staff navigation">
+{% if perms.administration.view_community_analytics %}<a href="{% url 'staff_home' %}">Overview</a><a href="{% url 'staff_content' %}">Echo Analytics</a>{% endif %}
 {% if perms.moderation.view_report %}<a href="{% url 'staff_reports' %}">Reports</a>{% endif %}
 {% if request.user.is_authenticated %}<form action="{% url 'admin:logout' %}" method="post">{% csrf_token %}<input type="hidden" name="next" value="{% url 'staff_sign_in' %}"><button>Sign out</button></form>{% endif %}
 </nav></header>

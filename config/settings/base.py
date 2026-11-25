@@ -11,6 +11,8 @@ from pathlib import Path
 
 import environ
 
+from apps.core.branding import NAME
+
 # ---------------------------------------------------------------------------
 # Paths & environment loading
 # ---------------------------------------------------------------------------
@@ -120,6 +122,7 @@ TEMPLATES = [
         "OPTIONS": {
             "context_processors": [
                 "django.template.context_processors.request",
+                "apps.core.branding.brand_context",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
             ],
@@ -259,7 +262,7 @@ EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
 EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
-DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="Sankofa Connect <no-reply@sankofaconnect.com>")
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default=f"{NAME} <no-reply@sankofaconnect.com>")
 
 # ---------------------------------------------------------------------------
 # Twilio (Sprint 4) - used by the "twilio" OTP provider (apps.authentication.

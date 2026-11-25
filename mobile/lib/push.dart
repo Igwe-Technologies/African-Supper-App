@@ -54,7 +54,7 @@ class ReminderPush {
       });
       final messenger = c.mounted ? ScaffoldMessenger.of(c) : null;
       _foreground = FirebaseMessaging.onMessage.listen((_) {
-        if (api.signedIn && messenger != null && messenger.mounted) messenger.showSnackBar(const SnackBar(content: Text('You have a reminder. Open Afri Remind to view it.')));
+        if (api.signedIn && messenger != null && messenger.mounted) messenger.showSnackBar(const SnackBar(content: Text('You have a reminder. Open Reminders to view it.')));
       });
       if (c.mounted) notice(c, 'This phone is registered for reminder alerts');
     } finally { _busy = false; }

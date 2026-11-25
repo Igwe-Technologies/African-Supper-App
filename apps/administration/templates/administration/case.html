@@ -1,8 +1,8 @@
 {% extends "administration/base.html" %}
-{% block title %}Report case · Sankofa Connect{% endblock %}
+{% block title %}Report case · {{ brand_name }}{% endblock %}
 {% block content %}
 <p><a href="{% url 'staff_reports' %}">Back to reports</a></p>
-<h1>{{ report.get_target_type_display }} report</h1>
+<h1>{% if report.target_type == 'post' %}Echo{% else %}{{ report.get_target_type_display }}{% endif %} report</h1>
 <p>{{ report.get_status_display }} · {{ report.created_at|date:"M j, Y H:i" }}</p>
 <section class="panel">
 <h2>{{ report.get_category_display }}</h2>

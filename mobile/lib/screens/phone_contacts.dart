@@ -33,7 +33,7 @@ Future<List<Json>?> findPhoneContacts(BuildContext context, SankofaApi api) asyn
     builder: (context) => StatefulBuilder(builder: (context, update) => AlertDialog(
       title: const Text('Find saved contacts'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Sankofa Connect will check saved phone numbers once. Only numbers are sent for matching. Your address book isn’t stored.'),
+        const Text('${EchoBrand.name} will check saved phone numbers once. Only numbers are sent for matching. Your address book isn’t stored.'),
         const SizedBox(height: 12),
         DropdownButtonFormField<IsoCode>(
           value: country,

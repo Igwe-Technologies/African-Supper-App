@@ -21,6 +21,7 @@ from rest_framework.throttling import UserRateThrottle
 from apps.businesses.models import Business
 from apps.calls.models import Call
 from apps.core.access import blocked_ids
+from apps.core.branding import WORDS
 from apps.core.media_validation import clean_photo, validate_recorded_wave
 from apps.groups.media import delete_file, private_group_file
 from apps.groups.messages import (
@@ -38,11 +39,12 @@ from apps.moderation.models import Report
 from apps.notifications.models import Notification, Reminder
 from apps.orders.models import Order, SellerRating
 from apps.profiles.family import communication_allowed, family_allows
-from apps.profiles.permissions import can_call, can_message, is_blocked_either_direction
+from apps.profiles.permissions import can_call, can_message, can_view_profile, is_blocked_either_direction
 from apps.profiles.serializers import PublicProfileSerializer
 from apps.social.engagement import post_metrics, record_active, record_engagement
 from apps.social.models import Comment, Follow, Like, Post, Repost
 from apps.social.publishing import PublishSerializer, PublishViewMixin, validate_selected_contacts
+from apps.social.realtime import publish_repost_change
 from apps.social.visibility import visible_comments, visible_posts, visible_stories
 from apps.stories.models import Story, StoryReaction, StoryView
 
@@ -113,6 +115,8 @@ class PostSerializer(PublishSerializer):
             "media",
             "media_ids",
             "allow_video_downloads",
+            "allow_photo_downloads",
+            "allow_card_exports",
             "publish_key",
             "reposted_by",
             "reposted_by_me",
@@ -158,7 +162,7 @@ class PostViewSet(PublishViewMixin, OwnedViewSet):
         if self.action != "list":
             return posts
         if self.request.query_params.get("media") == "video":
-            posts = posts.filter(media__kind="video")
+            posts = posts.filter(media__kind="video").distinct()
         profile = self.request.query_params.get("profile")
         mode = self.request.query_params.get("feed", "discover")
         if profile:
@@ -193,15 +197,41 @@ class PostViewSet(PublishViewMixin, OwnedViewSet):
         return super().list(request, *args, **kwargs)
 
     @action(detail=True, methods=["post", "delete"])
+    @transaction.atomic
     def repost(self, request, pk=None):
         post = self.get_object()
+        get_object_or_404(Post.objects.select_for_update(), pk=post.pk)
+        post = self.get_object()
         if request.method == "POST":
-            if post.author_id == request.user.id or post.audience == "private":
-                raise ValidationError("This post cannot be reposted.")
-            Repost.objects.get_or_create(post=post, user=request.user)
+            if post.author_id == request.user.pk or post.audience == "private":
+                raise ValidationError(f"This {WORDS['echo']} cannot be redistributed.")
+            _, changed = Repost.objects.get_or_create(post=post, user=request.user)
+            if changed:
+                Notification.objects.get_or_create(
+                    user_id=post.author_id,
+                    actor=request.user,
+                    kind="repost",
+                    target_type="post",
+                    target_id=post.pk,
+                    defaults={"text": f"Someone {WORDS['reEchoed']} your {WORDS['echo']}."},
+                )
         else:
-            Repost.objects.filter(post=post, user=request.user).delete()
+            changed, _ = Repost.objects.filter(post=post, user=request.user).delete()
+        if changed:
+            publish_repost_change(post.pk)
         return Response({"count": post.reposts.count()})
+
+    @action(detail=True, methods=["get"], url_path="card")
+    def card(self, request, pk=None):
+        post = self.get_object()
+        if not post.body.strip() or (post.author_id != request.user.pk and not post.allow_card_exports):
+            raise PermissionDenied("This Echo cannot be exported as a card.")
+        identity = creator_data(post.author, request)
+        creator = {key: identity[key] for key in ("username", "display_name", "avatar_url")}
+        return Response(
+            {"id": str(post.pk), "body": post.body, "creator": creator, "created_at": post.created_at},
+            headers={"Cache-Control": "private, no-store"},
+        )
 
     @action(detail=True, methods=["post"])
     def activity(self, request, pk=None):
@@ -211,7 +241,7 @@ class PostViewSet(PublishViewMixin, OwnedViewSet):
             request.data.get("watch_seconds", 0)
         )
         if event == "share" and post.audience == "private":
-            raise ValidationError("This post cannot be shared.")
+            raise ValidationError(f"This {WORDS['echo']} cannot be shared.")
         record_engagement(post, request.user, event, seconds)
         return Response(status=204)
 
@@ -327,6 +357,7 @@ class StorySerializer(PublishSerializer):
             "media",
             "media_ids",
             "allow_video_downloads",
+            "allow_photo_downloads",
             "publish_key",
             "selected_ids",
             "selected_contacts_for_owner",
@@ -1230,6 +1261,21 @@ class GroupViewSet(OwnedViewSet):
 
 
 class NotificationSerializer(serializers.ModelSerializer):
+    text = serializers.SerializerMethodField()
+
+    def get_text(self, item):
+        if item.kind != "repost":
+            return item.text
+        user = self.context["request"].user
+        if "blocked" not in self.context:
+            self.context["blocked"] = blocked_ids(user)
+        actor = item.actor
+        if actor and actor.is_active and actor.pk not in self.context["blocked"]:
+            profile = getattr(actor, "profile", None)
+            if profile and can_view_profile(user.pk, profile):
+                return f"{profile.display_name or '@' + profile.username} {WORDS['reEchoed']} your {WORDS['echo']}."
+        return f"Someone {WORDS['reEchoed']} your {WORDS['echo']}."
+
     class Meta:
         model = Notification
         fields = ["id", "kind", "text", "read_at", "created_at", "target_type", "target_id"]
@@ -1241,7 +1287,11 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
     pagination_class = Pages
 
     def get_queryset(self):
-        return Notification.objects.filter(user=self.request.user).order_by("-created_at", "-id")
+        return (
+            Notification.objects.filter(user=self.request.user)
+            .select_related("actor__profile")
+            .order_by("-created_at", "-id")
+        )
 
     @action(detail=True, methods=["get"])
     def destination(self, request, pk=None):

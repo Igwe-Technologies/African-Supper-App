@@ -26,12 +26,18 @@ jobs:
           flutter-version: '3.24.5'
           channel: stable
           cache: true
+      - run: python3 ../tools/echo_brand.py --check
       - run: flutter pub get
       - run: dart format lib test
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
       - name: Prepare web platform
         run: flutter create --platforms=web --project-name=sankofa_connect .
+      - name: Apply Echo web metadata
+        run: |
+          python3 -m venv "$RUNNER_TEMP/echo-web-brand"
+          "$RUNNER_TEMP/echo-web-brand/bin/pip" install Pillow==11.1.0
+          "$RUNNER_TEMP/echo-web-brand/bin/python" ../tools/android_brand.py --platform web
       - name: Compile web client (server URL is configured for deployment)
         run: flutter build web --release --pwa-strategy=none --dart-define=API_BASE_URL="$API_BASE_URL"
       - uses: actions/upload-artifact@v4
@@ -81,7 +87,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Apply Sankofa Connect launcher logo
+      - name: Apply Echo launcher logo
         run: |
           python3 -m venv "$RUNNER_TEMP/sankofa-brand"
           "$RUNNER_TEMP/sankofa-brand/bin/pip" install Pillow==11.1.0
@@ -93,16 +99,17 @@ jobs:
           aapt=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
           "$aapt" dump badging "$apk" > "$RUNNER_TEMP/sankofa-manifest.txt"
           "$RUNNER_TEMP/sankofa-brand/bin/python" - <<'PYANDROID'
-          import io, os, re, zipfile
+          import io, json, os, re, zipfile
           from pathlib import Path
           from PIL import Image, ImageChops
           info = (Path(os.environ['RUNNER_TEMP']) / 'sankofa-manifest.txt').read_text()
-          assert "application-label:'Sankofa Connect'" in info
+          brand = json.loads(Path('assets/branding/echo.json').read_text())
+          assert f"application-label:'{brand['name']}'" in info
           icons = re.findall(r"application-icon-(\d+):'([^']+)'", info)
           assert icons, "APK launcher icon was not resolved"
           with zipfile.ZipFile('build/app/outputs/flutter-apk/app-debug.apk') as apk:
               for density, path in icons:
-                  with Image.open(io.BytesIO(apk.read(path))) as icon, Image.open('assets/branding/sankofa-connect.png') as logo:
+                  with Image.open(io.BytesIO(apk.read(path))) as icon, Image.open(brand['logo']) as logo:
                       expected = logo.resize(icon.size, Image.Resampling.LANCZOS).convert("RGB")
                       assert ImageChops.difference(icon.convert("RGB"), expected).getbbox() is None, path
           PYANDROID
