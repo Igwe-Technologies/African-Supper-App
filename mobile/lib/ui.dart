@@ -172,6 +172,7 @@ class PageList extends StatefulWidget {
       this.onItemsLoaded,
       this.latestAtBottom = false,
       this.cacheOnPhone = false,
+      this.publicCacheOnly = false,
       this.singleItem = false,
       this.empty = 'Nothing here yet',
       this.hint = 'New items will appear here.',
@@ -180,7 +181,7 @@ class PageList extends StatefulWidget {
   final String path, empty, hint;
   final Widget Function(Json, VoidCallback) tile;
   final Widget? header;
-  final bool olderFirst, latestAtBottom, cacheOnPhone, singleItem;
+  final bool olderFirst, latestAtBottom, cacheOnPhone, singleItem, publicCacheOnly;
   final void Function(List<Json>)? onItemsLoaded;
   @override
   State<PageList> createState() => PageListState();
@@ -195,7 +196,7 @@ class PageListState extends State<PageList> {
 
   void connectionChanged() {
     final online = widget.api.signedIn;
-    if (!wasOnline && online) reload();
+    if (widget.cacheOnPhone && !wasOnline && online) reload();
     wasOnline = online;
   }
 
@@ -203,7 +204,7 @@ class PageListState extends State<PageList> {
   void initState() {
     super.initState();
     wasOnline = widget.api.signedIn;
-    if (widget.cacheOnPhone) widget.api.addListener(connectionChanged);
+    widget.api.addListener(connectionChanged);
     reload();
   }
 
@@ -219,7 +220,7 @@ class PageListState extends State<PageList> {
 
   @override
   void dispose() {
-    if (widget.cacheOnPhone) widget.api.removeListener(connectionChanged);
+    widget.api.removeListener(connectionChanged);
     super.dispose();
   }
 
@@ -230,7 +231,7 @@ class PageListState extends State<PageList> {
     final anchor = keepRecent ? (widget.olderFirst ? items.last : items.first)['id'] : null;
     try {
       if (widget.cacheOnPhone && items.isEmpty) {
-        final bytes = await widget.api.localList(widget.path);
+        final bytes = await widget.api.localList(widget.path, publicOnly: widget.publicCacheOnly);
         if (!mounted || gen != generation) return;
         if (bytes != null) {
           final saved = rows(jsonDecode(utf8.decode(bytes)));
@@ -239,7 +240,9 @@ class PageListState extends State<PageList> {
       }
       var d = await widget.api.request(widget.path);
       if (widget.cacheOnPhone && mounted && gen == generation) {
-        unawaited(widget.api.saveLocalList(widget.path, {'results': rows(d).take(50).toList()}));
+        final results = rows(d).where((item) => !widget.publicCacheOnly || item['audience'] == 'public');
+        unawaited(widget.api.saveLocalList(widget.path, {'results': results.take(50).toList()},
+          publicOnly: widget.publicCacheOnly));
       }
       var refreshed = widget.singleItem ? [obj(d)] : rows(d);
       String? following = obj(d)['next'];
@@ -279,7 +282,7 @@ class PageListState extends State<PageList> {
       if (mounted && gen == generation) {
         setState(() {
           if (e is ApiException && (e.status == 403 || e.status == 404)) {
-            if (widget.cacheOnPhone) unawaited(widget.api.removeLocalList(widget.path));
+            if (widget.cacheOnPhone) unawaited(widget.api.removeLocalList(widget.path, publicOnly: widget.publicCacheOnly));
             items = [];
             next = null;
           }
@@ -289,6 +292,19 @@ class PageListState extends State<PageList> {
         });
       }
     }
+  }
+
+  void updateItem(String id, Json? changes) {
+    if (!mounted) return;
+    final index = items.indexWhere((item) => item['id'] == id);
+    if (index < 0) return;
+    setState(() {
+      if (changes == null) {
+        items.removeAt(index);
+      } else {
+        items[index] = {...items[index], ...changes};
+      }
+    });
   }
 
   void notificationRead(String id, Object readAt) {

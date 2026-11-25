@@ -1,6 +1,8 @@
-# Sankofa Connect
+# Echo
 
-Privacy-first Django backend and an early Flutter Android/iOS integration client.
+**Connecting Beyond Our Imaginary Boundaries.**
+
+Flutter client and privacy-focused Django API with PostgreSQL.
 
 ## Development
 
@@ -36,7 +38,7 @@ The backend workflow runs checks against PostgreSQL. The Flutter client has sepa
 - Phone/email authentication, OTP delivery adapters, session-bound JWTs, immediate device revocation and password-reset revocation.
 - Profiles, opt-in phone matching, contacts, privacy controls, blocking and authenticated media downloads.
 - Direct text/media messages, reactions, history/search, forwarding and live Channels delivery; per-recipient serialization.
-- Private-by-default posts, contacts/public audiences, likes, comments and expiring text stories.
+- Private-by-default Echoes, mixed-media publishing, ReEchoes, audience-controlled exports, picture galleries, and expiring statuses.
 - Private groups, invitations requiring acceptance, removal/leave and paginated text history.
 - Draft business profiles/listings, published catalogues and idempotent stock-reserving orders with restricted transitions.
 - In-app reminders/inboxes, reports, permission-gated moderation and aggregate admin metrics.
@@ -53,3 +55,5 @@ Read [deployment](docs/deployment.md), [security](docs/security.md), [API overvi
 ## Connected frontend
 
 See [mobile/README.md](mobile/README.md) for the Flutter client and [frontend coverage](docs/frontend-coverage.md) for supported screens and integration boundaries. Set `API_BASE_URL` when building for your server.
+
+See [Echo deployment and acceptance checks](docs/echo-release.md) for rollout and upgrade verification.

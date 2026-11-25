@@ -26,10 +26,15 @@ class LocalFiles {
   Future<File> _file(String category, String key) async =>
       File('${(await _root()).path}/$category/${_hash(key)}');
 
-  Future<Uint8List?> read(String category, String key) async {
+  Future<Uint8List?> read(String category, String key, {Duration? maxAge}) async {
     if (_closed) return null;
     try {
-      final bytes = await (await _file(category, key)).readAsBytes();
+      final file = await _file(category, key);
+      if (maxAge != null && DateTime.now().difference(await file.lastModified()) > maxAge) {
+        await file.delete();
+        return null;
+      }
+      final bytes = await file.readAsBytes();
       return _closed ? null : bytes;
     } on FileSystemException {
       return null;
@@ -50,6 +55,23 @@ class LocalFiles {
       if (allowed()) await temporary.rename(file.path);
     } finally {
       if (await temporary.exists()) await temporary.delete();
+    }
+  }
+
+  Future<void> trimFeed({required int bytes, required Duration maxAge}) async {
+    final dir = Directory('${(await _root()).path}/feed');
+    if (!await dir.exists()) return;
+    final entries = <(File, FileStat)>[];
+    await for (final entry in dir.list(followLinks: false)) {
+      if (entry is File && !entry.path.endsWith('.part')) entries.add((entry, await entry.stat()));
+    }
+    entries.sort((a, b) => b.$2.modified.compareTo(a.$2.modified));
+    var total = 0;
+    for (final (file, stat) in entries) {
+      total += stat.size;
+      if (total > bytes || DateTime.now().difference(stat.modified) > maxAge) {
+        if (await file.exists()) await file.delete();
+      }
     }
   }
 

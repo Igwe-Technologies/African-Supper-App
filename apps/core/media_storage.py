@@ -71,6 +71,10 @@ class PrivateMediaStorage(Storage):
             raise ValueError("Media is read-only after upload.")
         return File(self._call("get_object", Key=name)["Body"], name=name)
 
+    def open_range(self, name, start, end):
+        obj = self._call("get_object", Key=name, Range=f"bytes={start}-{end}")
+        return File(obj["Body"], name=name)
+
     def exists(self, name):
         try:
             self._call("head_object", Key=name)

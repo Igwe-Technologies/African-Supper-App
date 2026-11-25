@@ -59,7 +59,7 @@ class _JoinGroupState extends State<JoinGroupPage> {
         ? text.toLowerCase()
         : uri == null ? null : groupInviteToken(uri, widget.api));
     if (token == null) {
-      notice(context, 'Paste a Sankofa Connect group invitation link.');
+      notice(context, 'Paste a ${EchoBrand.name} group invitation link.');
       return;
     }
     setState(() => busy = true);
@@ -90,7 +90,7 @@ class _JoinGroupState extends State<JoinGroupPage> {
           onSubmitted: (_) => join(),
         )
       else
-        const Text('A group administrator invited you to join. Your Sankofa Connect profile will be visible to other members according to your privacy settings.'),
+        const Text('A group administrator invited you to join. Your ${EchoBrand.name} profile will be visible to other members according to your privacy settings.'),
       const SizedBox(height: 16),
       FilledButton(onPressed: busy ? null : join, child: Text(busy ? 'Joining…' : 'Join group')),
     ]),

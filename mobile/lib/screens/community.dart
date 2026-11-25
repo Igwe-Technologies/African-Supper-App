@@ -1,13 +1,27 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import '../community/video_feed.dart';
 import '../community/composer.dart';
+import '../community/echo_cards.dart';
+import '../community/echo_updates.dart';
+import '../community/gallery.dart';
 import '../api.dart';
 import '../ui.dart';
-import 'chat.dart' show PrivateImage;
 import 'people.dart';
+
+String countLabel(dynamic value, String singular, String plural) =>
+    '${compactCount(value)} ${value == 1 ? singular : plural}';
+
+String compactCount(dynamic value) {
+  final count = value is num ? value : 0;
+  if (count < 1000) return '$count';
+  final scale = count >= 1000000 ? 1000000 : 1000;
+  final shortened = (count / scale).toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');
+  return '$shortened${scale == 1000 ? 'K' : 'M'}';
+}
 
 const reportCategories = {
   'spam': 'Spam', 'harassment': 'Harassment', 'scam': 'Scam or impersonation',
@@ -16,7 +30,7 @@ const reportCategories = {
 
 Future<void> report(BuildContext c, SankofaApi api, String type, String id) async {
   final sent = await edit(c,
-    title: 'Report ${type == 'user' ? 'account' : type}',
+    title: type == 'post' ? EchoWords.reportEcho : 'Report ${type == 'user' ? 'account' : type}',
     action: 'Send report',
     description: 'The moderation team can see your report and the item you select.',
     fields: const [
@@ -45,7 +59,7 @@ Future<void> recordPostActivity(SankofaApi api, String id, String event, {int se
   }
 }
 
-String postLink(SankofaApi api, String id) => '${api.resolve('').origin}/community/posts/$id/';
+String postLink(SankofaApi api, String id) => '${api.resolve('').origin}/community/echoes/$id/';
 
 String? sharedPostId(Uri uri, SankofaApi api) {
   final parts = uri.pathSegments.where((p) => p.isNotEmpty).toList();
@@ -53,7 +67,7 @@ String? sharedPostId(Uri uri, SankofaApi api) {
   if (uri.scheme == 'sankofa' && uri.host == 'post' && parts.length == 1 &&
       pattern.hasMatch(parts.first)) return parts.first;
   if ((uri.scheme == 'https' || uri.scheme == 'http') && parts.length == 3 &&
-      parts[0] == 'community' && parts[1] == 'posts' &&
+      parts[0] == 'community' && ['posts', 'echoes'].contains(parts[1]) &&
       pattern.hasMatch(parts.last) && uri.origin == api.resolve('').origin) return parts.last;
   return null;
 }
@@ -69,6 +83,28 @@ class _CommunityState extends State<CommunityPage> {
   String tab = 'discover';
   final list = GlobalKey<PageListState>();
   bool get stories => tab == 'stories';
+  late final EchoUpdates updates = EchoUpdates(widget.api, updateEcho);
+  final pending = <String>{};
+
+  Future<void> updateEcho(String id) async {
+    if (stories || !pending.add(id)) return;
+    try {
+      final updated = obj(await widget.api.request('social/posts/$id/'));
+      if (mounted && !stories) {
+        // The detail API omits the feed's redistributor and ordering.
+        updated.remove('reposted_by');
+        list.currentState?.updateItem(id, updated);
+      }
+    } on ApiException catch (error) {
+      if (mounted && [403, 404].contains(error.status)) list.currentState?.updateItem(id, null);
+    } finally { pending.remove(id); }
+  }
+
+  @override
+  void dispose() {
+    updates.dispose();
+    super.dispose();
+  }
 
   Future<void> create() async {
     final story = await showModalBottomSheet<bool>(
@@ -78,7 +114,7 @@ class _CommunityState extends State<CommunityPage> {
           title: const Text('Add to Status'), subtitle: const Text('Share for 24 hours'),
           onTap: () => Navigator.pop(c, true)),
         ListTile(leading: const Icon(Icons.add_photo_alternate_outlined),
-          title: const Text('Create a Post'), subtitle: const Text('Share photos or a video in the feed'),
+          title: const Text(EchoWords.createEcho), subtitle: const Text('Share writing, pictures or video in the feed'),
           onTap: () => Navigator.pop(c, false)),
       ])),
     );
@@ -111,13 +147,15 @@ class _CommunityState extends State<CommunityPage> {
         ButtonSegment(value: 'following', label: Text('Following')),
         ButtonSegment(value: 'stories', label: Text('Status')),
       ],
-      selected: {tab}, onSelectionChanged: (v) => setState(() => tab = v.first),
+      selected: {tab}, onSelectionChanged: (v) { updates.watch([]); setState(() => tab = v.first); },
     )),
     Expanded(child: PageList(
       key: list, api: widget.api, path: stories ? 'stories/' : 'social/posts/?feed=$tab',
+      cacheOnPhone: !stories, publicCacheOnly: true,
+      onItemsLoaded: (items) => updates.watch(stories ? [] : items),
       header: stories ? null : StatusStrip(api: widget.api, onAll: () => setState(() => tab = 'stories')),
-      empty: stories ? 'No status updates yet' : 'No posts here yet',
-      hint: stories ? 'Share a photo or a video with your contacts.' : 'Create a post and choose its audience.',
+      empty: stories ? 'No status updates yet' : EchoWords.emptyFeed,
+      hint: stories ? 'Share a photo or a video with your contacts.' : 'Choose who can see your Echo when you create it.',
       tile: (p, reload) => PostCard(key: ValueKey(p['id']), api: widget.api,
         post: p, story: stories, reload: reload, videoContext: () {
           final page = list.currentState;
@@ -131,7 +169,9 @@ Future<void> shareCommunityPost(BuildContext context, SankofaApi api, String id)
   final selected = await showModalBottomSheet<String>(
     context: context,
     builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
-      ListTile(title: const Text('Share a link'), leading: const Icon(Icons.link),
+      ListTile(title: const Text(EchoWords.copyEchoLink), leading: const Icon(Icons.copy_outlined),
+        onTap: () => Navigator.pop(c, 'copy')),
+      ListTile(title: const Text(EchoWords.shareEcho), leading: const Icon(Icons.link),
         onTap: () => Navigator.pop(c, 'link')),
       ListTile(title: const Text('Send in chat'), leading: const Icon(Icons.chat_outlined),
         onTap: () => Navigator.pop(c, 'chat')),
@@ -139,7 +179,10 @@ Future<void> shareCommunityPost(BuildContext context, SankofaApi api, String id)
   );
   if (!context.mounted || selected == null) return;
   final url = postLink(api, id);
-  if (selected == 'chat') {
+  if (selected == 'copy') {
+    await Clipboard.setData(ClipboardData(text: url));
+    if (context.mounted) notice(context, 'Echo link copied.');
+  } else if (selected == 'chat') {
     final contacts = await go<Set<String>>(context, ContactSelection(api: api));
     if (!context.mounted || contacts == null || contacts.isEmpty) return;
     final chat = obj(await api.request('messaging/conversations/', method: 'POST',
@@ -193,7 +236,14 @@ class PostCard extends StatefulWidget {
 
 class _PostState extends State<PostCard> {
   bool busy = false;
-  Json get p => widget.post;
+  Json actionChanges = {};
+  Json get p => {...widget.post, ...actionChanges};
+
+  @override
+  void didUpdateWidget(covariant PostCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.post, widget.post)) actionChanges = {};
+  }
   String get id => p['id'] as String;
   String get path => '${widget.story ? 'stories' : 'social/posts'}/$id/';
 
@@ -201,8 +251,18 @@ class _PostState extends State<PostCard> {
     if (busy) return;
     setState(() => busy = true);
     await attempt(context, () async {
-      await widget.api.request('$path$endpoint/', method: remove ? 'DELETE' : 'POST');
-      widget.reload();
+      final response = obj(await widget.api.request('$path$endpoint/', method: remove ? 'DELETE' : 'POST'));
+      if (!mounted) return;
+      final change = switch (endpoint) {
+        'repost' => {'reposted_by_me': !remove, 'repost_count': response['count']},
+        'like' => {'liked_by_me': !remove, 'like_count': response['count']},
+        _ => {'reacted_by_me': !remove}
+      };
+      setState(() => actionChanges = {...actionChanges, ...change});
+      if (widget.story || (endpoint == 'repost' && remove
+          && obj(widget.post['reposted_by'])['user_id'] == widget.api.userId)) {
+        widget.reload();
+      }
     });
     if (mounted) setState(() => busy = false);
   }
@@ -229,6 +289,20 @@ class _PostState extends State<PostCard> {
     if (mounted) widget.reload();
   }
 
+  Future<void> openGallery(int index) async {
+    final media = rows(p['media']);
+    final pictures = media.where((item) => item['kind'] == 'photo').toList();
+    if (pictures.isEmpty) return;
+    final pic = media[index]['kind'] == 'photo' ? pictures.indexOf(media[index]) : 0;
+    if (widget.story) {
+      if (p['owner'] != widget.api.userId) unawaited(recordStoryView(widget.api, id));
+    } else {
+      unawaited(recordPostActivity(widget.api, id, 'view'));
+    }
+    await go(context, EchoGallery(api: widget.api, media: pictures, start: pic,
+      cachePublic: !widget.story && p['audience'] == 'public'));
+  }
+
   Future<void> openPost() async {
     await go(context, PostDetailPage(api: widget.api, id: id, story: widget.story, initial: widget.story ? widget.post : null));
     if (mounted) widget.reload();
@@ -236,22 +310,29 @@ class _PostState extends State<PostCard> {
 
   @override
   Widget build(BuildContext c) {
-    final p = widget.post;
+    final p = this.p;
     final mine = (p['author'] ?? p['owner']) == widget.api.userId;
     final name = mine ? 'You' : personName(obj(p['creator']));
     final audiences = widget.story ? storyAudiences : feedAudiences;
     final reposter = obj(p['reposted_by']);
     final media = rows(p['media']);
+    final canCard = !widget.story && (mine || p['allow_card_exports'] == true)
+        && '${p['body'] ?? ''}'.trim().isNotEmpty;
+    final redistributor = reposter['user_id'] == widget.api.userId ? 'You' : personName(reposter);
+    final label = media.isNotEmpty && media.every((item) => item['kind'] == 'video')
+        ? 'video' : media.length == 1 && media.first['kind'] == 'photo' ? 'picture' : EchoWords.echo;
+    final reEchoed = p['reposted_by_me'] == true;
     return Card(
         margin: const EdgeInsets.symmetric(vertical: 8),
-        child: Padding(
-            padding: const EdgeInsets.all(18),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (reposter.isNotEmpty) Text('${personName(reposter)} reposted',
-                style: Theme.of(c).textTheme.labelMedium),
+        clipBehavior: Clip.antiAlias,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(padding: const EdgeInsets.fromLTRB(14, 12, 8, 10),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (reposter.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8),
+                child: Text('$redistributor ${EchoWords.reEchoed} this $label.',
+                  style: Theme.of(c).textTheme.labelMedium)),
               Row(children: [
-                Avatar(name),
+                PhotoAvatar(api: widget.api, person: obj(p['creator'])),
                 const SizedBox(width: 12),
                 Expanded(
                     child: InkWell(
@@ -280,7 +361,7 @@ class _PostState extends State<PostCard> {
                             item: p, story: widget.story)) widget.reload();
                       }
                       if (v == 'delete' &&
-                          await confirm(c, 'Delete this item?',
+                          await confirm(c, widget.story ? 'Delete status?' : EchoWords.deletePrompt,
                               'It will be removed for everyone.') &&
                           c.mounted)
                         await attempt(c, () async {
@@ -293,26 +374,38 @@ class _PostState extends State<PostCard> {
                         await report(c, widget.api, widget.story ? 'story' : 'post', p['id']);
                       if (v == 'insights' && c.mounted)
                         await go(c, PostInsightsPage(api: widget.api, id: id));
+                      if (v == 'card' && c.mounted)
+                        await go(c, EchoCardPage(api: widget.api, id: id,
+                          link: postLink(widget.api, id),
+                          openOriginal: (context) => go(context, PostDetailPage(api: widget.api, id: id))));
+                      if (v == 'original' && c.mounted) await openPost();
                     },
                     itemBuilder: (_) => [
                           if (mine)
-                            const PopupMenuItem(
-                                value: 'edit', child: Text('Edit')),
+                            PopupMenuItem(value: 'edit',
+                              child: Text(widget.story ? 'Edit status' : EchoWords.editEcho)),
                           if (mine)
-                            const PopupMenuItem(
-                                value: 'delete', child: Text('Delete')),
+                            PopupMenuItem(value: 'delete',
+                              child: Text(widget.story ? 'Delete status' : EchoWords.deleteEcho)),
+                          if (canCard)
+                            const PopupMenuItem(value: 'card', child: Text('Preview Echo Card')),
+                          if (reposter.isNotEmpty)
+                            const PopupMenuItem(value: 'original', child: Text(EchoWords.viewOriginal)),
                           if (mine && !widget.story)
-                            const PopupMenuItem(value: 'insights', child: Text('Insights')),
+                            const PopupMenuItem(value: 'insights', child: Text(EchoWords.echoAnalytics)),
                           if (!mine)
-                            const PopupMenuItem(
-                                value: 'report', child: Text('Report'))
+                            PopupMenuItem(value: 'report',
+                              child: Text(widget.story ? 'Report status' : EchoWords.reportEcho))
                         ])
               ]),
+            ])),
               if (media.isNotEmpty) CommunityMedia(
                 api: widget.api, media: media,
-                onPhoto: widget.detail ? null : openPost,
-                onVideo: openVideo,
+                cachePublic: !widget.story && p['audience'] == 'public',
+                onPhoto: openGallery, onVideo: openVideo,
               ),
+              Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               if ('${p['body'] ?? ''}'.isNotEmpty)
                 Padding(padding: const EdgeInsets.symmetric(vertical: 12),
                   child: widget.detail
@@ -334,25 +427,39 @@ class _PostState extends State<PostCard> {
                   TextButton.icon(onPressed: () => replyToStory(c, widget.api, id), icon: const Icon(Icons.reply),
                     label: const Text('Reply privately')),
                 ]),
-              if (!widget.story)
-                Wrap(spacing: 5, children: [
+              if (!widget.story) ...[
+                const SizedBox(height: 10),
+                Text('${countLabel(p['like_count'], 'Like', 'Likes')} · '
+                  '${countLabel(p['comment_count'], 'Comment', 'Comments')} · '
+                  '${countLabel(p['repost_count'], EchoWords.reEcho, EchoWords.reEchoes)}',
+                  style: Theme.of(c).textTheme.labelMedium),
+                Wrap(spacing: 4, children: [
                   TextButton.icon(onPressed: busy ? null : () => act('like', p['liked_by_me'] == true),
                     icon: Icon(p['liked_by_me'] == true ? Icons.favorite : Icons.favorite_border),
-                    label: Text('${p['like_count'] ?? 0}')),
+                    label: Text(p['liked_by_me'] == true ? 'Unlike' : 'Like')),
                   TextButton.icon(onPressed: () async {
                       unawaited(recordPostActivity(widget.api, id, 'view'));
                       await go(c, CommentsPage(api: widget.api, post: p));
-                      if (mounted) widget.reload();
-                    }, icon: const Icon(Icons.chat_bubble_outline),
-                    label: Text('${p['comment_count'] ?? 0}')),
-                  if (p['audience'] != 'private')
-                    TextButton.icon(onPressed: () => attempt(c, () => shareCommunityPost(c, widget.api, id)), icon: const Icon(Icons.ios_share), label: const Text('Share')),
+                      if (mounted) {
+                        setState(() => actionChanges = {});
+                        widget.reload();
+                      }
+                    }, icon: const Icon(Icons.chat_bubble_outline), label: const Text('Comment')),
                   if (!mine && p['audience'] != 'private')
-                    TextButton.icon(onPressed: busy ? null : () => act('repost', p['reposted_by_me'] == true),
-                      icon: const Icon(Icons.repeat),
-                      label: Text(p['reposted_by_me'] == true ? 'Reposted' : 'Repost')),
+                    TextButton.icon(
+                      style: reEchoed ? TextButton.styleFrom(
+                        backgroundColor: Theme.of(c).colorScheme.secondaryContainer,
+                        foregroundColor: AppColors.secondary) : null,
+                      onPressed: busy ? null : () => act('repost', reEchoed),
+                      icon: const Icon(Icons.repeat_rounded),
+                      label: Text(reEchoed ? EchoWords.undoReEcho : EchoWords.reEcho)),
+                  if (p['audience'] != 'private')
+                    TextButton.icon(onPressed: () => attempt(c, () => shareCommunityPost(c, widget.api, id)),
+                      icon: const Icon(Icons.share_outlined), label: const Text('Share')),
                 ]),
-            ])));
+              ],
+            ])),
+        ]));
   }
 }
 
@@ -413,56 +520,6 @@ class _CommentsState extends State<CommentsPage> {
                   )))));
 }
 
-class CommunityMedia extends StatefulWidget {
-  const CommunityMedia({super.key, required this.api, required this.media, this.onPhoto, this.onVideo});
-  final SankofaApi api;
-  final List<Json> media;
-  final VoidCallback? onPhoto;
-  final VoidCallback? onVideo;
-  @override
-  State<CommunityMedia> createState() => _CommunityMediaState();
-}
-
-class _CommunityMediaState extends State<CommunityMedia> {
-  int page = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    final video = widget.media.first['kind'] == 'video' ? widget.media.first : null;
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: SizedBox(
-          height: 242,
-          child: video != null
-              ? Stack(fit: StackFit.expand, children: [
-                  if (video['cover_path'] != null)
-                    PrivateImage(api: widget.api, url: video['cover_path'] as String),
-                  Center(child: FilledButton.icon(
-                    onPressed: widget.onVideo,
-                    icon: const Icon(Icons.play_arrow), label: const Text('Play video'),
-                  )),
-                ])
-              : Stack(children: [
-                  PageView.builder(
-                    itemCount: widget.media.length,
-                    onPageChanged: (index) => setState(() => page = index),
-                    itemBuilder: (context, i) => InkWell(
-                      onTap: widget.onPhoto,
-                      child: PrivateImage(api: widget.api, url: widget.media[i]['path'] as String),
-                    ),
-                  ),
-                  if (widget.media.length > 1)
-                    Positioned(right: 10, bottom: 10,
-                      child: Chip(label: Text('${page + 1} / ${widget.media.length}'))),
-                ]),
-        ),
-      ),
-    );
-  }
-}
-
 class PostDetailPage extends StatefulWidget {
   const PostDetailPage({super.key, required this.api, required this.id, this.story = false, this.initial});
   final SankofaApi api;
@@ -475,6 +532,15 @@ class PostDetailPage extends StatefulWidget {
 
 class _PostDetailState extends State<PostDetailPage> {
   late Future<Json> data = fetch(initial: widget.initial);
+  late final updates = EchoUpdates(widget.api, (_) {
+    if (mounted) setState(() => data = fetch());
+  });
+
+  @override
+  void dispose() {
+    if (!widget.story) updates.dispose();
+    super.dispose();
+  }
   bool recorded = false;
 
   Future<Json> fetch({Json? initial}) async {
@@ -488,19 +554,20 @@ class _PostDetailState extends State<PostDetailPage> {
       recorded = true;
       unawaited(recordPostActivity(widget.api, widget.id, 'view'));
     }
+    if (mounted && !widget.story) updates.watch([post]);
     return post;
   }
 
   @override
   Widget build(BuildContext context) => Frame(
-    title: widget.story ? 'Status' : 'Post',
+    title: widget.story ? 'Status' : EchoWords.echoDetails,
     child: FutureBuilder<Json>(future: data, builder: (context, snapshot) {
       if (snapshot.connectionState != ConnectionState.done) {
         return const Center(child: CircularProgressIndicator());
       }
       if (!snapshot.hasData) return Center(
         child: TextButton(onPressed: () => setState(() => data = fetch()),
-          child: const Text('Post unavailable · Try again')),
+          child: Text(widget.story ? 'Status unavailable · Try again' : '${EchoWords.unavailable} · Try again')),
       );
       return ListView(padding: const EdgeInsets.all(16), children: [
         PostCard(api: widget.api, post: snapshot.data!, story: widget.story, detail: true,
@@ -542,9 +609,9 @@ class ProfilePostsPage extends StatelessWidget {
   final String userId;
   @override
   Widget build(BuildContext context) => Frame(
-    title: 'Posts and reposts',
+    title: '${EchoWords.echoes} and ${EchoWords.reEchoes}',
     child: PageList(api: api, path: 'social/posts/?profile=$userId',
-      empty: 'No posts available', hint: 'Only posts you can see appear here.',
+      empty: EchoWords.emptyProfile, hint: 'Only Echoes you can see appear here.',
       tile: (p, reload) => PostCard(key: ValueKey(p['id']), api: api,
         post: p, story: false, reload: reload, videoPath: 'social/posts/?profile=$userId&media=video')),
   );
@@ -559,7 +626,7 @@ class MyReportsPage extends StatelessWidget {
     child: PageList(api: api, path: 'moderation/reports/',
       empty: 'No reports', hint: 'Reports you submit and their status appear here.',
       tile: (r, _) => ListTile(
-        title: Text('${reportCategories[r['category']] ?? 'Report'} · ${r['target_type']}'),
+        title: Text('${reportCategories[r['category']] ?? 'Report'} · ${r['target_type'] == 'post' ? EchoWords.echo : r['target_type']}'),
         subtitle: Text(dateLabel(r['created_at'])),
         trailing: Text(switch (r['status']) {
           'resolved' => 'Reviewed', 'reviewing' => 'In review', _ => 'Submitted',
@@ -575,9 +642,9 @@ class MyInsightsPage extends StatelessWidget {
   Widget build(BuildContext context) => Frame(
     title: 'My Insights',
     child: PageList(api: api, path: 'social/posts/?feed=mine',
-      empty: 'No posts yet', hint: 'Your individual post and video performance appears here.',
+      empty: EchoWords.emptyProfile, hint: 'Performance for your Echoes and videos appears here.',
       tile: (p, _) => ListTile(
-        title: Text('${p['body']}'.trim().isEmpty ? 'Media post' : '${p['body']}',
+        title: Text('${p['body']}'.trim().isEmpty ? 'Media Echo' : '${p['body']}',
           maxLines: 2, overflow: TextOverflow.ellipsis),
         subtitle: Text(dateLabel(p['created_at'])),
         trailing: const Icon(Icons.chevron_right),
@@ -600,7 +667,7 @@ class _InsightsState extends State<PostInsightsPage> {
   Future<Json> load() async => obj(await widget.api.request('social/posts/${widget.id}/insights/'));
 
   @override
-  Widget build(BuildContext context) => Frame(title: 'Post insights',
+  Widget build(BuildContext context) => Frame(title: EchoWords.echoAnalytics,
     child: FutureBuilder<Json>(future: result, builder: (c, snapshot) {
       if (snapshot.connectionState != ConnectionState.done) {
         return const Center(child: CircularProgressIndicator());
@@ -611,14 +678,14 @@ class _InsightsState extends State<PostInsightsPage> {
       );
       final values = snapshot.data!;
       final metrics = {
-        'Views': '${values['views']}',
+        'Echo Views': '${values['views']}',
         'Unique viewers': '${values['unique_viewers']}',
         if ((values['video_plays'] as num? ?? 0) > 0) ...{
           'Watch time': '${values['watch_seconds']} s',
           'Completion rate': '${values['completion_rate']}%',
         },
         'Likes': '${values['likes']}', 'Comments': '${values['comments']}',
-        'Shares': '${values['shares']}', 'Reposts': '${values['reposts']}',
+        'Shares': '${values['shares']}', EchoWords.reEchoes: '${values['reposts']}',
       };
       return ListView(padding: const EdgeInsets.all(16), children: [
         const Note('Views, watch time and shares cover the last 30 days. Repeat views and shares by the same person count once per day.'),

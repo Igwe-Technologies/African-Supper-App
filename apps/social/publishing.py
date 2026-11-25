@@ -18,7 +18,15 @@ class PublishSerializer(serializers.ModelSerializer):
     publish_key = serializers.UUIDField(write_only=True, required=False)
 
     def get_media(self, obj):
-        return [media_data(item, downloads_allowed=obj.allow_video_downloads) for item in obj.media.all()]
+        return [
+            media_data(
+                item,
+                downloads_allowed=(
+                    obj.allow_video_downloads if item.kind == "video" else obj.allow_photo_downloads
+                ),
+            )
+            for item in obj.media.all()
+        ]
 
     def validate(self, data):
         if self.instance and ("media_ids" in data or "publish_key" in data):
@@ -43,10 +51,10 @@ class PublishSerializer(serializers.ModelSerializer):
         }
         if len(drafts) != len(media_ids):
             raise ValidationError({"media_ids": "An upload is missing or has already been used."})
-        if (story and len(drafts) > 1) or (
-            len(drafts) > 1 and any(m.kind == "video" for m in drafts.values())
-        ):
-            raise ValidationError({"media_ids": "Use one video, one story image, or up to six feed photos."})
+        if (story and len(drafts) > 1) or sum(m.kind == "video" for m in drafts.values()) > 1:
+            raise ValidationError(
+                {"media_ids": "Choose one status attachment, or up to six Echo attachments with one video."}
+            )
         for position, ident in enumerate(media_ids):
             media = drafts[ident]
             field = "story" if story else "post"

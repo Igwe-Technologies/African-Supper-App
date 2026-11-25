@@ -1,4 +1,4 @@
-# Free Sankofa Connect testing: Render + Neon
+# Free Echo testing: Render + Neon
 
 This configuration is for testing, not a production launch. The user has requested no paid hosting. The root `render.yaml` now contains only a **free Render web service** and **free Key Value cache**. It creates no paid database, upload disk, worker or cron job. Do not apply the earlier paid configuration.
 

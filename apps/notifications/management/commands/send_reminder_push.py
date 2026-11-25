@@ -5,6 +5,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
+from apps.core.branding import NAME
 from apps.notifications.models import PushDelivery
 
 
@@ -21,7 +22,7 @@ def send(device, reminder):
         messaging.Message(
             token=device.push_token,
             notification=messaging.Notification(
-                title="Sankofa Connect", body="You have a reminder. Open the app to view it."
+                title=NAME, body="You have a reminder. Open the app to view it."
             ),
             android=messaging.AndroidConfig(
                 ttl=timedelta(hours=1),

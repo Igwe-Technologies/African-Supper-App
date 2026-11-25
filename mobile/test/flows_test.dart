@@ -26,8 +26,8 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Only me'), findsOneWidget);
     await t.enterText(find.byType(TextField).first, 'Hello community');
-    await t.ensureVisible(find.text('Publish to Only me'));
-    await t.tap(find.text('Publish to Only me'));
+    await t.ensureVisible(find.widgetWithText(FilledButton, 'Echo'));
+    await t.tap(find.widgetWithText(FilledButton, 'Echo'));
     await t.pumpAndSettle();
     expect(saved?['body'], 'Hello community');
     expect(saved?['audience'], 'private');

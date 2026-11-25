@@ -68,6 +68,11 @@ def notification_target(user, kind, ident):
         return None
     if kind in {"message", "group_message", "chat", "group", "listing"}:
         return resolve_target(user, kind, ident)
+    if kind == "post":
+        from apps.social.visibility import visible_posts
+
+        if visible_posts(user).filter(pk=ident).exists():
+            return {"type": kind, "id": str(ident)}
     if kind == "story":
         from apps.social.visibility import visible_stories
 

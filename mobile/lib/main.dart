@@ -53,8 +53,8 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
       await api.restoreSession();
     } catch (_) {
       restoreError = api.hasPendingSession
-          ? 'Sankofa Connect couldn’t reconnect yet. Your sign-in is saved. Try again when the connection improves.'
-          : 'Sankofa Connect couldn’t finish opening. Try again in a moment.';
+          ? '${EchoBrand.name} couldn’t reconnect yet. Your sign-in is saved. Try again when the connection improves.'
+          : '${EchoBrand.name} couldn’t finish opening. Try again in a moment.';
     } finally {
       startupHint?.cancel();
       if (mounted) {
@@ -144,7 +144,7 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext c) => MaterialApp(
       navigatorKey: nav,
-      title: 'Sankofa Connect',
+      title: EchoBrand.name,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       home: api.canOpenOffline && !api.profileSetupPending
@@ -153,12 +153,14 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
           ? Scaffold(body: Center(child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const SankofaLogo(size: 80),
+                const EchoLogo(size: 80),
+                const SizedBox(height: 12),
+                const Text(EchoBrand.tagline, textAlign: TextAlign.center),
                 const SizedBox(height: 24),
                 if (restoring) ...[
                   const CircularProgressIndicator(),
                   const SizedBox(height: 16),
-                  Text(slowStart ? 'Reconnecting to Sankofa Connect…' : 'Opening Sankofa Connect…',
+                  Text(slowStart ? 'Reconnecting to ${EchoBrand.name}…' : 'Opening ${EchoBrand.name}…',
                       textAlign: TextAlign.center),
                 ] else ...[
                   Text(restoreError!, textAlign: TextAlign.center),
@@ -202,7 +204,7 @@ class _HomeState extends State<HomePage> {
         builder: (c, s) => Scaffold(
             appBar: AppBar(
                 title: Row(children: [
-                  const SankofaLogo(size: 44),
+                  const EchoLogo(size: 44),
                   const SizedBox(width: 10),
                   Text(names[tab])
                 ]),

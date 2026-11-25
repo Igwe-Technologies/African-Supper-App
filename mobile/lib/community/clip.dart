@@ -14,10 +14,12 @@ const clipLooks = {'original': 'Original', 'mono': 'Black & white', 'vivid': 'Vi
 const clipStickers = {'none': 'None', 'heart': '♥ Heart', 'star': '★ Star', 'sparkle': '✦ Sparkle'};
 
 class ClipPage extends StatefulWidget {
-  const ClipPage({super.key, required this.load, this.edit = false, this.progress, this.embedded = false, this.autoplay = false, this.paused = false, this.initial = const {}});
+  const ClipPage({super.key, required this.load, this.edit = false, this.progress, this.embedded = false, this.autoplay = false, this.paused = false, this.initial = const {}, this.placeholder, this.streamSource});
   final Future<Uint8List> Function() load;
   final bool edit, embedded, autoplay, paused;
   final Json initial;
+  final Widget? placeholder;
+  final Future<VideoSource?> Function()? streamSource;
   final void Function(int seconds)? progress;
 
   @override
@@ -28,6 +30,8 @@ class _ClipState extends State<ClipPage> with WidgetsBindingObserver {
   VideoSource? source;
   String? error;
   double start = 0, end = 0, cover = 0;
+  bool muted = false;
+  double speed = 1;
   late String look = widget.initial['video_filter'] as String? ?? 'original';
   late String sticker = widget.initial['sticker'] as String? ?? 'none';
   late final caption = TextEditingController(text: widget.initial['video_caption'] as String?);
@@ -75,8 +79,19 @@ class _ClipState extends State<ClipPage> with WidgetsBindingObserver {
   Future<void> open() async {
     VideoSource? opened;
     try {
-      opened = await VideoSource.fromBytes(await widget.load());
-      await opened.controller.initialize();
+      opened = await widget.streamSource?.call();
+      if (opened != null) {
+        try {
+          await opened.controller.initialize().timeout(const Duration(seconds: 12));
+        } catch (_) {
+          await opened.dispose();
+          opened = null;
+        }
+      }
+      if (opened == null) {
+        opened = await VideoSource.fromBytes(await widget.load());
+        await opened.controller.initialize();
+      }
       final total = opened.controller.value.duration.inMilliseconds / 1000;
       if (total <= 0 || (widget.edit && total > 690)) {
         throw ApiException('Choose a valid video under 11 minutes and 30 seconds.');
@@ -162,7 +177,14 @@ class _ClipState extends State<ClipPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final controller = source?.controller;
     final body = controller == null
-          ? Center(child: error == null ? const CircularProgressIndicator() : Text(error!))
+          ? Stack(fit: StackFit.expand, children: [
+              if (widget.placeholder != null) widget.placeholder!,
+              Center(child: error == null ? const CircularProgressIndicator.adaptive() : Card(
+                child: TextButton.icon(icon: const Icon(Icons.refresh),
+                  label: const Text('Retry video'),
+                  onPressed: () { setState(() => error = null); open(); }),
+              )),
+            ])
           : ValueListenableBuilder<VideoPlayerValue>(
               valueListenable: controller,
               builder: (context, value, _) {
@@ -185,6 +207,24 @@ class _ClipState extends State<ClipPage> with WidgetsBindingObserver {
                   ),
                   Expanded(child: Slider(value: position, max: length, onChanged: seek)),
                   Text('${position.toStringAsFixed(1)} s'),
+                  if (!widget.edit) IconButton(
+                    tooltip: muted ? 'Unmute video' : 'Mute video',
+                    icon: Icon(muted ? Icons.volume_off : Icons.volume_up),
+                    onPressed: () async {
+                      final value = !muted;
+                      await controller.setVolume(value ? 0 : 1);
+                      if (mounted) setState(() => muted = value);
+                    }),
+                  if (!widget.edit) PopupMenuButton<double>(
+                    tooltip: 'Playback speed', initialValue: speed, icon: const Icon(Icons.speed_outlined),
+                    itemBuilder: (_) => [
+                      for (final rate in [0.75, 1.0, 1.25, 1.5, 2.0])
+                        PopupMenuItem(value: rate, child: Text('${rate}×')),
+                    ],
+                    onSelected: (rate) async {
+                      await controller.setPlaybackSpeed(rate);
+                      if (mounted) setState(() => speed = rate);
+                    }),
                 ]);
                 if (widget.embedded) {
                   return Column(children: [

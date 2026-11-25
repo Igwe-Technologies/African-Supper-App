@@ -99,7 +99,7 @@ class _PeopleState extends State<PeoplePage> {
       if (savedMatches case final List<Json> matches)
         Expanded(child: ListView(padding: const EdgeInsets.all(16), children: [
           Row(children: [
-            const Expanded(child: Text('Saved phone contacts on Sankofa Connect')),
+            const Expanded(child: Text('Saved phone contacts on ${EchoBrand.name}')),
             TextButton(onPressed: search, child: const Text('Back to people')),
           ]),
           if (matches.isEmpty) const Empty('No matches', 'People can choose phone discovery in their privacy settings.'),
@@ -194,7 +194,7 @@ class _PersonState extends State<PersonPage> {
                   label: const Text('Message')),
               OutlinedButton(
                 onPressed: () => go(c, ProfilePostsPage(api: widget.api, userId: widget.id)),
-                child: const Text('Posts and reposts')),
+                child: const Text('${EchoWords.echoes} and ${EchoWords.reEchoes}')),
               if ((following || canFollow) && person!['is_blocked_by_me'] != true)
                 OutlinedButton(
                   onPressed: busy ? null : () async {

@@ -254,7 +254,7 @@ void main() {
     final api = SankofaApi(baseUrl: server, sessionStore: store,
       client: MockClient((_) => response.future));
     await t.pumpWidget(SankofaApp(api: api));
-    expect(find.text('Opening Sankofa Connect…'), findsOneWidget);
+    expect(find.text('Opening Echo…'), findsOneWidget);
     expect(find.text('Sign in'), findsNothing);
     response.complete(http.Response('{}', 503));
     await t.pump();

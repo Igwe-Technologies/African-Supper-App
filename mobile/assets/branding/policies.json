@@ -1,0 +1,20 @@
+{
+  "privacy": {
+    "title": "Privacy Policy",
+    "sections": [
+      ["Account and profile", "Echo handles the account details you provide for sign-in and the profile information you choose to share. Profile and discovery settings control who can see or find you. Phone contact matching checks numbers only when you request it."],
+      ["Chats and content", "Echo handles conversations, Echoes, media and engagement to deliver the features you use. Your audience choice and blocks are checked when another account opens an Echo. Sharing a link does not give the recipient access by itself."],
+      ["Exports and this device", "Creators can allow picture, video or Echo Card exports. An exported copy can leave Echo. Opened chat downloads and Echo Drafts are stored privately on this device. The app may temporarily cache public community content for offline use, so offline copies may briefly reflect earlier visibility settings."],
+      ["Reports and account controls", "When you report an item, authorized reviewers can see your report and the selected content. Use the account and privacy settings to manage visibility, signed-in devices, data exports and account deletion."]
+    ]
+  },
+  "terms": {
+    "title": "Terms and Conditions",
+    "sections": [
+      ["Using Echo", "Use Echo responsibly and keep your sign-in details secure. Respect other people’s privacy and set an appropriate audience for each Echo you publish."],
+      ["Your Echoes and ReEchoes", "Share content you have the right to publish. A ReEcho credits the original creator and uses the original Echo’s audience. External sharing and exporting must respect the creator’s choices and the rights of anyone shown in the content."],
+      ["Community safety", "Do not use Echo for harassment, scams, impersonation or unlawful activity. Use the reporting tools to flag abuse. Echo may restrict an account or remove content to protect people or the service."],
+      ["Account controls", "You can manage your profile, signed-in devices, downloads and deletion in the account area. Files already exported to other apps or devices are outside Echo’s controls."]
+    ]
+  }
+}

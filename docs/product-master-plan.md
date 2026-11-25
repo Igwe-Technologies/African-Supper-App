@@ -1,4 +1,4 @@
-# Sankofa Connect — Product Master Plan and Roadmap
+# Echo — Product Master Plan and Roadmap
 
 **Status:** Living product requirements and development roadmap  
 **Recorded:** 2026-10-26  
@@ -39,7 +39,7 @@ Users can create a reminder for a personal activity, event, birthday, meeting, c
 
 **Confirmed allocation of eligible virtual gift distributable revenue:**
 - **70%** to the receiving creator.
-- **20%** to Sankofa Connect.
+- **20%** to Echo.
 - **10%** to the **Creator Monetization Fund**, a separately tracked pool for creator rewards.
 
 Example: NLe 100 of eligible distributable virtual-gift revenue allocates NLe 70 / NLe 20 / NLe 10 respectively. **Open policy detail:** Define whether processor fees, applicable taxes, chargebacks and refunds are deducted before the split; this must be resolved before payouts. Do not promise gross-receipt distributions until the calculation basis is approved.

@@ -1,6 +1,8 @@
 import io
+import subprocess
 import tempfile
 from datetime import timedelta
+from pathlib import Path
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
@@ -8,6 +10,7 @@ from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from django.utils import timezone
+from imageio_ffmpeg import get_ffmpeg_exe
 from PIL import Image
 from rest_framework.test import APITestCase
 
@@ -18,6 +21,27 @@ from apps.moderation.models import Report
 from apps.profiles.models import BlockedUser
 from apps.social.models import ContentMedia, Follow, Post
 from apps.stories.models import Story
+
+
+def video_fixture(directory):
+    path = Path(directory) / "fixture.mp4"
+    subprocess.run(
+        [
+            get_ffmpeg_exe(),
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=blue:s=208x288:d=1",
+            "-pix_fmt",
+            "yuv420p",
+            str(path),
+        ],
+        check=True,
+    )
+    return SimpleUploadedFile("clip.mp4", path.read_bytes(), "video/mp4")
 
 
 class CommunityTests(APITestCase):
@@ -131,9 +155,7 @@ class CommunityTests(APITestCase):
 
     def test_video_download_requires_poster_opt_in_and_current_audience_access(self):
         with tempfile.TemporaryDirectory() as directory, override_settings(MEDIA_ROOT=directory):
-            clip = ContentMedia.objects.create(
-                owner=self.owner, kind="video", file=SimpleUploadedFile("clip.mp4", b"video fixture")
-            )
+            clip = ContentMedia.objects.create(owner=self.owner, kind="video", file=video_fixture(directory))
             download_url = f"/api/v1/social/media/{clip.id}/download/"
             self.client.force_authenticate(self.owner)
             self.assertEqual(self.client.get(download_url).status_code, 404)
@@ -164,9 +186,12 @@ class CommunityTests(APITestCase):
             response = self.client.get(download_url)
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response["Content-Type"], "video/mp4")
-            self.assertEqual(response["Content-Disposition"], 'attachment; filename="sankofa-video.mp4"')
+            self.assertEqual(response["Content-Disposition"], f'attachment; filename="echo-{clip.pk}.mp4"')
             self.assertEqual(response["Cache-Control"], "private, no-store")
-            self.assertEqual(b"".join(response.streaming_content), b"video fixture")
+            exported = b"".join(response.streaming_content)
+            self.assertEqual(exported[4:8], b"ftyp")
+            with clip.file.open("rb") as original:
+                self.assertNotEqual(exported, original.read())
 
             self.client.force_authenticate(self.owner)
             self.assertEqual(
@@ -187,7 +212,7 @@ class CommunityTests(APITestCase):
                 owner=self.owner,
                 story=story,
                 kind="video",
-                file=SimpleUploadedFile("clip.mp4", b"video fixture"),
+                file=video_fixture(directory),
             )
             url = f"/api/v1/social/media/{media.id}/download/"
             self.client.force_authenticate(self.friend)

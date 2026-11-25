@@ -5,6 +5,7 @@ on:
     paths:
       - mobile/**
       - tools/android_brand.py
+      - tools/echo_brand.py
       - .github/workflows/android-release.yml
   workflow_dispatch:
 permissions:
@@ -54,11 +55,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Apply Sankofa Connect launcher logo
+      - name: Apply Echo launcher logo
         run: |
           python3 -m venv "$RUNNER_TEMP/sankofa-brand"
           "$RUNNER_TEMP/sankofa-brand/bin/pip" install Pillow==11.1.0
           "$RUNNER_TEMP/sankofa-brand/bin/python" ../tools/android_brand.py
+      - run: python3 ../tools/echo_brand.py --check
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
@@ -111,16 +113,17 @@ jobs:
           aapt=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
           "$aapt" dump badging "$apk" > "$RUNNER_TEMP/sankofa-manifest.txt"
           "$RUNNER_TEMP/sankofa-brand/bin/python" - <<'PYANDROID'
-          import io, os, re, zipfile
+          import io, json, os, re, zipfile
           from pathlib import Path
           from PIL import Image, ImageChops
           info = (Path(os.environ['RUNNER_TEMP']) / 'sankofa-manifest.txt').read_text()
-          assert "application-label:'Sankofa Connect'" in info
+          brand = json.loads(Path('assets/branding/echo.json').read_text())
+          assert f"application-label:'{brand['name']}'" in info
           icons = re.findall(r"application-icon-(\d+):'([^']+)'", info)
           assert icons, "APK launcher icon was not resolved"
           with zipfile.ZipFile('build/app/outputs/flutter-apk/app-release.apk') as apk:
               for density, path in icons:
-                  with Image.open(io.BytesIO(apk.read(path))) as icon, Image.open('assets/branding/sankofa-connect.png') as logo:
+                  with Image.open(io.BytesIO(apk.read(path))) as icon, Image.open(brand['logo']) as logo:
                       expected = logo.resize(icon.size, Image.Resampling.LANCZOS).convert("RGB")
                       assert ImageChops.difference(icon.convert("RGB"), expected).getbbox() is None, path
           PYANDROID
@@ -130,5 +133,5 @@ jobs:
         run: |
           set -euo pipefail
           tag="android-test-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "Sankofa Connect signed test build ${GITHUB_RUN_NUMBER}" --notes "Signed release APK for device testing. Backend deployment and two-phone acceptance tests are not confirmed by this build. First installation over a debug-signed build requires uninstalling that build; this removes local app data."
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "Echo signed test build ${GITHUB_RUN_NUMBER}" --notes "Signed release APK for device testing. Backend deployment and two-phone acceptance tests are not confirmed by this build. First installation over a debug-signed build requires uninstalling that build; this removes local app data."
           gh release upload "$tag" --repo "$GITHUB_REPOSITORY" build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/SHA256SUMS build/app/outputs/flutter-apk/signature.txt

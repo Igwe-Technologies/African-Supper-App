@@ -1,4 +1,4 @@
-# Sankofa Connect backend - production image.
+# Echo backend - production image.
 #
 # Multi-stage build keeps the final image lean (no compiler toolchain in
 # the runtime layer). Matches the version-locked stack documented in
@@ -25,7 +25,7 @@ FROM python:3.13-slim AS runtime
 
 # Runtime-only system dependency for psycopg2 (libpq)
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libpq5 \
+    && apt-get install -y --no-install-recommends fonts-dejavu-core libpq5 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 1000 appuser
 

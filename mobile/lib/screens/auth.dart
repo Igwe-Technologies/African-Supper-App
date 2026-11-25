@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 import '../api.dart';
 import '../auth/password_requirements.dart';
 import '../ui.dart';
+import 'about.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key, required this.api});
@@ -139,7 +140,7 @@ class _LoginState extends State<LoginPage> {
     String address = '';
     final ok = await edit(context, title: 'Recover your account',
       action: 'Send reset code',
-      description: 'Use an email you previously verified on this account. Email delivery must be enabled by Sankofa Connect.',
+      description: 'Use an email you previously verified on this account. Email delivery must be enabled by ${EchoBrand.name}.',
       fields: const [Field('email', 'Verified email address', type: TextInputType.emailAddress)],
       save: (d) async {
         address = d['email'];
@@ -230,9 +231,9 @@ class _LoginState extends State<LoginPage> {
                       child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const Center(child: SankofaLogo(size: 210)),
+                            const Center(child: EchoLogo(size: 210)),
                             const SizedBox(height: 24),
-                            Text('Sankofa Connect',
+                            Text(EchoBrand.name,
                                 textAlign: TextAlign.center,
                                 style: Theme.of(c)
                                     .textTheme
@@ -243,8 +244,15 @@ class _LoginState extends State<LoginPage> {
                             const Padding(
                                 padding: EdgeInsets.symmetric(vertical: 20),
                                 child: Text(
-                                    'Your people. Your community.\nA place to belong.',
+                                    EchoBrand.tagline,
                                     textAlign: TextAlign.center)),
+                            if (mode == 'register')
+                              Wrap(alignment: WrapAlignment.center, children: [
+                                TextButton(onPressed: () => go(c, const EchoPolicyPage(document: 'privacy', title: 'Privacy Policy')),
+                                  child: const Text('Privacy Policy')),
+                                TextButton(onPressed: () => go(c, const EchoPolicyPage(document: 'terms', title: 'Terms and Conditions')),
+                                  child: const Text('Terms and Conditions')),
+                              ]),
                             Text(
                                 mode == 'register'
                                     ? 'Create your account'
@@ -299,7 +307,7 @@ class _LoginState extends State<LoginPage> {
                             if (busy && slow)
                               const Padding(
                                 padding: EdgeInsets.only(top: 12),
-                                child: Text('Sankofa Connect is taking longer to respond. Keep this screen open while we reconnect.'),
+                                child: Text('${EchoBrand.name} is taking longer to respond. Keep this screen open while we reconnect.'),
                               ),
                             const SizedBox(height: 20),
                             FilledButton(
@@ -435,6 +443,11 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
   Widget build(BuildContext context) => Frame(
     title: 'Set up your profile',
     child: ListView(padding: const EdgeInsets.all(24), children: [
+          const Center(child: EchoLogo(size: 68)),
+          const SizedBox(height: 8),
+          const Text(EchoBrand.tagline, textAlign: TextAlign.center),
+          const SizedBox(height: 16),
+
       const Note('Choose how your name appears and the @username people can search for. You can change both later.'),
       if (loading) const LinearProgressIndicator(),
       TextField(controller: name, enabled: !busy && !loading, maxLength: 50,

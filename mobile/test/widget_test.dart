@@ -8,7 +8,7 @@ void main() {
     final api = SankofaApi(baseUrl: "https://sankofa.test/api/v1/");
     await tester.pumpWidget(SankofaApp(api: api));
     await tester.pumpAndSettle();
-    expect(find.text('Sankofa Connect'), findsOneWidget);
+    expect(find.text('Echo'), findsOneWidget);
     expect(find.text('Email address'), findsOneWidget);
     expect(find.text('Sign in'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
