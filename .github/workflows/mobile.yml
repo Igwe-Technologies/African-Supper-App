@@ -26,6 +26,9 @@ jobs:
           flutter-version: '3.24.5'
           channel: stable
           cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
       - run: python3 ../tools/echo_brand.py --check
       - run: flutter pub get
       - run: dart format lib test
