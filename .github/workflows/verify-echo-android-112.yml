@@ -63,13 +63,20 @@ jobs:
         run: |
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           sdkmanager --install 'emulator' 'platform-tools' "$ANDROID_IMAGE"
-          printf '%s\n' no | avdmanager create avd --force --name echo-test --package "$ANDROID_IMAGE"
-          "$ANDROID_HOME/emulator/emulator" -avd echo-test -no-window -no-audio \
+          export ANDROID_USER_HOME="$RUNNER_TEMP/echo-android-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf '%s\n' no | avdmanager create avd --force --name echo112 --package "$ANDROID_IMAGE" --path "$ANDROID_AVD_HOME/echo112.avd"
+          avdmanager list avd
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx echo112
+          "$ANDROID_HOME/emulator/emulator" -avd echo112 -no-window -no-audio \
             -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
           trap 'adb emu kill >/dev/null 2>&1 || true; tail -20 emulator.log' EXIT
-          timeout 180 adb wait-for-device
+          emulator_pid=$!
           for attempt in $(seq 1 100); do
-            if [[ $(adb shell getprop sys.boot_completed | tr -d '\r') == 1 ]]; then
+            kill -0 "$emulator_pid"
+            if [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; then
               break
             fi
             sleep 3
