@@ -46,7 +46,11 @@ void main() {
         final path = request.url.path;
         paths.add(path);
         if (path.endsWith('/activity/')) return http.Response('', 204);
-        return http.Response(jsonEncode({'body': _original}), 200);
+        return http.Response.bytes(
+          utf8.encode(jsonEncode({'body': _original})),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
       }),
     );
     final shares = <MethodCall>[];
@@ -109,9 +113,12 @@ void main() {
       final png = image.buffer.asByteData(image.offsetInBytes);
       expect([png.getUint32(16), png.getUint32(20)], [900, 1125]);
     }
+    final single = await renderEchoCards(
+        {...source, 'body': _original}, EchoCardDesign.cream,
+        includeDate: true);
     final other = await renderEchoCards(
         {...source, 'body': 'Different writing.'}, EchoCardDesign.cream,
         includeDate: true);
-    expect(other.single, isNot(orderedEquals(images.first)));
+    expect(other.single, isNot(orderedEquals(single.single)));
   });
 }
