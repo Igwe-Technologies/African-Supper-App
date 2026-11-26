@@ -24,9 +24,16 @@ typedef VideoAction = Future<void> Function(BuildContext context, Json post);
 
 class VideoFeedPage extends StatefulWidget {
   const VideoFeedPage({
-    super.key, required this.api, required this.posts, required this.startId,
-    this.nextPage, this.onWatched, this.story = false,
-    this.onComments, this.onShare, this.onStoryReply,
+    super.key,
+    required this.api,
+    required this.posts,
+    required this.startId,
+    this.nextPage,
+    this.onWatched,
+    this.story = false,
+    this.onComments,
+    this.onShare,
+    this.onStoryReply,
   });
   final SankofaApi api;
   final List<Json> posts;
@@ -41,8 +48,12 @@ class VideoFeedPage extends StatefulWidget {
 }
 
 class _VideoFeedState extends State<VideoFeedPage> {
-  late final videos = widget.posts.where((post) => postVideo(post) != null).toList();
-  late int index = videos.indexWhere((post) => post['id'] == widget.startId).clamp(0, videos.length).toInt();
+  late final videos =
+      widget.posts.where((post) => postVideo(post) != null).toList();
+  late int index = videos
+      .indexWhere((post) => post['id'] == widget.startId)
+      .clamp(0, videos.length)
+      .toInt();
   late final controller = PageController(initialPage: index);
   late String? nextPage = widget.nextPage;
   bool loading = false;
@@ -61,7 +72,8 @@ class _VideoFeedState extends State<VideoFeedPage> {
       result.remove('reposted_by');
       updatePost(id, result);
     } on ApiException catch (error) {
-      if ([403, 404].contains(error.status)) updatePost(id, {'unavailable': true});
+      if ([403, 404].contains(error.status))
+        updatePost(id, {'unavailable': true});
     }
   }
 
@@ -72,8 +84,9 @@ class _VideoFeedState extends State<VideoFeedPage> {
     final remove = post['reposted_by_me'] == true;
     await attempt(context, () async {
       final response = obj(await widget.api.request('$collection/$id/repost/',
-        method: remove ? 'DELETE' : 'POST'));
-      updatePost(id, {'reposted_by_me': !remove, 'repost_count': response['count']});
+          method: remove ? 'DELETE' : 'POST'));
+      updatePost(
+          id, {'reposted_by_me': !remove, 'repost_count': response['count']});
     });
     if (mounted) setState(() => changingReEcho = false);
   }
@@ -92,7 +105,8 @@ class _VideoFeedState extends State<VideoFeedPage> {
   void beginViewing(Json post) {
     final id = post['id'] as String;
     if (widget.story) {
-      if (!isOwner(post) && openedStatuses.add(id)) unawaited(recordStoryView(widget.api, id));
+      if (!isOwner(post) && openedStatuses.add(id))
+        unawaited(recordStoryView(widget.api, id));
     } else {
       updates.watch([post]);
       unawaited(loadFollow(post));
@@ -101,7 +115,10 @@ class _VideoFeedState extends State<VideoFeedPage> {
 
   Future<void> loadMore() async {
     if (loading || nextPage == null) return;
-    setState(() { loading = true; error = null; });
+    setState(() {
+      loading = true;
+      error = null;
+    });
     try {
       for (var page = 0; page < 4 && nextPage != null; page++) {
         final path = nextPage!;
@@ -113,7 +130,9 @@ class _VideoFeedState extends State<VideoFeedPage> {
         if (!mounted) return;
         visited.add(path);
         final seen = videos.map((v) => v['id']).toSet();
-        final added = rows(data).where((post) => postVideo(post) != null && seen.add(post['id'])).toList();
+        final added = rows(data)
+            .where((post) => postVideo(post) != null && seen.add(post['id']))
+            .toList();
         setState(() {
           videos.addAll(added);
           nextPage = data['next'] as String?;
@@ -132,11 +151,16 @@ class _VideoFeedState extends State<VideoFeedPage> {
 
   Future<void> loadFollow(Json post, {bool refresh = false}) async {
     final author = authorOf(post);
-    if (author == null || isOwner(post) || (!refresh && followStatus.containsKey(author))) return;
+    if (author == null ||
+        isOwner(post) ||
+        (!refresh && followStatus.containsKey(author))) return;
     try {
       final result = obj(await widget.api.request('social/follow/$author/'));
-      if (mounted) setState(() => followStatus[author] =
-          (following: result['following'] == true, allowed: result['can_follow'] == true));
+      if (mounted)
+        setState(() => followStatus[author] = (
+              following: result['following'] == true,
+              allowed: result['can_follow'] == true
+            ));
     } catch (_) {
       if (mounted) setState(() => followStatus.remove(author));
     }
@@ -149,8 +173,9 @@ class _VideoFeedState extends State<VideoFeedPage> {
     try {
       await widget.api.request('social/follow/$author/',
           method: status.following ? 'DELETE' : 'POST');
-      if (mounted) setState(() => followStatus[author] =
-          (following: !status.following, allowed: status.allowed));
+      if (mounted)
+        setState(() => followStatus[author] =
+            (following: !status.following, allowed: status.allowed));
     } catch (e) {
       if (mounted) notice(context, e);
     } finally {
@@ -164,7 +189,8 @@ class _VideoFeedState extends State<VideoFeedPage> {
   void updatePost(String id, Json changes) {
     if (!mounted) return;
     final position = videos.indexWhere((item) => item['id'] == id);
-    if (position >= 0) setState(() => videos[position] = {...videos[position], ...changes});
+    if (position >= 0)
+      setState(() => videos[position] = {...videos[position], ...changes});
   }
 
   Future<void> toggleLike(Json post) async {
@@ -176,8 +202,11 @@ class _VideoFeedState extends State<VideoFeedPage> {
     setState(() => liking.add(id));
     try {
       final result = obj(await widget.api.request('$collection/$id/$endpoint/',
-        method: enabled ? 'POST' : 'DELETE'));
-      updatePost(id, {key: enabled, if (result.containsKey('count')) 'like_count': result['count']});
+          method: enabled ? 'POST' : 'DELETE'));
+      updatePost(id, {
+        key: enabled,
+        if (result.containsKey('count')) 'like_count': result['count']
+      });
     } catch (e) {
       if (mounted) notice(context, e);
     } finally {
@@ -194,21 +223,27 @@ class _VideoFeedState extends State<VideoFeedPage> {
 
   Future<void> saveCopy(Json post, String path, {bool share = false}) async {
     try {
-      final bytes = await widget.api.download(path, timeout: const Duration(seconds: 150));
+      final bytes = await widget.api
+          .download(path, timeout: const Duration(seconds: 150));
       if (!mounted) return;
       final filename = 'echo-${post['id']}.mp4';
       if (share) {
         final box = context.findRenderObject() as RenderBox?;
-        await Share.shareXFiles([XFile.fromData(bytes, mimeType: 'video/mp4', name: filename)],
-          fileNameOverrides: [filename],
-          sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size);
+        await Share.shareXFiles(
+            [XFile.fromData(bytes, mimeType: 'video/mp4', name: filename)],
+            fileNameOverrides: [filename],
+            sharePositionOrigin:
+                box == null ? null : box.localToGlobal(Offset.zero) & box.size);
       } else if (await saveVideo(bytes, filename) && mounted) {
         notice(context, 'Video download started.');
       }
     } on ApiException catch (e) {
       if (e.status != 403 && e.status != 404) rethrow;
-      final media = rows(post['media']).map((item) =>
-          item['download_path'] == path ? {...item, 'download_path': null} : item).toList();
+      final media = rows(post['media'])
+          .map((item) => item['download_path'] == path
+              ? {...item, 'download_path': null}
+              : item)
+          .toList();
       updatePost(post['id'] as String, {'media': media});
       throw ApiException('This video can no longer be downloaded.');
     }
@@ -220,7 +255,9 @@ class _VideoFeedState extends State<VideoFeedPage> {
     final author = authorOf(post);
     final creator = obj(post['creator']);
     final redistributor = obj(post['reposted_by']);
-    final displayReEcho = redistributor['user_id'] == widget.api.userId ? 'You' : personName(redistributor);
+    final displayReEcho = redistributor['user_id'] == widget.api.userId
+        ? 'You'
+        : personName(redistributor);
     final reEchoed = post['reposted_by_me'] == true;
     final follow = followStatus[author];
     final liked = post[widget.story ? 'reacted_by_me' : 'liked_by_me'] == true;
@@ -233,12 +270,19 @@ class _VideoFeedState extends State<VideoFeedPage> {
         Row(children: [
           PhotoAvatar(api: widget.api, person: creator, size: 30),
           const SizedBox(width: 8),
-          Expanded(child: Text(mine ? 'You' : personName(creator),
-            maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.bold))),
-          if (!mine && author != null && follow != null && (follow.allowed || follow.following))
+          Expanded(
+              child: Text(mine ? 'You' : personName(creator),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.bold))),
+          if (!mine &&
+              author != null &&
+              follow != null &&
+              (follow.allowed || follow.following))
             TextButton(
-              onPressed: followingChanges.contains(author) ? null : () => toggleFollow(post, author),
+              onPressed: followingChanges.contains(author)
+                  ? null
+                  : () => toggleFollow(post, author),
               child: Text(follow.following ? 'Unfollow' : 'Follow'),
             ),
         ]),
@@ -246,63 +290,97 @@ class _VideoFeedState extends State<VideoFeedPage> {
           Text('${post['body']}', maxLines: 2, overflow: TextOverflow.ellipsis),
         Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
           if (widget.story && mine)
-            IconButton(tooltip: 'Viewers and likes', icon: const Icon(Icons.visibility_outlined),
-              onPressed: () => go(context, StatusViewersPage(api: widget.api, id: post['id'] as String))),
+            IconButton(
+                tooltip: 'Viewers and likes',
+                icon: const Icon(Icons.visibility_outlined),
+                onPressed: () => go(
+                    context,
+                    StatusViewersPage(
+                        api: widget.api, id: post['id'] as String))),
           if (!widget.story || !mine) ...[
             IconButton(
               tooltip: liked ? 'Unlike' : 'Like',
               onPressed: liking.contains(id) ? null : () => toggleLike(post),
               icon: Icon(liked ? Icons.favorite : Icons.favorite_border,
-                color: liked ? Theme.of(context).colorScheme.primary : null),
+                  color: liked ? Theme.of(context).colorScheme.primary : null),
             ),
             if (!widget.story) Text('${post['like_count'] ?? 0}'),
           ],
           if (!widget.story && widget.onComments != null) ...[
             IconButton(
               tooltip: 'Comments',
-              onPressed: actionOpen ? null : () => openAction(() async {
-                await widget.onComments!(context, post);
-                if (!mounted) return;
-                final result = obj(await widget.api.request('$collection/$id/'));
-                updatePost(id, result);
-              }),
+              onPressed: actionOpen
+                  ? null
+                  : () => openAction(() async {
+                        await widget.onComments!(context, post);
+                        if (!mounted) return;
+                        final result =
+                            obj(await widget.api.request('$collection/$id/'));
+                        updatePost(id, result);
+                      }),
               icon: const Icon(Icons.chat_bubble_outline),
             ),
             Text('${post['comment_count'] ?? 0}'),
           ],
-          if (widget.story && !mine && creator['can_message'] == true && widget.onStoryReply != null)
+          if (widget.story &&
+              !mine &&
+              creator['can_message'] == true &&
+              widget.onStoryReply != null)
             IconButton(
               tooltip: 'Reply privately',
-              onPressed: actionOpen ? null : () => openAction(() => widget.onStoryReply!(context, post)),
+              onPressed: actionOpen
+                  ? null
+                  : () => openAction(() => widget.onStoryReply!(context, post)),
               icon: const Icon(Icons.reply),
             ),
           if (!widget.story && !mine && post['audience'] != 'private') ...[
-            IconButton(tooltip: reEchoed ? EchoWords.undoReEcho : EchoWords.reEcho,
-              onPressed: changingReEcho ? null : () => toggleReEcho(post),
-              icon: Icon(Icons.repeat_rounded, color: reEchoed ? AppColors.secondary : null)),
+            IconButton(
+                tooltip: reEchoed ? EchoWords.undoReEcho : EchoWords.reEcho,
+                onPressed: changingReEcho ? null : () => toggleReEcho(post),
+                icon: Icon(Icons.repeat_rounded,
+                    color: reEchoed ? AppColors.secondary : null)),
             Text('${post['repost_count'] ?? 0}'),
           ],
-          if (!widget.story && post['audience'] != 'private' && widget.onShare != null)
+          if (!widget.story &&
+              post['audience'] != 'private' &&
+              widget.onShare != null)
             IconButton(
               tooltip: 'Share video',
-              onPressed: actionOpen ? null : () => openAction(() => widget.onShare!(context, post)),
+              onPressed: actionOpen
+                  ? null
+                  : () => openAction(() => widget.onShare!(context, post)),
               icon: const Icon(Icons.ios_share),
             ),
-          if (!widget.story && post['audience'] == 'public' && widget.api.canSaveEchoDrafts)
-            IconButton(tooltip: 'Keep video offline', icon: const Icon(Icons.offline_pin_outlined),
-              onPressed: actionOpen ? null : () => openAction(() async {
-                await widget.api.keepPublicVideoOffline(media['path'] as String);
-                if (mounted) notice(context, 'Video saved for temporary offline viewing.');
-              })),
+          if (!widget.story &&
+              post['audience'] == 'public' &&
+              widget.api.canSaveEchoDrafts)
+            IconButton(
+                tooltip: 'Keep video offline',
+                icon: const Icon(Icons.offline_pin_outlined),
+                onPressed: actionOpen
+                    ? null
+                    : () => openAction(() async {
+                          await widget.api
+                              .keepPublicVideoOffline(media['path'] as String);
+                          if (mounted)
+                            notice(context,
+                                'Video saved for temporary offline viewing.');
+                        })),
           if (downloadPath is String) ...[
             IconButton(
               tooltip: 'Download video',
-              onPressed: actionOpen ? null : () => openAction(() => saveCopy(post, downloadPath)),
+              onPressed: actionOpen
+                  ? null
+                  : () => openAction(() => saveCopy(post, downloadPath)),
               icon: const Icon(Icons.download_outlined),
             ),
-            IconButton(tooltip: 'Share watermarked video',
-              onPressed: actionOpen ? null : () => openAction(() => saveCopy(post, downloadPath, share: true)),
-              icon: const Icon(Icons.video_file_outlined)),
+            IconButton(
+                tooltip: 'Share watermarked video',
+                onPressed: actionOpen
+                    ? null
+                    : () => openAction(
+                        () => saveCopy(post, downloadPath, share: true)),
+                icon: const Icon(Icons.video_file_outlined)),
           ],
         ]),
       ]),
@@ -312,7 +390,8 @@ class _VideoFeedState extends State<VideoFeedPage> {
   void move(int step) {
     final target = index + step;
     if (target < 0 || target >= videos.length) return;
-    controller.animateToPage(target, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+    controller.animateToPage(target,
+        duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
   }
 
   @override
@@ -324,65 +403,96 @@ class _VideoFeedState extends State<VideoFeedPage> {
 
   @override
   Widget build(BuildContext context) => Frame(
-    title: 'Videos',
-    actions: [
-      IconButton(tooltip: 'Previous video', onPressed: index > 0 ? () => move(-1) : null,
-        icon: const Icon(Icons.keyboard_arrow_up)),
-      IconButton(tooltip: 'Next video', onPressed: index + 1 < videos.length ? () => move(1) : null,
-        icon: const Icon(Icons.keyboard_arrow_down)),
-    ],
-    child: Column(children: [
-      if (videos.isEmpty)
-        const Expanded(child: Center(child: Text('No videos available.')))
-      else
-        Expanded(child: PageView.builder(
-        controller: controller,
-        scrollDirection: Axis.vertical,
-        itemCount: videos.length,
-        onPageChanged: (value) {
-          setState(() => index = value);
-          beginViewing(videos[value]);
-          if (value >= videos.length - 2) unawaited(loadMore());
-        },
-        itemBuilder: (context, i) {
-          final post = videos[i];
-          if (i != index) return const SizedBox.expand();
-          final media = postVideo(post)!;
-          if (post['unavailable'] == true) return const Center(child: Text(EchoWords.unavailable));
-          final canCache = !widget.story && post['audience'] == 'public';
-          return Column(children: [
-            Expanded(child: ClipPage(
-              key: ValueKey(post['id']),
-              load: () => widget.api.communityMedia(media['path'] as String, public: canCache),
-              streamSource: kIsWeb ? null : () async {
-                final path = media['path'] as String;
-                final saved = canCache ? await widget.api.savedCommunityMedia(path) : null;
-                if (saved != null) return VideoSource.fromBytes(saved);
-                if (!widget.api.signedIn) return null;
-                final location = widget.api.playbackAddress(path);
-                return VideoSource.stream(location.uri, location.headers);
+        title: 'Videos',
+        actions: [
+          IconButton(
+              tooltip: 'Previous video',
+              onPressed: index > 0 ? () => move(-1) : null,
+              icon: const Icon(Icons.keyboard_arrow_up)),
+          IconButton(
+              tooltip: 'Next video',
+              onPressed: index + 1 < videos.length ? () => move(1) : null,
+              icon: const Icon(Icons.keyboard_arrow_down)),
+        ],
+        child: Column(children: [
+          if (videos.isEmpty)
+            const Expanded(child: Center(child: Text('No videos available.')))
+          else
+            Expanded(
+                child: PageView.builder(
+              controller: controller,
+              scrollDirection: Axis.vertical,
+              itemCount: videos.length,
+              onPageChanged: (value) {
+                setState(() => index = value);
+                beginViewing(videos[value]);
+                if (value >= videos.length - 2) unawaited(loadMore());
               },
-              placeholder: media['cover_path'] is String ? EchoImage(api: widget.api,
-                path: media['cover_path'] as String, cachePublic: canCache,
-                fit: BoxFit.contain, decodeWidth: 480) : null,
-              embedded: true,
-              autoplay: true,
-              paused: actionOpen,
-              progress: (seconds) => widget.onWatched?.call(post['id'] as String, seconds),
+              itemBuilder: (context, i) {
+                final post = videos[i];
+                if (i != index) return const SizedBox.expand();
+                final media = postVideo(post)!;
+                if (post['unavailable'] == true)
+                  return const Center(child: Text(EchoWords.unavailable));
+                final canCache = !widget.story && post['audience'] == 'public';
+                return Column(children: [
+                  Expanded(
+                      child: ClipPage(
+                    key: ValueKey(post['id']),
+                    load: () => widget.api.communityMedia(
+                        media['path'] as String,
+                        public: canCache),
+                    streamSource: kIsWeb
+                        ? null
+                        : () async {
+                            final path = media['path'] as String;
+                            final saved = canCache
+                                ? await widget.api.savedCommunityMedia(path)
+                                : null;
+                            if (saved != null)
+                              return VideoSource.fromBytes(saved);
+                            if (!widget.api.signedIn) return null;
+                            final location = widget.api.playbackAddress(path);
+                            return VideoSource.stream(
+                                location.uri, location.headers);
+                          },
+                    placeholder: media['cover_path'] is String
+                        ? EchoImage(
+                            api: widget.api,
+                            path: media['cover_path'] as String,
+                            cachePublic: canCache,
+                            fit: BoxFit.contain,
+                            decodeWidth: 480)
+                        : null,
+                    embedded: true,
+                    autoplay: !widget.api.dataSaver,
+                    loadOnDemand: widget.api.dataSaver,
+                    paused: actionOpen,
+                    progress: (seconds) =>
+                        widget.onWatched?.call(post['id'] as String, seconds),
+                  )),
+                  if (authorOf(post) != null)
+                    videoDetails(post, media)
+                  else if ('${post['body'] ?? ''}'.isNotEmpty)
+                    Text('${post['body']}'),
+                ]);
+              },
             )),
-            if (authorOf(post) != null) videoDetails(post, media)
-            else if ('${post['body'] ?? ''}'.isNotEmpty) Text('${post['body']}'),
-          ]);
-        },
-      )),
-      if (loading)
-        const LinearProgressIndicator()
-      else if (index == videos.length - 1 && nextPage != null)
-        TextButton(onPressed: loadMore, child: Text(error == null ? 'Find more videos' : 'Retry loading videos')),
-      if (videos.isNotEmpty) Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Text(videos.length == 1 && nextPage == null ? 'One video' : 'Swipe up or down to browse'),
-      ),
-    ]),
-  );
+          if (loading)
+            const LinearProgressIndicator()
+          else if (index == videos.length - 1 && nextPage != null)
+            TextButton(
+                onPressed: loadMore,
+                child: Text(error == null
+                    ? 'Find more videos'
+                    : 'Retry loading videos')),
+          if (videos.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(videos.length == 1 && nextPage == null
+                  ? 'One video'
+                  : 'Swipe up or down to browse'),
+            ),
+        ]),
+      );
 }

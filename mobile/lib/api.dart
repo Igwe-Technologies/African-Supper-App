@@ -31,6 +31,7 @@ class ApiConnectionException extends ApiException {
 
 /// Access tokens stay in memory. Saved credentials use the secure session store.
 class SankofaApi extends ChangeNotifier {
+  bool dataSaver = false;
   SankofaApi({String? baseUrl, http.Client? client, SessionStore? sessionStore,
       this.enableOffline = false})
       : baseUrl = baseUrl ?? const String.fromEnvironment('API_BASE_URL'),

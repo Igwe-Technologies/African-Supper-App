@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 import '../api.dart';
 import '../auth/password_requirements.dart';
@@ -22,7 +23,48 @@ class _LoginState extends State<LoginPage> {
   bool showPassword = false, slow = false;
   String mode = 'password';
   String? error, signupRequestId;
-  Timer? slowHint;
+  Timer? slowHint, resendTicker;
+  DateTime? resendAt;
+  int get resendSeconds =>
+      ((resendAt?.difference(DateTime.now()).inMilliseconds ?? 0) / 1000)
+          .ceil()
+          .clamp(0, 60)
+          .toInt();
+
+  Future<void> requestCode() async {
+    await widget.api.request(
+      email ? 'auth/email/otp/request/' : 'auth/otp/request/',
+      method: 'POST',
+      data: {email ? 'email' : 'phone_number': phone.text.trim()},
+      auth: false,
+    );
+    if (!mounted) return;
+    resendTicker?.cancel();
+    setState(() {
+      sent = true;
+      code.clear();
+      resendAt = DateTime.now().add(const Duration(seconds: 60));
+    });
+    resendTicker = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (resendSeconds == 0) timer.cancel();
+      if (mounted) setState(() {});
+    });
+  }
+
+  Future<void> resend() async {
+    if (busy || resendSeconds != 0) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await requestCode();
+    } catch (e) {
+      if (mounted) setState(() => error = '$e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
 
   @override
   void initState() {
@@ -33,6 +75,7 @@ class _LoginState extends State<LoginPage> {
   @override
   void dispose() {
     slowHint?.cancel();
+    resendTicker?.cancel();
     phone.dispose();
     password.dispose();
     code.dispose();
@@ -50,7 +93,8 @@ class _LoginState extends State<LoginPage> {
 
   String? inputError() {
     final address = phone.text.trim();
-    if (address.isEmpty) return email ? 'Enter your email address.' : 'Enter your phone number.';
+    if (address.isEmpty)
+      return email ? 'Enter your email address.' : 'Enter your phone number.';
     if (email && !RegExp(r'^[^@\s]+@[^@\s]+$').hasMatch(address)) {
       return 'Enter a complete email address, such as you@example.com.';
     }
@@ -61,8 +105,10 @@ class _LoginState extends State<LoginPage> {
       }
     }
     if (mode == 'register') return passwordRequirementsError(password.text);
-    if (mode == 'password' && password.text.trim().isEmpty) return 'Enter your password.';
-    if (sent && code.text.trim().isEmpty) return 'Enter your verification code.';
+    if (mode == 'password' && password.text.trim().isEmpty)
+      return 'Enter your password.';
+    if (sent && !RegExp(r'^\d{6}$').hasMatch(code.text))
+      return 'Enter all six verification digits.';
     return null;
   }
 
@@ -102,11 +148,7 @@ class _LoginState extends State<LoginPage> {
           newAccount: true,
         );
       } else if (mode == 'otp' && !sent) {
-        await widget.api.request(
-          email ? 'auth/email/otp/request/' : 'auth/otp/request/',
-          method: 'POST', data: identity, auth: false,
-        );
-        if (mounted) setState(() => sent = true);
+        await requestCode();
       } else {
         await widget.api.authenticate(
           mode == 'otp'
@@ -125,11 +167,12 @@ class _LoginState extends State<LoginPage> {
         code.clear();
       }
     } catch (e) {
-      if (mounted) setState(() {
-        error = mode == 'register' && e is ApiException && e.isConnectionIssue
-            ? 'We couldn’t confirm your signup yet. Tap Retry signup to continue with the same details.'
-            : '$e';
-      });
+      if (mounted)
+        setState(() {
+          error = mode == 'register' && e is ApiException && e.isConnectionIssue
+              ? 'We couldn’t confirm your signup yet. Tap Retry signup to continue with the same details.'
+              : '$e';
+        });
     } finally {
       slowHint?.cancel();
       if (mounted) setState(() => busy = false);
@@ -138,22 +181,28 @@ class _LoginState extends State<LoginPage> {
 
   Future<void> emailReset() async {
     String address = '';
-    final ok = await edit(context, title: 'Recover your account',
-      action: 'Send reset code',
-      description: 'Use an email you previously verified on this account. Email delivery must be enabled by ${EchoBrand.name}.',
-      fields: const [Field('email', 'Verified email address', type: TextInputType.emailAddress)],
-      save: (d) async {
-        address = d['email'];
-        await widget.api.request('auth/email/password/reset/request/', method: 'POST', data: d, auth: false);
-      });
+    final ok = await edit(context,
+        title: 'Recover your account',
+        action: 'Send reset code',
+        description:
+            'Use an email you previously verified on this account. Email delivery must be enabled by ${EchoBrand.name}.',
+        fields: const [
+          Field('email', 'Verified email address',
+              type: TextInputType.emailAddress)
+        ], save: (d) async {
+      address = d['email'];
+      await widget.api.request('auth/email/password/reset/request/',
+          method: 'POST', data: d, auth: false);
+    });
     if (!ok || !mounted) return;
-    await edit(context, title: 'Reset password',
-      fields: const [Field('code', 'Six-digit email code', max: 6),
-        Field('new_password', 'New password', secret: true, newPassword: true, max: 128)],
-      save: (d) async {
-        await widget.api.request('auth/email/password/reset/confirm/',
+    await edit(context, title: 'Reset password', fields: const [
+      Field('code', 'Six-digit email code', otp: true),
+      Field('new_password', 'New password',
+          secret: true, newPassword: true, max: 128)
+    ], save: (d) async {
+      await widget.api.request('auth/email/password/reset/confirm/',
           method: 'POST', data: {...d, 'email': address}, auth: false);
-      });
+    });
   }
 
   Future<void> reset() async {
@@ -171,8 +220,9 @@ class _LoginState extends State<LoginPage> {
     });
     if (!ok || !mounted) return;
     await edit(context, title: 'Choose a new password', fields: const [
-      Field('code', 'SMS code', max: 10),
-      Field('new_password', 'New password', secret: true, newPassword: true, max: 128)
+      Field('code', 'SMS code', otp: true),
+      Field('new_password', 'New password',
+          secret: true, newPassword: true, max: 128)
     ], save: (d) async {
       await widget.api.request('auth/password/reset/confirm/',
           method: 'POST', data: {...d, 'phone_number': number}, auth: false);
@@ -197,7 +247,7 @@ class _LoginState extends State<LoginPage> {
     final ok = await edit(context,
         title: 'Verify your phone',
         action: 'Reactivate',
-        fields: const [Field('code', 'SMS verification code', max: 10)],
+        fields: const [Field('code', 'SMS verification code', otp: true)],
         save: (d) async {
       // Authentication notifies the root after this form has closed.
       verification = {...d, 'phone_number': number};
@@ -211,6 +261,8 @@ class _LoginState extends State<LoginPage> {
   }
 
   void change(String v) => setState(() {
+        resendTicker?.cancel();
+        resendAt = null;
         mode = v;
         sent = false;
         email = true;
@@ -225,25 +277,42 @@ class _LoginState extends State<LoginPage> {
       body: SafeArea(
           child: Center(
               child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(28),
+                  padding: const EdgeInsets.all(EchoSpace.xl),
                   child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 440),
                       child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const Center(child: EchoLogo(size: 160, wordmark: true)),
+                            const Center(
+                                child: EchoLogo(size: 160, wordmark: true)),
                             Padding(
-                                padding: const EdgeInsets.fromLTRB(8, 14, 8, 28),
-                                child: Text(
-                                    EchoBrand.tagline,
+                                padding:
+                                    const EdgeInsets.fromLTRB(8, 14, 8, 28),
+                                child: Text(EchoBrand.tagline,
                                     textAlign: TextAlign.center,
-                                    style: Theme.of(c).textTheme.bodyMedium?.copyWith(color: AppColors.textSecondary))),
+                                    style: Theme.of(c)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(
+                                            color: Theme.of(c)
+                                                .colorScheme
+                                                .onSurfaceVariant))),
                             if (mode == 'register')
                               Wrap(alignment: WrapAlignment.center, children: [
-                                TextButton(onPressed: () => go(c, const EchoPolicyPage(document: 'privacy', title: 'Privacy Policy')),
-                                  child: const Text('Privacy Policy')),
-                                TextButton(onPressed: () => go(c, const EchoPolicyPage(document: 'terms', title: 'Terms and Conditions')),
-                                  child: const Text('Terms and Conditions')),
+                                TextButton(
+                                    onPressed: () => go(
+                                        c,
+                                        const EchoPolicyPage(
+                                            document: 'privacy',
+                                            title: 'Privacy Policy')),
+                                    child: const Text('Privacy Policy')),
+                                TextButton(
+                                    onPressed: () => go(
+                                        c,
+                                        const EchoPolicyPage(
+                                            document: 'terms',
+                                            title: 'Terms and Conditions')),
+                                    child: const Text('Terms and Conditions')),
                               ]),
                             Text(
                                 mode == 'register'
@@ -265,8 +334,7 @@ class _LoginState extends State<LoginPage> {
                                     hintText:
                                         email ? 'you@example.com' : '+232…')),
                             const SizedBox(height: 16),
-                            if (mode == 'password' ||
-                                mode == 'register')
+                            if (mode == 'password' || mode == 'register')
                               TextField(
                                   controller: password,
                                   enabled: !busy,
@@ -278,9 +346,14 @@ class _LoginState extends State<LoginPage> {
                                   decoration: InputDecoration(
                                       labelText: 'Password',
                                       suffixIcon: IconButton(
-                                        tooltip: showPassword ? 'Hide password' : 'Show password',
-                                        onPressed: () => setState(() => showPassword = !showPassword),
-                                        icon: Icon(showPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                                        tooltip: showPassword
+                                            ? 'Hide password'
+                                            : 'Show password',
+                                        onPressed: () => setState(
+                                            () => showPassword = !showPassword),
+                                        icon: Icon(showPassword
+                                            ? Icons.visibility_off_outlined
+                                            : Icons.visibility_outlined),
                                       ))),
                             if (sent)
                               Padding(
@@ -289,39 +362,70 @@ class _LoginState extends State<LoginPage> {
                                       controller: code,
                                       enabled: !busy,
                                       keyboardType: TextInputType.number,
+                                      inputFormatters: [
+                                        FilteringTextInputFormatter.digitsOnly
+                                      ],
+                                      maxLength: 6,
+                                      onSubmitted: (_) => submit(),
                                       autofillHints: const [
                                         AutofillHints.oneTimeCode
                                       ],
                                       decoration: const InputDecoration(
-                                          labelText: 'Verification code'))),
-                            if (mode == 'register') PasswordRequirements(controller: password),
-                            if (error != null) Note(error!),
+                                          labelText:
+                                              'Six-digit verification code',
+                                          helperText:
+                                              'Use the latest code sent to your device.'))),
+                            if (mode == 'register')
+                              PasswordRequirements(controller: password),
+                            if (error != null)
+                              Note(error!, tone: NoteTone.error),
+                            if (busy)
+                              const LinearProgressIndicator(
+                                  semanticsLabel: 'Submitting'),
                             if (busy && slow)
                               const Padding(
                                 padding: EdgeInsets.only(top: 12),
-                                child: Text('${EchoBrand.name} is taking longer to respond. Keep this screen open while we reconnect.'),
+                                child: Text(
+                                    '${EchoBrand.name} is taking longer to respond. Keep this screen open while we reconnect.'),
                               ),
                             const SizedBox(height: 20),
                             FilledButton(
                                 onPressed: busy ? null : submit,
                                 child: Text(busy
-                                    ? (mode == 'register' ? 'Creating account…' : 'Connecting…')
+                                    ? (mode == 'register'
+                                        ? 'Creating account…'
+                                        : 'Connecting…')
                                     : mode == 'password'
                                         ? 'Sign in'
                                         : mode == 'register'
-                                            ? (signupRequestId != null && error != null ? 'Retry signup' : 'Create account')
-                                            : !sent ? 'Send verification code' : 'Verify and sign in')),
+                                            ? (signupRequestId != null &&
+                                                    error != null
+                                                ? 'Retry signup'
+                                                : 'Create account')
+                                            : !sent
+                                                ? 'Send verification code'
+                                                : 'Verify and sign in')),
                             if (sent)
-                              TextButton(
+                              Wrap(alignment: WrapAlignment.center, children: [
+                                TextButton(
+                                  onPressed:
+                                      busy || resendSeconds > 0 ? null : resend,
+                                  child: Text(resendSeconds > 0
+                                      ? 'Resend in ${resendSeconds}s'
+                                      : 'Resend code'),
+                                ),
+                                TextButton(
                                   onPressed: busy
                                       ? null
                                       : () => setState(() {
                                             sent = false;
                                             code.clear();
                                           }),
-                                  child: const Text(
-                                      'Change number or request another code')),
-                            if (!sent && mode != 'otp')
+                                  child: Text(
+                                      email ? 'Change email' : 'Change number'),
+                                ),
+                              ]),
+                            if (!sent)
                               TextButton(
                                   onPressed: busy
                                       ? null
@@ -334,16 +438,21 @@ class _LoginState extends State<LoginPage> {
                                   child: Text(email
                                       ? 'Use phone number'
                                       : 'Use email address')),
-                            if (mode == 'password') TextButton(
-                              onPressed: busy ? null : emailReset,
-                              child: const Text('Recover using verified email')),
-                            if (const bool.fromEnvironment('ENABLE_PHONE_AUTH') && mode == 'password')
+                            if (mode == 'password')
+                              TextButton(
+                                  onPressed: busy ? null : emailReset,
+                                  child: const Text(
+                                      'Recover using verified email')),
+                            if (const bool.fromEnvironment(
+                                    'ENABLE_PHONE_AUTH') &&
+                                mode == 'password')
                               TextButton(
                                   onPressed: busy ? null : reset,
                                   child: const Text('Forgot password?')),
-                            if (const bool.fromEnvironment('ENABLE_PHONE_AUTH')) TextButton(
-                                onPressed: busy ? null : reactivate,
-                                child: const Text('Reactivate an account')),
+                            if (const bool.fromEnvironment('ENABLE_PHONE_AUTH'))
+                              TextButton(
+                                  onPressed: busy ? null : reactivate,
+                                  child: const Text('Reactivate an account')),
                             Wrap(alignment: WrapAlignment.center, children: [
                               TextButton(
                                   onPressed: busy
@@ -354,20 +463,21 @@ class _LoginState extends State<LoginPage> {
                                   child: Text(mode == 'register'
                                       ? 'Sign in instead'
                                       : 'Create an account')),
-                              if (const bool.fromEnvironment('ENABLE_PHONE_AUTH')) TextButton(
-                                  onPressed: busy
-                                      ? null
-                                      : () => change(
-                                          mode == 'otp' ? 'password' : 'otp'),
-                                  child: Text(mode == 'otp'
-                                      ? 'Use password'
-                                      : 'Sign in with a code'))
+                              if (const bool.fromEnvironment(
+                                  'ENABLE_PHONE_AUTH'))
+                                TextButton(
+                                    onPressed: busy
+                                        ? null
+                                        : () => change(
+                                            mode == 'otp' ? 'password' : 'otp'),
+                                    child: Text(mode == 'otp'
+                                        ? 'Use password'
+                                        : 'Sign in with a code'))
                             ]),
                             const SizedBox(height: 20),
                             const Text(
-                                'Sessions stay in memory. We never upload your address book automatically.',
-                                style: TextStyle(
-                                    fontSize: 12, color: Colors.black54),
+                                'This device can restore your sign-in. Echo checks saved contacts only when you choose to.',
+                                style: TextStyle(fontSize: 12),
                                 textAlign: TextAlign.center)
                           ]))))));
 }
@@ -400,14 +510,19 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
       if (username.text.isEmpty) username.text = '${profile['username'] ?? ''}';
       if (name.text.isEmpty) name.text = '${profile['display_name'] ?? ''}';
     } catch (_) {
-      if (mounted) setState(() => error = 'Couldn’t load your current names. You can enter a new name or skip.');
+      if (mounted)
+        setState(() => error =
+            'Couldn’t load your current names. You can enter a new name or skip.');
     } finally {
       if (mounted) setState(() => loading = false);
     }
   }
 
   Future<void> finish({required bool save}) async {
-    setState(() { busy = true; error = null; });
+    setState(() {
+      busy = true;
+      error = null;
+    });
     try {
       final handle = username.text.trim();
       if (save && (handle.isNotEmpty || name.text.trim().isNotEmpty)) {
@@ -433,26 +548,39 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
 
   @override
   Widget build(BuildContext context) => Frame(
-    title: 'Set up your profile',
-    child: ListView(padding: const EdgeInsets.all(24), children: [
+        title: 'Set up your profile',
+        child: ListView(padding: const EdgeInsets.all(24), children: [
           const Center(child: EchoLogo(size: 68)),
           const SizedBox(height: 8),
           const Text(EchoBrand.tagline, textAlign: TextAlign.center),
           const SizedBox(height: 16),
-
-      const Note('Choose how your name appears and the @username people can search for. You can change both later.'),
-      if (loading) const LinearProgressIndicator(),
-      TextField(controller: name, enabled: !busy && !loading, maxLength: 50,
-        textCapitalization: TextCapitalization.words,
-        decoration: const InputDecoration(labelText: 'Display name')),
-      TextField(controller: username, enabled: !busy && !loading, maxLength: 20,
-        autocorrect: false, enableSuggestions: false,
-        decoration: const InputDecoration(labelText: 'Username', prefixText: '@',
-          helperText: '3–20 letters, numbers or underscores')),
-      if (error != null) Note(error!),
-      const SizedBox(height: 12),
-      FilledButton(onPressed: busy || loading ? null : () => finish(save: true), child: const Text('Save and continue')),
-      TextButton(onPressed: busy ? null : () => finish(save: false), child: const Text('Skip for now')),
-    ]),
-  );
+          const Note(
+              'Choose how your name appears and the @username people can search for. You can change both later.'),
+          if (loading) const LinearProgressIndicator(),
+          TextField(
+              controller: name,
+              enabled: !busy && !loading,
+              maxLength: 50,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Display name')),
+          TextField(
+              controller: username,
+              enabled: !busy && !loading,
+              maxLength: 20,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(
+                  labelText: 'Username',
+                  prefixText: '@',
+                  helperText: '3–20 letters, numbers or underscores')),
+          if (error != null) Note(error!, tone: NoteTone.error),
+          const SizedBox(height: 12),
+          FilledButton(
+              onPressed: busy || loading ? null : () => finish(save: true),
+              child: const Text('Save and continue')),
+          TextButton(
+              onPressed: busy ? null : () => finish(save: false),
+              child: const Text('Skip for now')),
+        ]),
+      );
 }

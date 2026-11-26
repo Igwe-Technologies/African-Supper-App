@@ -66,6 +66,22 @@ from .utils import AttachmentValidationError, build_thumbnail, validate_attachme
 User = get_user_model()
 
 
+def direct_send_replay(conversation, request, client_id):
+    if client_id is None:
+        return None
+    # Serialize concurrent submissions of the same attempt before writing media or notifications.
+    Conversation.objects.select_for_update().get(pk=conversation.pk)
+    message = conversation.messages.filter(sender=request.user, client_id=client_id).first()
+    if message is None:
+        return None
+    if (
+        message.is_deleted
+        or not visible_messages(conversation.messages.all(), request.user.id).filter(pk=message.pk).exists()
+    ):
+        return Response({"detail": "The original message is no longer available."}, status=409)
+    return Response(MessageSerializer(message, context={"request": request}).data)
+
+
 class MessageCursorPagination(CursorPagination):
     """Reverse-chronological cursor pagination (newest first when
     paging "load older messages") - cursor-based rather than offset
@@ -207,6 +223,9 @@ class MessageListView(APIView):
         serializer = SendMessageSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+        replay = direct_send_replay(conversation, request, data.get("client_id"))
+        if replay is not None:
+            return replay
 
         reply_to = None
         if data.get("reply_to"):
@@ -220,6 +239,7 @@ class MessageListView(APIView):
             message_type=data.get("message_type", MessageType.TEXT),
             body=data.get("body", ""),
             reply_to=reply_to,
+            client_id=data.get("client_id"),
         )
         MessageStatus.objects.create(message=message, recipient_id=other_id)
         conversation.last_message_at = message.created_at
@@ -277,6 +297,10 @@ class MessageAttachmentUploadView(APIView):
         caption = drf_serializers.CharField(max_length=4000, allow_blank=True).run_validation(
             request.data.get("body", "")
         )
+        client_id = drf_serializers.UUIDField(allow_null=True).run_validation(request.data.get("client_id"))
+        replay = direct_send_replay(conversation, request, client_id)
+        if replay is not None:
+            return replay
         if message_type == MessageType.IMAGE:
             try:
                 from apps.core.media_validation import clean_photo
@@ -302,6 +326,7 @@ class MessageAttachmentUploadView(APIView):
             message_type=message_type,
             body=caption,
             reply_to=reply_to,
+            client_id=client_id,
         )
 
         thumbnail = None

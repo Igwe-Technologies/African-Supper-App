@@ -146,6 +146,7 @@ class Message(TimeStampedModel):
         related_name="forwards",
     )
 
+    client_id = models.UUIDField(null=True, blank=True, editable=False)
     forwarded_from_group = models.BooleanField(default=False)
     edited_at = models.DateTimeField(null=True, blank=True)
     is_deleted = models.BooleanField(default=False)
@@ -153,6 +154,11 @@ class Message(TimeStampedModel):
 
     class Meta:
         ordering = ["created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["conversation", "sender", "client_id"], name="unique_direct_client_message"
+            )
+        ]
         indexes = [
             models.Index(fields=["conversation", "created_at"]),
             models.Index(fields=["sender"]),

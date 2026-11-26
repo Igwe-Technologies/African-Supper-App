@@ -299,6 +299,7 @@ class SendMessageSerializer(serializers.Serializer):
     body = serializers.CharField(max_length=4000, required=False, allow_blank=True)
     reply_to = serializers.UUIDField(required=False, allow_null=True)
     forwarded_from = serializers.UUIDField(required=False, allow_null=True)
+    client_id = serializers.UUIDField(required=False, allow_null=True)
 
     def validate(self, attrs):
         if (

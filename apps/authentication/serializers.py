@@ -48,6 +48,9 @@ class UserPublicSerializer(serializers.ModelSerializer):
 def session_user_data(user):
     data = dict(UserPublicSerializer(user).data)
     data["capabilities"] = {
+        "echo_search_and_saves": True,
+        "direct_send_replay": True,
+        "organizer_filters": True,
         "moderation": user.has_perm("moderation.view_report"),
         "moderation_change": user.has_perm("moderation.change_report"),
         "hide_posts": user.has_perm("social.change_post"),

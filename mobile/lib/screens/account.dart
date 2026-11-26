@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:mime/mime.dart';
 import '../api.dart';
+import '../experience.dart';
 import '../ui.dart';
 import 'chat.dart';
 import 'people.dart';
@@ -14,11 +15,14 @@ import 'wallet.dart';
 import 'staff.dart';
 import 'family.dart';
 import 'about.dart';
+import 'community.dart';
+import 'welcome.dart';
 import '../community/drafts.dart';
 
 class AccountPage extends StatefulWidget {
-  const AccountPage({super.key, required this.api});
+  const AccountPage({super.key, required this.api, this.experience});
   final SankofaApi api;
+  final EchoExperience? experience;
   @override
   State<AccountPage> createState() => _AccountState();
 }
@@ -45,80 +49,203 @@ class _AccountState extends State<AccountPage> {
     }
   }
 
-  Widget link(IconData icon, String title, Widget page) => ListTile(
-      leading: Icon(icon, color: AppColors.secondary),
-      title: Text(title),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => go(context, page));
+  Widget link(IconData icon, String title, Widget page, [String? detail]) =>
+      ListTile(
+        leading: Icon(icon, color: Theme.of(context).colorScheme.secondary),
+        title: Text(title),
+        subtitle: detail == null ? null : Text(detail),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => go(context, page),
+      );
+
+  Widget section(BuildContext context, String title, List<Widget> children) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+                EchoSpace.md, EchoSpace.lg, EchoSpace.md, EchoSpace.sm),
+            child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+          ),
+          Card(child: Column(children: children)),
+        ],
+      );
+
   @override
-  Widget build(BuildContext c) =>
-      ListView(padding: const EdgeInsets.all(16), children: [
-        if (profile != null)
-          Card(
+  Widget build(BuildContext c) {
+    final api = widget.api;
+    final viewer = profile;
+    final theme = Theme.of(c);
+    final access = obj(api.me['capabilities']);
+    return RefreshIndicator(
+      onRefresh: load,
+      child: ListView(
+        padding: const EdgeInsets.all(EchoSpace.lg),
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          if (viewer != null)
+            Card(
+              color: theme.colorScheme.secondaryContainer,
               child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(children: [
-                    PhotoAvatar(api: widget.api, person: profile!, size: 54),
-                    const SizedBox(height: 12),
-                    Text(personName(profile!),
-                        style: Theme.of(c).textTheme.headlineSmall),
-                    Text('@${profile!['username']}'),
-                    TextButton(
-                        onPressed: () async {
-                          await go(
-                              c,
-                              ProfileEditor(
-                                  api: widget.api, profile: profile!));
-                          await load();
-                        },
-                        child: const Text('Edit profile'))
-                  ])))
-        else if (error != null)
-          TextButton(onPressed: load, child: Text(error!))
-        else
-          const LinearProgressIndicator(),
-        link(Icons.family_restroom, 'Family safety', FamilyPage(api: widget.api)),
-        link(Icons.lock_outline, 'Privacy', PrivacyPage(api: widget.api)),
-        link(Icons.info_outline, 'About ${EchoBrand.name}', const AboutEchoPage()),
-        if (widget.api.canSaveEchoDrafts)
-          link(Icons.edit_note, EchoWords.echoDrafts, EchoDraftsPage(api: widget.api)),
-        link(Icons.download_outlined, 'Chat downloads', DownloadedAttachmentsPage(api: widget.api)),
-        link(
-            Icons.contacts_outlined, 'Contacts', ContactsPage(api: widget.api)),
-        link(Icons.group_add_outlined, 'Group invitations',
-            InvitationsPage(api: widget.api)),
-        link(Icons.receipt_long, 'Orders', OrdersPage(api: widget.api)),
-        link(Icons.business_outlined, 'Businesses',
-            BusinessesPage(api: widget.api)),
-        link(Icons.alarm, 'Reminders', RemindersPage(api: widget.api)),
-        link(Icons.account_balance_wallet_outlined, 'Wallet',
-            WalletPage(api: widget.api)),
-        link(Icons.devices, 'Signed-in devices', DevicesPage(api: widget.api)),
-        link(Icons.shield_outlined, 'Account and data',
-            SecurityPage(api: widget.api)),
-        link(Icons.flag_outlined, 'Your reports', ReportsPage(api: widget.api)),
-        link(Icons.call_outlined, 'Call history',
-            CallHistoryPage(api: widget.api)),
-        if (obj(widget.api.me['capabilities'])['moderation'] == true)
-          link(Icons.admin_panel_settings_outlined, 'Moderation',
-              ModerationPage(api: widget.api)),
-        if (obj(widget.api.me['capabilities'])['analytics'] == true)
-          link(Icons.bar_chart, 'Overview', AnalyticsPage(api: widget.api)),
-        ListTile(
-            leading: const Icon(Icons.logout),
-            title: const Text('Sign out'),
-            onTap: () async {
+                padding: const EdgeInsets.all(EchoSpace.lg),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading:
+                            PhotoAvatar(api: api, person: viewer, size: 54),
+                        title: Text(personName(viewer),
+                            style: theme.textTheme.titleLarge),
+                        subtitle: Text('@${viewer['username']}'),
+                      ),
+                      if (viewer['bio'] is String &&
+                          (viewer['bio'] as String).isNotEmpty)
+                        Padding(
+                            padding:
+                                const EdgeInsets.only(bottom: EchoSpace.sm),
+                            child: Text(viewer['bio'] as String)),
+                      Wrap(spacing: EchoSpace.sm, children: [
+                        FilledButton.tonalIcon(
+                          icon: const Icon(Icons.edit_outlined),
+                          onPressed: () async {
+                            await go(
+                                c, ProfileEditor(api: api, profile: viewer));
+                            if (mounted) await load();
+                          },
+                          label: const Text('Edit profile'),
+                        ),
+                        if (api.userId.isNotEmpty)
+                          TextButton(
+                              onPressed: () =>
+                                  go(c, PersonPage(api: api, id: api.userId)),
+                              child: const Text('View profile')),
+                      ]),
+                    ]),
+              ),
+            )
+          else if (error != null) ...[
+            Note(error!, tone: NoteTone.error),
+            TextButton(onPressed: load, child: const Text('Retry profile')),
+          ] else
+            const LinearProgressIndicator(semanticsLabel: 'Loading profile'),
+          section(c, 'Account and security', [
+            link(
+                Icons.shield_outlined,
+                'Account and data',
+                SecurityPage(api: api),
+                'Sign-in details, exports and deletion'),
+            link(Icons.devices, 'Signed-in devices', DevicesPage(api: api)),
+            link(Icons.lock_outline, 'Privacy', PrivacyPage(api: api),
+                'Control who can see or contact you'),
+            link(Icons.family_restroom, 'Family safety', FamilyPage(api: api)),
+          ]),
+          section(c, 'Preferences and storage', [
+            if (widget.experience != null)
+              link(Icons.palette_outlined, 'Appearance and data saver',
+                  AppearancePage(experience: widget.experience!)),
+            link(Icons.alarm_outlined, 'Reminders', RemindersPage(api: api)),
+            link(Icons.notifications_outlined, 'Notifications',
+                NotificationsPage(api: api)),
+            if (api.canSaveEchoDrafts)
+              link(Icons.edit_note, EchoWords.echoDrafts,
+                  EchoDraftsPage(api: api)),
+            if (access['echo_search_and_saves'] == true)
+              link(Icons.bookmark_outline, 'Saved Echoes',
+                  EchoSearchPage(api: api, saved: true)),
+            link(Icons.download_outlined, 'Chat downloads',
+                DownloadedAttachmentsPage(api: api)),
+          ]),
+          section(c, 'Community and creator tools', [
+            link(Icons.contacts_outlined, 'Contacts', ContactsPage(api: api)),
+            link(Icons.group_add_outlined, 'Group invitations',
+                InvitationsPage(api: api)),
+            link(Icons.receipt_long, 'Orders', OrdersPage(api: api)),
+            link(Icons.business_outlined, 'Businesses',
+                BusinessesPage(api: api)),
+            link(Icons.insights_outlined, 'My Insights',
+                MyInsightsPage(api: api)),
+            link(Icons.account_balance_wallet_outlined, 'Wallet',
+                WalletPage(api: api)),
+            link(
+                Icons.call_outlined, 'Call history', CallHistoryPage(api: api)),
+          ]),
+          section(c, 'Help and about', [
+            link(Icons.flag_outlined, 'Your reports', ReportsPage(api: api)),
+            link(Icons.info_outline, 'About ${EchoBrand.name}',
+                const AboutEchoPage()),
+            link(Icons.auto_awesome_outlined, 'Getting started',
+                EchoIntroduction(finish: () => Navigator.of(c).pop())),
+            if (access['moderation'] == true)
+              link(Icons.admin_panel_settings_outlined, 'Moderation',
+                  ModerationPage(api: api)),
+            if (access['analytics'] == true)
+              link(Icons.bar_chart, 'Overview', AnalyticsPage(api: api)),
+          ]),
+          const SizedBox(height: EchoSpace.lg),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+                foregroundColor: theme.colorScheme.error),
+            icon: const Icon(Icons.logout),
+            label: const Text('Sign out'),
+            onPressed: () async {
+              if (!await confirm(c, 'Sign out of Echo?',
+                  'You can sign in again on this device.')) return;
               try {
-                await widget.api.logout();
+                await api.logout();
               } catch (_) {
                 if (c.mounted)
                   notice(c,
                       'Signed out locally. Server logout could not be confirmed.');
               }
-            }),
-        const Note(
-            'Your sign-in stays in memory. Closing the app ends this local session.')
-      ]);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class AppearancePage extends StatelessWidget {
+  const AppearancePage({super.key, required this.experience});
+  final EchoExperience experience;
+
+  @override
+  Widget build(BuildContext context) => Frame(
+        title: 'Appearance and data saver',
+        child: ListenableBuilder(
+            listenable: experience,
+            builder: (context, _) => ListView(
+                  padding: const EdgeInsets.all(EchoSpace.lg),
+                  children: [
+                    const Note('These choices apply on this device.'),
+                    Card(
+                        child: Column(children: [
+                      for (final choice in ThemeMode.values)
+                        RadioListTile<ThemeMode>(
+                          value: choice,
+                          groupValue: experience.theme,
+                          title: Text(switch (choice) {
+                            ThemeMode.system => 'Match device setting',
+                            ThemeMode.light => 'Light',
+                            ThemeMode.dark => 'Dark',
+                          }),
+                          onChanged: (value) {
+                            if (value != null) experience.chooseTheme(value);
+                          },
+                        ),
+                    ])),
+                    Card(
+                        child: SwitchListTile(
+                      title: const Text('Data saver'),
+                      subtitle:
+                          const Text('Start videos only when you press play.'),
+                      value: experience.dataSaver,
+                      onChanged: experience.chooseDataSaver,
+                    )),
+                  ],
+                )),
+      );
 }
 
 class ProfileEditor extends StatefulWidget {
@@ -298,16 +425,31 @@ class _PrivacyState extends State<PrivacyPage> {
               const Note(
                   'Choose who can see you and contact you. Changes apply immediately.'),
               for (final e in {
-                'profile_visibility': 'Profile details',
-                'status_visibility': 'Online status',
-                'message_permission': 'Messages',
-                'call_permission': 'Calls'
+                'profile_visibility': (
+                  'Profile details',
+                  'Controls who can see your photo, bio and profile details.'
+                ),
+                'status_visibility': (
+                  'Online status',
+                  'Controls who can see when you are online.'
+                ),
+                'message_permission': (
+                  'Messages',
+                  'Choose who may start a private chat with you.'
+                ),
+                'call_permission': (
+                  'Calls',
+                  'Choose who may invite you to a call where calling is available.'
+                ),
               }.entries)
                 Padding(
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     child: DropdownButtonFormField<String>(
                         value: p![e.key],
-                        decoration: InputDecoration(labelText: e.value),
+                        decoration: InputDecoration(
+                            labelText: e.value.$1,
+                            helperText: e.value.$2,
+                            helperMaxLines: 3),
                         items: const [
                           DropdownMenuItem(
                               value: 'nobody', child: Text('Nobody')),
@@ -330,7 +472,8 @@ class _PrivacyState extends State<PrivacyPage> {
                       busy ? null : (v) => change('discoverable_by_phone', v)),
               SwitchListTile(
                   title: const Text('Allow new followers'),
-                  subtitle: const Text('Applies to people who can see your profile details.'),
+                  subtitle: const Text(
+                      'Applies to people who can see your profile details.'),
                   value: p!['allow_followers'] != false,
                   onChanged: busy ? null : (v) => change('allow_followers', v)),
               ListTile(
@@ -497,7 +640,8 @@ class _DiscoverState extends State<DiscoverPage> {
         for (final p in matches)
           ListTile(
               title: Text('@${p['username']}'),
-              subtitle: Text('${p['phone_number']}${p['phone_verified'] == true ? '' : ' · Unverified number'}'),
+              subtitle: Text(
+                  '${p['phone_number']}${p['phone_verified'] == true ? '' : ' · Unverified number'}'),
               trailing: TextButton(
                   onPressed: () => attempt(c, () async {
                         await widget.api.request('contacts/',
@@ -588,12 +732,14 @@ class SecurityPage extends StatelessWidget {
   Widget build(BuildContext c) => Frame(
       title: 'Account and data',
       child: ListView(padding: const EdgeInsets.all(16), children: [
-        ListTile(title: const Text('Phone number and email'),
-          subtitle: const Text('Link another way to sign in to this account'),
-          onTap: () => go(c, LinkedIdentityPage(api: api))),
-        if (const bool.fromEnvironment('ENABLE_EMAIL_OTP')) ListTile(
-            title: const Text('Verify email address'),
-            onTap: () => verifyEmail(c)),
+        ListTile(
+            title: const Text('Phone number and email'),
+            subtitle: const Text('Link another way to sign in to this account'),
+            onTap: () => go(c, LinkedIdentityPage(api: api))),
+        if (const bool.fromEnvironment('ENABLE_EMAIL_OTP'))
+          ListTile(
+              title: const Text('Verify email address'),
+              onTap: () => verifyEmail(c)),
         ListTile(
             title: const Text('Change password'),
             subtitle: const Text('All devices must sign in again afterward.'),
@@ -601,7 +747,8 @@ class SecurityPage extends StatelessWidget {
               if (await edit(c, title: 'Change password', fields: const [
                 Field('current_password', 'Current password',
                     secret: true, max: 128),
-                Field('new_password', 'New password', secret: true, newPassword: true, max: 128)
+                Field('new_password', 'New password',
+                    secret: true, newPassword: true, max: 128)
               ], save: (d) async {
                 await api.request('auth/password/change/',
                     method: 'POST', data: d);
@@ -752,7 +899,6 @@ class CallHistoryPage extends StatelessWidget {
                       : null))));
 }
 
-
 class LinkedIdentityPage extends StatefulWidget {
   const LinkedIdentityPage({super.key, required this.api});
   final SankofaApi api;
@@ -764,37 +910,73 @@ class _LinkedIdentityState extends State<LinkedIdentityPage> {
   Json? identity;
   String? error;
   @override
-  void initState() { super.initState(); load(); }
+  void initState() {
+    super.initState();
+    load();
+  }
+
   Future<void> load() async {
     try {
       final value = obj(await widget.api.request('auth/identities/'));
-      if (mounted) setState(() { identity = value; error = null; });
-    } catch (e) { if (mounted) setState(() => error = '$e'); }
+      if (mounted)
+        setState(() {
+          identity = value;
+          error = null;
+        });
+    } catch (e) {
+      if (mounted) setState(() => error = '$e');
+    }
   }
+
   Future<void> link(String field) async {
     final phone = field == 'phone_number';
-    final done = await edit(context, title: phone ? 'Link phone number' : 'Link email address',
-      action: 'Link to my account', fields: [
-        Field(field, phone ? 'Full phone number (e.g. +23276000000)' : 'Email address',
-          type: phone ? TextInputType.phone : TextInputType.emailAddress),
-        const Field('current_password', 'Current account password', secret: true, max: 128),
-      ], save: (d) async { await widget.api.request('auth/identities/', method: 'POST', data: d); });
+    final done = await edit(context,
+        title: phone ? 'Link phone number' : 'Link email address',
+        action: 'Link to my account',
+        fields: [
+          Field(field,
+              phone ? 'Full phone number (e.g. +23276000000)' : 'Email address',
+              type: phone ? TextInputType.phone : TextInputType.emailAddress),
+          const Field('current_password', 'Current account password',
+              secret: true, max: 128),
+        ], save: (d) async {
+      await widget.api.request('auth/identities/', method: 'POST', data: d);
+    });
     if (done) await load();
   }
+
   @override
-  Widget build(BuildContext c) => Frame(title: 'Phone number and email',
-    child: ListView(padding: const EdgeInsets.all(20), children: [
-      const Note('Use your own phone number and email. No OTP is sent yet, so newly linked details are unverified. Sign in with either linked detail and your existing password. Accounts cannot be merged here.'),
-      if (error != null) ...[Note(error!), TextButton(onPressed: load, child: const Text('Retry'))],
-      if (identity == null && error == null) const Center(child: CircularProgressIndicator()),
-      if (identity != null) ...[
-        for (final entry in {'phone_number': 'Phone number', 'email': 'Email address'}.entries)
-          Card(child: ListTile(title: Text(entry.value),
-            subtitle: Text(identity![entry.key] == null || identity![entry.key] == ''
-              ? 'Not linked' : '${identity![entry.key]} · ${identity![entry.key == 'email' ? 'email_verified' : 'phone_verified'] == true ? 'Verified' : 'Unverified'}'),
-            trailing: identity![entry.key] == null || identity![entry.key] == ''
-              ? TextButton(onPressed: () => link(entry.key), child: const Text('Link')) : null)),
-        const Note('To be found by your number, enable “Find me by phone number” in Privacy settings. Your phone number and email are not added to username search results.'),
-      ],
-    ]));
+  Widget build(BuildContext c) => Frame(
+      title: 'Phone number and email',
+      child: ListView(padding: const EdgeInsets.all(20), children: [
+        const Note(
+            'Use your own phone number and email. No OTP is sent yet, so newly linked details are unverified. Sign in with either linked detail and your existing password. Accounts cannot be merged here.'),
+        if (error != null) ...[
+          Note(error!),
+          TextButton(onPressed: load, child: const Text('Retry'))
+        ],
+        if (identity == null && error == null)
+          const Center(child: CircularProgressIndicator()),
+        if (identity != null) ...[
+          for (final entry in {
+            'phone_number': 'Phone number',
+            'email': 'Email address'
+          }.entries)
+            Card(
+                child: ListTile(
+                    title: Text(entry.value),
+                    subtitle: Text(identity![entry.key] == null ||
+                            identity![entry.key] == ''
+                        ? 'Not linked'
+                        : '${identity![entry.key]} · ${identity![entry.key == 'email' ? 'email_verified' : 'phone_verified'] == true ? 'Verified' : 'Unverified'}'),
+                    trailing: identity![entry.key] == null ||
+                            identity![entry.key] == ''
+                        ? TextButton(
+                            onPressed: () => link(entry.key),
+                            child: const Text('Link'))
+                        : null)),
+          const Note(
+              'To be found by your number, enable “Find me by phone number” in Privacy settings. Your phone number and email are not added to username search results.'),
+        ],
+      ]));
 }

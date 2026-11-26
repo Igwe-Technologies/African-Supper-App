@@ -1,0 +1,80 @@
+name: Echo redesign comparison
+on:
+  pull_request:
+    paths:
+      - 'mobile/lib/**'
+      - 'mobile/preview/redesign_comparison.dart'
+      - '.github/workflows/echo-redesign-preview.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    env:
+      DJANGO_SETTINGS_MODULE: config.settings.test
+      DATABASE_URL: sqlite:////tmp/echo-redesign-preview.sqlite3
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+          cache: true
+      - run: pip install -r requirements-dev.txt
+      - name: Run real test API with synthetic accounts
+        run: |
+          python manage.py migrate --noinput
+          python manage.py shell < tools/seed_visual_preview.py
+          python manage.py runserver localhost:8000 --noreload > "$RUNNER_TEMP/echo-preview-api.log" 2>&1 &
+          for i in $(seq 1 30); do
+            if curl --silent --fail http://localhost:8000/api/v1/health/ > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Render baseline and redesign
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/echo-baseline" 3403868cf09d23304f563f9688b978e6c74f0909
+          cp mobile/preview/redesign_comparison.dart "$RUNNER_TEMP/echo-baseline/mobile/preview/"
+          tester="$FLUTTER_ROOT/bin/cache/artifacts/engine/linux-x64/flutter_tester"
+          mv "$tester" "$tester.comparison"
+          trap 'mv -f "$tester.comparison" "$tester"' EXIT
+          cat > "$tester" <<'SH'
+          #!/usr/bin/env bash
+          args=()
+          for arg in "$@"; do
+            case "$arg" in --use-test-fonts|--disable-asset-fonts) ;; *) args+=("$arg") ;; esac
+          done
+          unset FONTCONFIG_FILE
+          exec "$(dirname "$0")/flutter_tester.comparison" "${args[@]}"
+          SH
+          chmod +x "$tester"
+          (
+            cd "$RUNNER_TEMP/echo-baseline/mobile"
+            ECHO_SCREENSHOT_DIRECTORY="$RUNNER_TEMP/echo-comparison/before" flutter test preview/redesign_comparison.dart --reporter expanded
+          )
+          (
+            cd mobile
+            ECHO_SCREENSHOT_DIRECTORY="$RUNNER_TEMP/echo-comparison/after" flutter test preview/redesign_comparison.dart --reporter expanded
+          )
+      - name: Export screenshot comparisons for review
+        if: always()
+        run: |
+          python - <<'PY'
+          import base64
+          import os
+          from pathlib import Path
+          path = Path(os.environ["RUNNER_TEMP"]) / "echo-comparison"
+          for p in sorted(path.glob("*/*.png")):
+              print("SCREENSHOT_START", p.relative_to(path))
+              data = base64.b64encode(p.read_bytes()).decode()
+              for i in range(0, len(data), 4096):
+                  print("PNG_DATA " + data[i:i+4096])
+              print("SCREENSHOT_END")
+          PY

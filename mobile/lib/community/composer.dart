@@ -30,11 +30,18 @@ class DraftAttachment {
 }
 
 Future<bool> composeCommunity(BuildContext context, SankofaApi api,
-    {Json? item, required bool story}) async =>
-    await go<bool>(context, CommunityComposer(api: api, item: item, story: story)) ?? false;
+        {Json? item, required bool story}) async =>
+    await go<bool>(
+        context, CommunityComposer(api: api, item: item, story: story)) ??
+    false;
 
 class CommunityComposer extends StatefulWidget {
-  const CommunityComposer({super.key, required this.api, required this.story, this.item, this.draft});
+  const CommunityComposer(
+      {super.key,
+      required this.api,
+      required this.story,
+      this.item,
+      this.draft});
   final SankofaApi api;
   final bool story;
   final Json? item, draft;
@@ -46,24 +53,31 @@ class CommunityComposer extends StatefulWidget {
 class _ComposerState extends State<CommunityComposer> {
   Json get source => widget.item ?? widget.draft ?? const {};
   late final body = TextEditingController(text: source['body'] as String?);
-  late String audience = source['audience'] as String? ?? (widget.story ? 'contacts' : 'private');
-  late final selected = Set<String>.from(widget.item?['selected_contacts_for_owner'] as List? ?? []);
+  late String audience =
+      source['audience'] as String? ?? (widget.story ? 'contacts' : 'private');
+  late final selected = Set<String>.from(
+      widget.item?['selected_contacts_for_owner'] as List? ?? []);
   late final attachments = <DraftAttachment>[
     for (final item in rows(widget.draft?['attachments']))
-      DraftAttachment(base64Decode(item['bytes'] as String), item['video'] == true, {
+      DraftAttachment(
+          base64Decode(item['bytes'] as String), item['video'] == true, {
         ...obj(item['trim']),
         if (obj(item['trim'])['cover_bytes'] is String)
-          'cover_bytes': base64Decode(obj(item['trim'])['cover_bytes'] as String),
+          'cover_bytes':
+              base64Decode(obj(item['trim'])['cover_bytes'] as String),
       }),
   ];
   late bool allowDownloads = source['allow_video_downloads'] == true;
   late bool allowPhotosDownload = source['allow_photo_downloads'] == true;
   late bool allowCards = source['allow_card_exports'] == true;
-  bool get hasPhoto => attachments.any((item) => !item.video) ||
+  bool get hasPhoto =>
+      attachments.any((item) => !item.video) ||
       rows(widget.item?['media']).any((item) => item['kind'] == 'photo');
-  bool get hasDraft => !widget.story && widget.item == null && widget.api.canSaveEchoDrafts;
+  bool get hasDraft =>
+      !widget.story && widget.item == null && widget.api.canSaveEchoDrafts;
   bool get hasChanges => body.text.trim().isNotEmpty || attachments.isNotEmpty;
-  bool get hasVideo => attachments.any((item) => item.video) ||
+  bool get hasVideo =>
+      attachments.any((item) => item.video) ||
       rows(widget.item?['media']).any((item) => item['kind'] == 'video');
   final picker = ImagePicker();
   late final publishKey = widget.draft?['id'] as String? ?? const Uuid().v4();
@@ -78,7 +92,10 @@ class _ComposerState extends State<CommunityComposer> {
   }
 
   Future<void> choose(String kind) async {
-    setState(() { choosing = true; error = null; });
+    setState(() {
+      choosing = true;
+      error = null;
+    });
     try {
       final video = kind.startsWith('video');
       final camera = kind.endsWith('camera');
@@ -98,11 +115,14 @@ class _ComposerState extends State<CommunityComposer> {
         );
         files = picked == null ? [] : [picked];
       } else {
-        files = await picker.pickMultiImage(maxWidth: 1600, maxHeight: 1600, imageQuality: 84);
+        files = await picker.pickMultiImage(
+            maxWidth: 1600, maxHeight: 1600, imageQuality: 84);
       }
       if (files.isEmpty || !mounted) return;
       if (files.length + attachments.length > (widget.story ? 1 : 6)) {
-        throw ApiException(widget.story ? 'Choose one status attachment.' : 'Choose up to six Echo attachments.');
+        throw ApiException(widget.story
+            ? 'Choose one status attachment.'
+            : 'Choose up to six Echo attachments.');
       }
       final added = <DraftAttachment>[];
       for (final file in files) {
@@ -112,15 +132,21 @@ class _ComposerState extends State<CommunityComposer> {
         final bytes = await file.readAsBytes();
         if (!mounted) return;
         if (video) {
-          final trim = await go<Json>(context, ClipPage(load: () async => bytes, edit: true));
+          final trim = await go<Json>(
+              context, ClipPage(load: () async => bytes, edit: true));
           if (trim != null) added.add(DraftAttachment(bytes, true, trim));
         } else {
           added.add(DraftAttachment(bytes, false));
         }
       }
-      final size = [...attachments, ...added].fold<int>(0, (count, item) =>
-        count + item.bytes.length + ((item.trim['cover_bytes'] as Uint8List?)?.length ?? 0));
-      if (size > 40 * 1024 * 1024) throw ApiException('Choose attachments under 40 MB in total.');
+      final size = [...attachments, ...added].fold<int>(
+          0,
+          (count, item) =>
+              count +
+              item.bytes.length +
+              ((item.trim['cover_bytes'] as Uint8List?)?.length ?? 0));
+      if (size > 40 * 1024 * 1024)
+        throw ApiException('Choose attachments under 40 MB in total.');
       if (mounted) setState(() => attachments.addAll(added));
     } catch (e) {
       if (mounted) setState(() => error = '$e');
@@ -130,11 +156,18 @@ class _ComposerState extends State<CommunityComposer> {
   }
 
   Future<void> editClip(DraftAttachment attachment) async {
-    final change = await go<Json>(context, ClipPage(
-      load: () async => attachment.bytes, edit: true, initial: attachment.trim));
+    final change = await go<Json>(
+        context,
+        ClipPage(
+            load: () async => attachment.bytes,
+            edit: true,
+            initial: attachment.trim));
     if (change == null || !mounted) return;
     final old = attachment.uploaded;
-    setState(() { attachment.trim = change; attachment.uploaded = null; });
+    setState(() {
+      attachment.trim = change;
+      attachment.uploaded = null;
+    });
     if (old != null) {
       try {
         await widget.api.request('social/media/$old/', method: 'DELETE');
@@ -150,24 +183,42 @@ class _ComposerState extends State<CommunityComposer> {
       ContactSelection(api: widget.api, initial: selected, multiple: true),
     );
     if (found != null && mounted) {
-      setState(() { selected.clear(); selected.addAll(found); });
+      setState(() {
+        selected.clear();
+        selected.addAll(found);
+      });
     }
   }
 
   Future<void> saveDraft({bool confirmed = false}) async {
-    final keep = confirmed || await confirm(context, EchoWords.saveDraft, 'This draft will be saved on this device.');
+    final keep = confirmed ||
+        await confirm(context, EchoWords.saveDraft,
+            'This draft will be saved on this device.');
     if (!keep || !mounted) return;
-    setState(() { busy = true; progress = 'Saving draft…'; });
+    setState(() {
+      busy = true;
+      progress = 'Saving draft…';
+    });
     await attempt(context, () async {
       await widget.api.saveEchoDraft(publishKey, {
-        'body': body.text, 'audience': audience,
-        'allow_video_downloads': allowDownloads, 'allow_photo_downloads': allowPhotosDownload,
+        'body': body.text,
+        'audience': audience,
+        'allow_video_downloads': allowDownloads,
+        'allow_photo_downloads': allowPhotosDownload,
         'allow_card_exports': allowCards,
-        'attachments': [for (final file in attachments) {
-          'bytes': base64Encode(file.bytes), 'video': file.video,
-          'trim': {for (final field in file.trim.entries)
-            field.key: field.value is Uint8List ? base64Encode(field.value as Uint8List) : field.value},
-        }],
+        'attachments': [
+          for (final file in attachments)
+            {
+              'bytes': base64Encode(file.bytes),
+              'video': file.video,
+              'trim': {
+                for (final field in file.trim.entries)
+                  field.key: field.value is Uint8List
+                      ? base64Encode(field.value as Uint8List)
+                      : field.value
+              },
+            }
+        ],
       });
       if (mounted) Navigator.of(context).pop(false);
     });
@@ -175,20 +226,38 @@ class _ComposerState extends State<CommunityComposer> {
   }
 
   Future<void> leaveDraft() async {
-    final action = await showDialog<String>(context: context, builder: (context) => AlertDialog(
-      title: const Text(EchoWords.saveDraft),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, 'discard'), child: const Text('Discard changes')),
-        FilledButton(onPressed: () => Navigator.pop(context, 'save'), child: const Text('Save draft')),
-      ],
-    ));
+    final action = await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+              title: const Text(EchoWords.saveDraft),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(context, 'discard'),
+                    child: const Text('Discard changes')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(context, 'save'),
+                    child: const Text('Save draft')),
+              ],
+            ));
     if (!mounted) return;
     if (action == 'discard') Navigator.of(context).pop(false);
     if (action == 'save') await saveDraft(confirmed: true);
   }
 
+  void moveAttachment(DraftAttachment attachment, int delta) {
+    final from = attachments.indexOf(attachment);
+    final to = from + delta;
+    if (from < 0 || to < 0 || to >= attachments.length) return;
+    setState(() {
+      attachments.removeAt(from);
+      attachments.insert(to, attachment);
+    });
+  }
+
   Future<void> publish() async {
-    if (body.text.trim().isEmpty && attachments.isEmpty &&
+    if (busy || choosing) return;
+    if (body.text.trim().isEmpty &&
+        attachments.isEmpty &&
         (widget.item?['media'] as List? ?? []).isEmpty) {
       setState(() => error = 'Add a photo, video, or caption.');
       return;
@@ -197,26 +266,36 @@ class _ComposerState extends State<CommunityComposer> {
       setState(() => error = 'Choose at least one contact.');
       return;
     }
-    setState(() { error = null; busy = true; });
+    setState(() {
+      error = null;
+      busy = true;
+    });
     final collection = widget.story ? 'stories' : 'social/posts';
     try {
       for (var i = 0; i < attachments.length; i++) {
         final attachment = attachments[i];
         if (attachment.uploaded != null) continue;
-        if (mounted) setState(() => progress = 'Uploading ${i + 1} of ${attachments.length}…');
+        if (mounted)
+          setState(
+              () => progress = 'Uploading ${i + 1} of ${attachments.length}…');
         final result = obj(await widget.api.upload(
-          'social/media/', attachment.bytes,
+          'social/media/',
+          attachment.bytes,
           attachment.video ? 'clip.mp4' : 'photo',
           attachment.video ? 'video/mp4' : 'application/octet-stream',
-          fields: {'kind': attachment.video ? 'video' : 'photo',
+          fields: {
+            'kind': attachment.video ? 'video' : 'photo',
             for (final entry in attachment.trim.entries)
-              if (entry.key != 'cover_bytes') entry.key: entry.value},
+              if (entry.key != 'cover_bytes') entry.key: entry.value
+          },
           videoCover: attachment.trim['cover_bytes'] as Uint8List?,
           responseTimeout: const Duration(seconds: 150),
         ));
         attachment.uploaded = result['id'] as String;
       }
-      if (mounted) setState(() => progress = widget.story ? 'Publishing status…' : EchoWords.publishProgress);
+      if (mounted)
+        setState(() => progress =
+            widget.story ? 'Publishing status…' : EchoWords.publishProgress);
       final item = widget.item;
       await widget.api.request(
         item == null ? '$collection/' : '$collection/${item['id']}/',
@@ -236,22 +315,31 @@ class _ComposerState extends State<CommunityComposer> {
         },
       );
       if (widget.draft != null) {
-        try { await widget.api.deleteEchoDraft(publishKey); } catch (_) {}
+        try {
+          await widget.api.deleteEchoDraft(publishKey);
+        } catch (_) {}
       }
       if (mounted) {
         setState(() => busy = false);
-        if (!widget.story && item == null) notice(context, EchoWords.publishSuccess);
+        if (!widget.story && item == null)
+          notice(context, EchoWords.publishSuccess);
         Navigator.of(context).pop(true);
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          if (e is ApiException && e.status == 400 && '$e'.contains('media_ids')) {
+          if (e is ApiException &&
+              e.status == 400 &&
+              '$e'.contains('media_ids')) {
             for (final attachment in attachments) {
               attachment.uploaded = null;
             }
           }
-          error = widget.story ? '$e' : '${EchoWords.publishFailure}\n$e';
+          error = e is ApiException && e.isConnectionIssue
+              ? 'Connection interrupted. Your draft is still here. Tap ${widget.story ? 'Publish status' : EchoWords.echo} to retry.'
+              : widget.story
+                  ? '$e'
+                  : '${EchoWords.publishFailure}\n$e';
           busy = false;
         });
       }
@@ -271,57 +359,106 @@ class _ComposerState extends State<CommunityComposer> {
         if (!popped && !disabled && hasDraft && hasChanges) leaveDraft();
       },
       child: Frame(
-        title: existing ? (widget.story ? 'Edit status' : EchoWords.editEcho) :
-            (widget.story ? 'Add to Status' : EchoWords.createEcho),
+        title: existing
+            ? (widget.story ? 'Edit status' : EchoWords.editEcho)
+            : (widget.story ? 'Add to Status' : EchoWords.createEcho),
         child: ListView(padding: const EdgeInsets.all(20), children: [
+          TextField(
+            controller: body,
+            maxLines: 5,
+            maxLength: widget.story ? 1000 : 4000,
+            enabled: !disabled,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+                labelText: widget.story ? 'Caption' : EchoWords.echo,
+                hintText: widget.story ? null : EchoWords.composePrompt),
+          ),
           if (!existing) ...[
             Wrap(spacing: 8, runSpacing: 8, children: [
               OutlinedButton.icon(
-                onPressed: disabled || !allowPhotos ? null : () => choose('photo_gallery'),
-                icon: const Icon(Icons.photo_library_outlined), label: const Text('Photos'),
+                onPressed: disabled || !allowPhotos
+                    ? null
+                    : () => choose('photo_gallery'),
+                icon: const Icon(Icons.photo_library_outlined),
+                label: const Text('Photos'),
               ),
               OutlinedButton.icon(
-                onPressed: disabled || !allowPhotos ? null : () => choose('photo_camera'),
-                icon: const Icon(Icons.photo_camera_outlined), label: const Text('Take photo'),
+                onPressed: disabled || !allowPhotos
+                    ? null
+                    : () => choose('photo_camera'),
+                icon: const Icon(Icons.photo_camera_outlined),
+                label: const Text('Take photo'),
               ),
               OutlinedButton.icon(
-                onPressed: disabled || !allowVideo ? null : () => choose('video_gallery'),
-                icon: const Icon(Icons.video_library_outlined), label: const Text('Video'),
+                onPressed: disabled || !allowVideo
+                    ? null
+                    : () => choose('video_gallery'),
+                icon: const Icon(Icons.video_library_outlined),
+                label: const Text('Video'),
               ),
               OutlinedButton.icon(
-                onPressed: disabled || !allowVideo ? null : () => choose('video_camera'),
-                icon: const Icon(Icons.videocam_outlined), label: const Text('Record video'),
+                onPressed: disabled || !allowVideo
+                    ? null
+                    : () => choose('video_camera'),
+                icon: const Icon(Icons.videocam_outlined),
+                label: const Text('Record video'),
               ),
             ]),
             for (final attachment in attachments)
               ListTile(
                 leading: attachment.video
                     ? const Icon(Icons.movie_outlined)
-                    : Image.memory(attachment.bytes, width: 64, height: 52, fit: BoxFit.cover),
+                    : Image.memory(attachment.bytes,
+                        width: 64,
+                        height: 52,
+                        cacheWidth: 192,
+                        fit: BoxFit.cover),
                 title: Text(attachment.video ? 'Edit video' : 'Photo'),
-                subtitle: attachment.video ? Text(attachment.trim['cover_bytes'] != null
-                  ? 'Custom cover photo' : 'Cover at ${attachment.trim['cover_time']} s into clip') : null,
-                onTap: disabled || !attachment.video ? null : () => editClip(attachment),
-                trailing: IconButton(
-                  tooltip: 'Remove media',
-                  icon: const Icon(Icons.close),
-                  onPressed: disabled ? null : () => setState(() => attachments.remove(attachment)),
-                ),
+                subtitle: attachment.video
+                    ? Text(attachment.trim['cover_bytes'] != null
+                        ? 'Custom cover photo'
+                        : 'Cover at ${attachment.trim['cover_time']} s into clip')
+                    : null,
+                onTap: disabled || !attachment.video
+                    ? null
+                    : () => editClip(attachment),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (attachments.length > 1)
+                    PopupMenuButton<int>(
+                      enabled: !disabled,
+                      tooltip: 'Reorder attachment',
+                      onSelected: (delta) => moveAttachment(attachment, delta),
+                      itemBuilder: (_) => [
+                        if (attachments.first != attachment)
+                          const PopupMenuItem(
+                              value: -1, child: Text('Move earlier')),
+                        if (attachments.last != attachment)
+                          const PopupMenuItem(
+                              value: 1, child: Text('Move later')),
+                      ],
+                    ),
+                  IconButton(
+                    tooltip: 'Remove media',
+                    onPressed: disabled
+                        ? null
+                        : () => setState(() => attachments.remove(attachment)),
+                    icon: const Icon(Icons.close),
+                  ),
+                ]),
               ),
           ],
-          const SizedBox(height: 16),
-          TextField(
-            controller: body, maxLines: 5, maxLength: widget.story ? 1000 : 4000,
-            enabled: !disabled, onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(labelText: widget.story ? 'Caption' : EchoWords.echo,
-              hintText: widget.story ? null : EchoWords.composePrompt),
-          ),
           DropdownButtonFormField<String>(
-            value: audience, decoration: InputDecoration(labelText: widget.story ? 'Audience' : EchoWords.echoVisibility),
+            value: audience,
+            decoration: InputDecoration(
+                labelText:
+                    widget.story ? 'Audience' : EchoWords.echoVisibility),
             isExpanded: true,
-            items: audiences.entries.map((entry) => DropdownMenuItem(
-              value: entry.key, child: Text(entry.value),
-            )).toList(),
+            items: audiences.entries
+                .map((entry) => DropdownMenuItem(
+                      value: entry.key,
+                      child: Text(entry.value),
+                    ))
+                .toList(),
             onChanged: disabled ? null : (v) => setState(() => audience = v!),
           ),
           if (audience == 'selected')
@@ -334,27 +471,49 @@ class _ComposerState extends State<CommunityComposer> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Allow video downloads'),
-              subtitle: const Text('People in this audience can save a copy to their device.'),
+              subtitle: const Text(
+                  'People in this audience can save a copy to their device.'),
               value: allowDownloads,
-              onChanged: disabled ? null : (value) => setState(() => allowDownloads = value),
+              onChanged: disabled
+                  ? null
+                  : (value) => setState(() => allowDownloads = value),
             ),
           if (hasPhoto)
-            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Allow picture downloads'),
-              subtitle: const Text('Exports credit you on the picture.'),
-              value: allowPhotosDownload, onChanged: disabled ? null : (value) => setState(() => allowPhotosDownload = value)),
+            SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Allow picture downloads'),
+                subtitle: const Text('Exports credit you on the picture.'),
+                value: allowPhotosDownload,
+                onChanged: disabled
+                    ? null
+                    : (value) => setState(() => allowPhotosDownload = value)),
           if (!widget.story)
-            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Allow text and card sharing'),
-              subtitle: const Text('People who can view this Echo can share its text or create a card with your name.'),
-              value: allowCards, onChanged: disabled ? null : (value) => setState(() => allowCards = value)),
-          if (widget.story) const Note('Your status is visible to this audience for 24 hours.'),
-          if (error != null) Note(error!),
+            SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Allow text and card sharing'),
+                subtitle: const Text(
+                    'People who can view this Echo can share its text or create a card with your name.'),
+                value: allowCards,
+                onChanged: disabled
+                    ? null
+                    : (value) => setState(() => allowCards = value)),
+          if (widget.story)
+            const Note('Your status is visible to this audience for 24 hours.'),
+          if (error != null) Note(error!, tone: NoteTone.error),
           if (busy) ...[const LinearProgressIndicator(), Text(progress)],
           const SizedBox(height: 12),
           FilledButton(
             onPressed: disabled ? null : publish,
-            child: Text(existing ? 'Save changes' : widget.story ? 'Publish status' : EchoWords.echo),
+            child: Text(existing
+                ? 'Save changes'
+                : widget.story
+                    ? 'Publish status'
+                    : EchoWords.echo),
           ),
-          if (hasDraft) TextButton(onPressed: disabled || !hasChanges ? null : saveDraft, child: const Text('Save draft')),
+          if (hasDraft)
+            TextButton(
+                onPressed: disabled || !hasChanges ? null : saveDraft,
+                child: const Text('Save draft')),
         ]),
       ),
     );
@@ -362,7 +521,11 @@ class _ComposerState extends State<CommunityComposer> {
 }
 
 class ContactSelection extends StatefulWidget {
-  const ContactSelection({super.key, required this.api, this.initial = const {}, this.multiple = false});
+  const ContactSelection(
+      {super.key,
+      required this.api,
+      this.initial = const {},
+      this.multiple = false});
   final SankofaApi api;
   final Set<String> initial;
   final bool multiple;
@@ -376,34 +539,39 @@ class _ContactSelectionState extends State<ContactSelection> {
 
   @override
   Widget build(BuildContext context) => Frame(
-    title: widget.multiple ? 'Select contacts' : 'Send in chat',
-    fab: widget.multiple ? FloatingActionButton.extended(
-      onPressed: () => Navigator.pop(context, selected),
-      label: const Text('Done'),
-      icon: const Icon(Icons.check),
-    ) : null,
-    child: PageList(
-      api: widget.api, path: 'contacts/',
-      empty: 'No contacts yet', hint: 'Add people from the Community or Chats screen.',
-      tile: (person, _) {
-        final id = person['user_id'] as String;
-        if (!widget.multiple) {
-          return ListTile(
-            title: Text(personName(person)),
-            onTap: () => Navigator.pop(context, {id}),
-          );
-        }
-        return CheckboxListTile(
-          title: Text(personName(person)), value: selected.contains(id),
-          onChanged: (v) => setState(() {
-            if (v == true) {
-              selected.add(id);
-            } else {
-              selected.remove(id);
+        title: widget.multiple ? 'Select contacts' : 'Send in chat',
+        fab: widget.multiple
+            ? FloatingActionButton.extended(
+                onPressed: () => Navigator.pop(context, selected),
+                label: const Text('Done'),
+                icon: const Icon(Icons.check),
+              )
+            : null,
+        child: PageList(
+          api: widget.api,
+          path: 'contacts/',
+          empty: 'No contacts yet',
+          hint: 'Add people from the Community or Chats screen.',
+          tile: (person, _) {
+            final id = person['user_id'] as String;
+            if (!widget.multiple) {
+              return ListTile(
+                title: Text(personName(person)),
+                onTap: () => Navigator.pop(context, {id}),
+              );
             }
-          }),
-        );
-      },
-    ),
-  );
+            return CheckboxListTile(
+              title: Text(personName(person)),
+              value: selected.contains(id),
+              onChanged: (v) => setState(() {
+                if (v == true) {
+                  selected.add(id);
+                } else {
+                  selected.remove(id);
+                }
+              }),
+            );
+          },
+        ),
+      );
 }
