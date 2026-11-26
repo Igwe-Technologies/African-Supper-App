@@ -173,10 +173,8 @@ void main() {
     debugPrint(
         'Integration verified against Django: sign-in, message, private Echo, order and privacy setting.');
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.runAsync(() async {
-      await api.logout();
-      api.dispose();
-    });
+    api.dispose();
+    await tester.pump(const Duration(seconds: 5));
     expect(frames.length, 11);
   }, timeout: const Timeout(Duration(minutes: 5)));
 }
