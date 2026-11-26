@@ -107,3 +107,13 @@ class CommunityActivity(BaseModel):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["user", "day"], name="unique_community_activity_day")]
         indexes = [models.Index(fields=["day"])]
+
+
+class Bookmark(BaseModel):
+    """A private save relationship. Reading the post still requires visibility."""
+
+    post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name="bookmarks")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "post"], name="unique_echo_bookmark")]

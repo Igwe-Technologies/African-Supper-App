@@ -88,9 +88,22 @@ class _WalletState extends State<WalletPage> {
           path: 'wallets/',
           header:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Note(capabilities['transfers_enabled'] == true
-                ? 'Transfers require verified, unfrozen wallets in enabled markets.'
-                : 'Wallet transfers are currently unavailable.'),
+            Card(
+              color: Theme.of(c).colorScheme.secondaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(EchoSpace.lg),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Wallet overview',
+                          style: Theme.of(c).textTheme.titleLarge),
+                      const SizedBox(height: EchoSpace.sm),
+                      Text(capabilities['transfers_enabled'] == true
+                          ? 'Transfers require verified, unfrozen wallets in enabled markets.'
+                          : 'Wallet transfers are currently unavailable.'),
+                    ]),
+              ),
+            ),
             const Note(
                 'Deposits, withdrawals and gift sending are not available yet.'),
             TextButton(
@@ -105,8 +118,9 @@ class _WalletState extends State<WalletPage> {
                                 'Gifts cannot be sent yet. Creator allocation and settlement must be completed first.'),
                             tile: (g, _) => Card(
                                 child: ListTile(
-                                    leading: const Icon(Icons.card_giftcard,
-                                        color: AppColors.secondary),
+                                    leading: Icon(Icons.card_giftcard,
+                                        color:
+                                            Theme.of(c).colorScheme.secondary),
                                     title: Text('${g['name']}'),
                                     subtitle: Text(
                                         '${widget.api.currency(g['currency'])} ${g['price']}')))))),
@@ -123,15 +137,13 @@ class _WalletState extends State<WalletPage> {
                         Text(widget.api.currency(w['currency']),
                             style: Theme.of(c).textTheme.titleMedium),
                         Text('${w['balance']}',
-                            style: Theme.of(c)
-                                .textTheme
-                                .displaySmall
-                                ?.copyWith(color: AppColors.textPrimary)),
-                        Text(w['is_frozen'] == true
-                            ? 'Frozen'
-                            : w['is_verified'] == true
-                                ? 'Verified'
-                                : 'Awaiting verification'),
+                            style: Theme.of(c).textTheme.displaySmall),
+                        Chip(
+                            label: Text(w['is_frozen'] == true
+                                ? 'Frozen'
+                                : w['is_verified'] == true
+                                    ? 'Verified'
+                                    : 'Awaiting verification')),
                         const SizedBox(height: 12),
                         SelectableText('Wallet ID: ${w['id']}',
                             style: const TextStyle(fontSize: 11)),

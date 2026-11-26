@@ -25,6 +25,25 @@ const _textWidth = 752.0;
 const _textHeight = 684.0;
 const _bodyStyle = TextStyle(fontSize: 40, height: 1.34);
 
+enum EchoCardFont {
+  clean('Clean', null),
+  editorial('Editorial', 'serif'),
+  mono('Monospace', 'monospace');
+
+  const EchoCardFont(this.label, this.family);
+  final String label;
+  final String? family;
+}
+
+enum EchoCardTemplate {
+  classic('Classic'),
+  framed('Framed'),
+  journal('Journal');
+
+  const EchoCardTemplate(this.label);
+  final String label;
+}
+
 bool canShareWrittenEcho(SankofaApi api, Json echo) {
   final body = echo['body'];
   return body is String &&
@@ -64,7 +83,8 @@ TextPainter _painter(String text, TextStyle style, {int? maxLines}) =>
             ? TextDirection.rtl
             : TextDirection.ltr);
 
-List<String> splitEchoCardText(String text) {
+List<String> splitEchoCardText(String text,
+    {EchoCardFont font = EchoCardFont.clean}) {
   final graphemes = text.characters.toList();
   final pages = <String>[];
   var start = 0;
@@ -74,9 +94,9 @@ List<String> splitEchoCardText(String text) {
     var end = low;
     while (low <= high) {
       final middle = (low + high) ~/ 2;
-      final painter =
-          _painter(graphemes.sublist(start, middle).join(), _bodyStyle)
-            ..layout(maxWidth: _textWidth);
+      final painter = _painter(graphemes.sublist(start, middle).join(),
+          _bodyStyle.copyWith(fontFamily: font.family))
+        ..layout(maxWidth: _textWidth);
       final fits = painter.height <= _textHeight;
       painter.dispose();
       if (fits) {
@@ -111,8 +131,11 @@ Future<ui.Image> _decode(Uint8List bytes, int width) async {
 }
 
 Future<List<Uint8List>> renderEchoCards(Json source, EchoCardDesign design,
-    {required bool includeDate, Uint8List? avatar}) async {
-  final pages = splitEchoCardText(source['body'] as String);
+    {required bool includeDate,
+    Uint8List? avatar,
+    EchoCardFont font = EchoCardFont.clean,
+    EchoCardTemplate template = EchoCardTemplate.classic}) async {
+  final pages = splitEchoCardText(source['body'] as String, font: font);
   final creator = obj(source['creator']);
   final username = '@${creator['username']}';
   final name = personName(creator);
@@ -133,6 +156,21 @@ Future<List<Uint8List>> renderEchoCards(Json source, EchoCardDesign design,
       canvas.drawColor(design.background, BlendMode.src);
       canvas.drawRect(const Rect.fromLTWH(0, 0, _cardWidth, 10),
           paint..color = AppColors.gold);
+      if (template == EchoCardTemplate.framed) {
+        canvas.drawRRect(
+            RRect.fromRectAndRadius(const Rect.fromLTWH(25, 26, 850, 1073),
+                const Radius.circular(28)),
+            Paint()
+              ..color = design.foreground.withOpacity(.28)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2);
+      }
+      if (template == EchoCardTemplate.journal) {
+        canvas.drawRRect(
+            RRect.fromRectAndRadius(const Rect.fromLTWH(55, 43, 790, 135),
+                const Radius.circular(20)),
+            Paint()..color = design.foreground.withOpacity(.08));
+      }
       const face = Rect.fromLTWH(66, 63, 96, 96);
       canvas.save();
       canvas.clipPath(Path()..addOval(face));
@@ -157,6 +195,7 @@ Future<List<Uint8List>> renderEchoCards(Json source, EchoCardDesign design,
             text,
             TextStyle(
                 color: color ?? design.foreground,
+                fontFamily: maxLines == null ? font.family : null,
                 fontSize: size,
                 height: 1.34,
                 fontWeight: bold ? FontWeight.w700 : FontWeight.normal),
@@ -183,7 +222,7 @@ Future<List<Uint8List>> renderEchoCards(Json source, EchoCardDesign design,
           logo,
           Rect.fromLTWH(0, 0, logo.width.toDouble(), logo.height.toDouble()),
           mark,
-          paint..filterQuality = FilterQuality.medium);
+          Paint()..filterQuality = FilterQuality.medium);
       canvas.restore();
       label(EchoWords.cardAttribution, 171, 972, 550, 27, bold: true);
       if (includeDate)
@@ -234,6 +273,8 @@ enum _CardAction { shareText, copyText, copyLink, original }
 
 class _CardState extends State<EchoCardPage> {
   EchoCardDesign design = EchoCardDesign.cream;
+  EchoCardFont font = EchoCardFont.clean;
+  EchoCardTemplate template = EchoCardTemplate.classic;
   bool date = true, busy = false;
   int index = 0;
   final pager = PageController();
@@ -242,6 +283,8 @@ class _CardState extends State<EchoCardPage> {
   Future<List<Uint8List>> load() async {
     final currentDesign = design;
     final currentDate = date;
+    final currentFont = font;
+    final currentTemplate = template;
     final source = await _writtenEcho(widget.api, widget.id);
     final url = obj(source['creator'])['avatar_url'];
     Uint8List? avatar;
@@ -253,7 +296,10 @@ class _CardState extends State<EchoCardPage> {
       }
     }
     return renderEchoCards(source, currentDesign,
-        includeDate: currentDate, avatar: avatar);
+        includeDate: currentDate,
+        avatar: avatar,
+        font: currentFont,
+        template: currentTemplate);
   }
 
   void refresh() {
@@ -374,6 +420,38 @@ class _CardState extends State<EchoCardPage> {
                   child: Text('${design.label} design',
                       style: theme.textTheme.labelLarge),
                 ),
+              ),
+              PopupMenuButton<EchoCardFont>(
+                tooltip: 'Select Card Font',
+                enabled: !busy,
+                initialValue: font,
+                onSelected: (value) {
+                  font = value;
+                  refresh();
+                },
+                itemBuilder: (_) => [
+                  for (final option in EchoCardFont.values)
+                    PopupMenuItem(value: option, child: Text(option.label)),
+                ],
+                child: Padding(
+                    padding: const EdgeInsets.all(EchoSpace.md),
+                    child: Text(font.label)),
+              ),
+              PopupMenuButton<EchoCardTemplate>(
+                tooltip: 'Select Card Template',
+                enabled: !busy,
+                initialValue: template,
+                onSelected: (value) {
+                  template = value;
+                  refresh();
+                },
+                itemBuilder: (_) => [
+                  for (final option in EchoCardTemplate.values)
+                    PopupMenuItem(value: option, child: Text(option.label)),
+                ],
+                child: Padding(
+                    padding: const EdgeInsets.all(EchoSpace.md),
+                    child: Text(template.label)),
               ),
               FilterChip(
                 label: const Text('Show date'),

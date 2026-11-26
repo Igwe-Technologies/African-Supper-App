@@ -42,7 +42,7 @@ from apps.profiles.family import communication_allowed, family_allows
 from apps.profiles.permissions import can_call, can_message, can_view_profile, is_blocked_either_direction
 from apps.profiles.serializers import PublicProfileSerializer
 from apps.social.engagement import post_metrics, record_active, record_engagement
-from apps.social.models import Comment, Follow, Like, Post, Repost
+from apps.social.models import Bookmark, Comment, ContentMedia, Follow, Like, Post, Repost
 from apps.social.publishing import PublishSerializer, PublishViewMixin, validate_selected_contacts
 from apps.social.realtime import publish_repost_change
 from apps.social.visibility import visible_comments, visible_posts, visible_stories
@@ -71,6 +71,7 @@ class PostSerializer(PublishSerializer):
     like_count = serializers.IntegerField(source="likes.count", read_only=True)
     comment_count = serializers.SerializerMethodField()
     liked_by_me = serializers.SerializerMethodField()
+    saved_by_me = serializers.SerializerMethodField()
     reposted_by_me = serializers.SerializerMethodField()
     repost_count = serializers.IntegerField(source="reposts.count", read_only=True)
     reposted_by = serializers.SerializerMethodField()
@@ -100,6 +101,11 @@ class PostSerializer(PublishSerializer):
     def get_liked_by_me(self, obj):
         return obj.likes.filter(user=self.context["request"].user).exists()
 
+    def get_saved_by_me(self, obj):
+        if hasattr(obj, "saved_by_viewer"):
+            return obj.saved_by_viewer
+        return Bookmark.objects.filter(post=obj, user=self.context["request"].user).exists()
+
     class Meta:
         model = Post
         fields = [
@@ -112,6 +118,7 @@ class PostSerializer(PublishSerializer):
             "like_count",
             "comment_count",
             "liked_by_me",
+            "saved_by_me",
             "media",
             "media_ids",
             "allow_video_downloads",
@@ -158,13 +165,31 @@ class PostViewSet(PublishViewMixin, OwnedViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        posts = visible_posts(user).select_related("author__profile").prefetch_related("media")
+        saves = Bookmark.objects.filter(post=OuterRef("pk"), user=user)
+        posts = (
+            visible_posts(user)
+            .select_related("author__profile")
+            .prefetch_related("media")
+            .annotate(saved_by_viewer=Exists(saves))
+        )
         if self.action != "list":
             return posts
-        if self.request.query_params.get("media") == "video":
-            posts = posts.filter(media__kind="video").distinct()
+        media_kind = self.request.query_params.get("media")
+        if media_kind in ("photo", "video"):
+            posts = posts.filter(Exists(ContentMedia.objects.filter(post=OuterRef("pk"), kind=media_kind)))
+        term = self.request.query_params.get("q", "").strip()
+        if len(term) > 80:
+            raise ValidationError({"q": "Use 80 characters or fewer."})
+        if term:
+            posts = posts.filter(body__icontains=term)
         profile = self.request.query_params.get("profile")
         mode = self.request.query_params.get("feed", "discover")
+        if mode == "saved":
+            return (
+                posts.filter(saved_by_viewer=True)
+                .annotate(saved_at=Subquery(saves.values("created_at")[:1]))
+                .order_by("-saved_at", "-id")
+            )
         if profile:
             ident = serializers.UUIDField().run_validation(profile)
             if ident in blocked_ids(user):
@@ -183,6 +208,10 @@ class PostViewSet(PublishViewMixin, OwnedViewSet):
             reposted_at=Subquery(reposts.values("created_at")[:1]),
         )
         if profile:
+            if mode == "original":
+                return posts.filter(author_id=ident).order_by("-created_at", "-id")
+            if mode == "reposts":
+                return posts.filter(feed_reposter=ident).order_by("-reposted_at", "-id")
             posts = posts.filter(Q(author_id=ident) | Q(feed_reposter=ident))
         elif mode == "following":
             posts = posts.filter(Q(author=user) | Q(author_id__in=follows) | Q(reposted_at__isnull=False))
@@ -250,6 +279,16 @@ class PostViewSet(PublishViewMixin, OwnedViewSet):
         post = self.get_object()
         self.check_owner(post)
         return Response(post_metrics(post))
+
+    @action(detail=True, methods=["post", "delete"])
+    def bookmark(self, request, pk=None):
+        post = self.get_object()
+        saved = request.method == "POST"
+        if saved:
+            Bookmark.objects.get_or_create(post=post, user=request.user)
+        else:
+            Bookmark.objects.filter(post=post, user=request.user).delete()
+        return Response({"saved_by_me": saved}, headers={"Cache-Control": "private, no-store"})
 
     @action(detail=True, methods=["post", "delete"])
     def like(self, request, pk=None):
@@ -1263,9 +1302,9 @@ class GroupViewSet(OwnedViewSet):
 class NotificationSerializer(serializers.ModelSerializer):
     text = serializers.SerializerMethodField()
 
-    def get_text(self, item):
-        if item.kind != "repost":
-            return item.text
+    actor_profile = serializers.SerializerMethodField()
+
+    def _visible_actor(self, item):
         user = self.context["request"].user
         if "blocked" not in self.context:
             self.context["blocked"] = blocked_ids(user)
@@ -1273,12 +1312,29 @@ class NotificationSerializer(serializers.ModelSerializer):
         if actor and actor.is_active and actor.pk not in self.context["blocked"]:
             profile = getattr(actor, "profile", None)
             if profile and can_view_profile(user.pk, profile):
-                return f"{profile.display_name or '@' + profile.username} {WORDS['reEchoed']} your {WORDS['echo']}."
+                return profile
+        return None
+
+    def get_actor_profile(self, item):
+        profile = self._visible_actor(item)
+        if profile:
+            identity = PublicProfileSerializer(profile, context=self.context).data
+            return {field: identity[field] for field in ("user_id", "display_name", "username", "avatar_url")}
+        return None
+
+    def get_text(self, item):
+        if item.kind != "repost":
+            return item.text
+        profile = self._visible_actor(item)
+        if profile:
+            return (
+                f"{profile.display_name or '@' + profile.username} {WORDS['reEchoed']} your {WORDS['echo']}."
+            )
         return f"Someone {WORDS['reEchoed']} your {WORDS['echo']}."
 
     class Meta:
         model = Notification
-        fields = ["id", "kind", "text", "read_at", "created_at", "target_type", "target_id"]
+        fields = ["id", "kind", "text", "read_at", "created_at", "target_type", "target_id", "actor_profile"]
         read_only_fields = fields
 
 
@@ -1286,12 +1342,24 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = NotificationSerializer
     pagination_class = Pages
 
+    categories = {
+        "likes": ("story_reaction", "like"),
+        "comments": ("comment",),
+        "reechoes": ("repost", "repost_milestone"),
+        "followers": ("follow",),
+        "mentions": ("mention",),
+        "messages": ("chat", "group_chat"),
+    }
+
     def get_queryset(self):
-        return (
-            Notification.objects.filter(user=self.request.user)
-            .select_related("actor__profile")
-            .order_by("-created_at", "-id")
-        )
+        items = Notification.objects.filter(user=self.request.user).select_related("actor__profile")
+        if self.action == "list":
+            category = self.request.query_params.get("category")
+            if category == "system":
+                items = items.exclude(kind__in=[kind for group in self.categories.values() for kind in group])
+            elif category in self.categories:
+                items = items.filter(kind__in=self.categories[category])
+        return items.order_by("-created_at", "-id")
 
     @action(detail=True, methods=["get"])
     def destination(self, request, pk=None):
@@ -1402,7 +1470,14 @@ class ReminderViewSet(OwnedViewSet):
         return Response({"enabled": bool(device.push_token)})
 
     def get_queryset(self):
-        return Reminder.objects.filter(user=self.request.user).order_by("due_at")
+        reminders = Reminder.objects.filter(user=self.request.user)
+        if self.action == "list":
+            state = self.request.query_params.get("state")
+            if state == "completed":
+                return reminders.filter(completed_at__isnull=False).order_by("-completed_at", "-id")
+            if state == "active":
+                reminders = reminders.filter(completed_at__isnull=True)
+        return reminders.order_by("due_at", "id")
 
     def perform_update(self, serializer):
         self.check_owner(serializer.instance)

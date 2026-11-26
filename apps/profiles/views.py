@@ -209,7 +209,17 @@ class PublicProfileByIdView(APIView):
     def get(self, request, user_id):
         profile = get_object_or_404(Profile, user_id=user_id)
         serializer = PublicProfileSerializer(profile, context={"request": request})
-        return Response(serializer.data)
+        data = dict(serializer.data)
+        if can_view_profile(request.user.id, profile):
+            from apps.social.models import Follow
+            from apps.social.visibility import visible_posts
+
+            data["counts"] = {
+                "echoes": visible_posts(request.user).filter(author_id=user_id).count(),
+                "followers": Follow.objects.filter(author_id=user_id, follower__is_active=True).count(),
+                "following": Follow.objects.filter(follower_id=user_id, author__is_active=True).count(),
+            }
+        return Response(data, headers={"Cache-Control": "private, no-store"})
 
 
 class PublicProfileByUsernameView(APIView):

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'api.dart';
 import 'auth/password_requirements.dart';
 
@@ -11,8 +12,17 @@ import 'branding.dart';
 
 void notice(BuildContext c, Object e) =>
     ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text('$e')));
-Future<T?> go<T>(BuildContext c, Widget page) =>
-    Navigator.of(c).push<T>(MaterialPageRoute(builder: (_) => page));
+Future<T?> go<T>(BuildContext c, Widget page) {
+  if (EchoMotion.reduced(c)) {
+    return Navigator.of(c).push<T>(PageRouteBuilder<T>(
+      pageBuilder: (_, __, ___) => page,
+      transitionDuration: Duration.zero,
+      reverseTransitionDuration: Duration.zero,
+    ));
+  }
+  return Navigator.of(c).push<T>(MaterialPageRoute(builder: (_) => page));
+}
+
 String personName(Json p) => '${p['alias'] ?? ''}'.isNotEmpty
     ? '${p['alias']}'
     : '${p['display_name'] ?? ''}'.isNotEmpty
@@ -25,18 +35,39 @@ String dateLabel(dynamic v) {
       : '${d.day}/${d.month}/${d.year} · ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 }
 
-Future<bool> confirm(BuildContext c, String title, String message) async =>
+String relativeDateLabel(dynamic value) {
+  final date = DateTime.tryParse('$value');
+  if (date == null) return '';
+  final age = DateTime.now().difference(date);
+  if (age.isNegative) return dateLabel(value);
+  if (age.inMinutes == 0) return 'Just now';
+  if (age.inHours == 0) return '${age.inMinutes} min ago';
+  if (age.inDays == 0) return '${age.inHours} hr ago';
+  if (age.inDays < 7) return '${age.inDays} d ago';
+  return dateLabel(value);
+}
+
+Future<bool> confirm(BuildContext c, String title, String message,
+        {String action = 'Confirm', bool destructive = false}) async =>
     await showDialog<bool>(
         context: c,
-        builder: (d) =>
-            AlertDialog(title: Text(title), content: Text(message), actions: [
-              TextButton(
-                  onPressed: () => Navigator.pop(d, false),
-                  child: const Text('Cancel')),
-              FilledButton(
-                  onPressed: () => Navigator.pop(d, true),
-                  child: const Text('Confirm'))
-            ])) ??
+        builder: (d) => AlertDialog(
+                scrollable: true,
+                title: Text(title),
+                content: Text(message),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(d, false),
+                      child: const Text('Cancel')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(d, true),
+                      style: destructive
+                          ? FilledButton.styleFrom(
+                              backgroundColor: Theme.of(d).colorScheme.error,
+                              foregroundColor: Theme.of(d).colorScheme.onError)
+                          : null,
+                      child: Text(action))
+                ])) ??
     false;
 Future<void> attempt(BuildContext c, Future<void> Function() action) async {
   try {
@@ -62,7 +93,8 @@ class Frame extends StatelessWidget {
   @override
   Widget build(BuildContext c) => Scaffold(
       appBar: AppBar(
-        title: titleWidget ?? Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        title: titleWidget ??
+            Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: actions,
       ),
       body: SafeArea(
@@ -73,17 +105,106 @@ class Frame extends StatelessWidget {
       floatingActionButton: fab);
 }
 
+enum NoteTone { information, warning, error, success }
+
 class Note extends StatelessWidget {
-  const Note(this.text, {super.key});
+  const Note(this.text, {super.key, this.tone = NoteTone.information});
   final String text;
+  final NoteTone tone;
   @override
-  Widget build(BuildContext c) => Container(
-      margin: const EdgeInsets.symmetric(vertical: 10),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-          color: AppColors.secondary.withOpacity(.08),
-          borderRadius: BorderRadius.circular(16)),
-      child: Text(text, style: const TextStyle(height: 1.5)));
+  Widget build(BuildContext c) {
+    final scheme = Theme.of(c).colorScheme;
+    final (icon, foreground, background) = switch (tone) {
+      NoteTone.information => (
+          Icons.info_outline,
+          scheme.onSecondaryContainer,
+          scheme.secondaryContainer
+        ),
+      NoteTone.warning => (
+          Icons.warning_amber_rounded,
+          scheme.onTertiaryContainer,
+          scheme.tertiaryContainer
+        ),
+      NoteTone.error => (
+          Icons.error_outline,
+          scheme.onErrorContainer,
+          scheme.errorContainer
+        ),
+      NoteTone.success => (
+          Icons.check_circle_outline,
+          scheme.onSecondaryContainer,
+          scheme.secondaryContainer
+        ),
+    };
+    return Semantics(
+      liveRegion: tone != NoteTone.information,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: EchoSpace.sm),
+        padding: const EdgeInsets.all(EchoSpace.lg),
+        decoration: BoxDecoration(
+            color: background,
+            borderRadius: BorderRadius.circular(EchoSpace.radius)),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, size: EchoSpace.icon, color: foreground),
+          const SizedBox(width: EchoSpace.md),
+          Expanded(
+              child: Text(text,
+                  style: Theme.of(c)
+                      .textTheme
+                      .bodyMedium
+                      ?.copyWith(color: foreground))),
+        ]),
+      ),
+    );
+  }
+}
+
+class EchoLoadingRows extends StatelessWidget {
+  const EchoLoadingRows({super.key, this.header});
+  final Widget? header;
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.surfaceContainerHighest;
+    return Semantics(
+      label: 'Loading content',
+      child: ListView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(
+            horizontal: EchoSpace.lg, vertical: EchoSpace.sm),
+        children: [
+          if (header != null) header!,
+          for (var i = 0; i < 3; i++)
+            ExcludeSemantics(
+                child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: EchoSpace.lg),
+              child: Row(children: [
+                DecoratedBox(
+                    decoration:
+                        BoxDecoration(color: color, shape: BoxShape.circle),
+                    child: const SizedBox.square(dimension: 44)),
+                const SizedBox(width: EchoSpace.lg),
+                Expanded(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                      _bar(color, 0.65),
+                      const SizedBox(height: EchoSpace.sm),
+                      _bar(color, .9),
+                    ])),
+              ]),
+            )),
+        ],
+      ),
+    );
+  }
+
+  Widget _bar(Color color, double width) => FractionallySizedBox(
+        widthFactor: width,
+        child: DecoratedBox(
+            decoration: BoxDecoration(
+                color: color, borderRadius: BorderRadius.circular(6)),
+            child: const SizedBox(height: 11)),
+      );
 }
 
 class Avatar extends StatelessWidget {
@@ -91,15 +212,16 @@ class Avatar extends StatelessWidget {
   final String name;
   @override
   Widget build(BuildContext c) => CircleAvatar(
-      backgroundColor: AppColors.secondary.withOpacity(.12),
-      foregroundColor: AppColors.secondary,
+      backgroundColor: Theme.of(c).colorScheme.secondaryContainer,
+      foregroundColor: Theme.of(c).colorScheme.onSecondaryContainer,
       child: Text(name.replaceAll('@', '').isEmpty
           ? 'S'
           : name.replaceAll('@', '').characters.first.toUpperCase()));
 }
 
 class PhotoAvatar extends StatefulWidget {
-  const PhotoAvatar({super.key, required this.api, required this.person, this.size = 40});
+  const PhotoAvatar(
+      {super.key, required this.api, required this.person, this.size = 40});
   final SankofaApi api;
   final Json person;
   final double size;
@@ -126,7 +248,8 @@ class _PhotoAvatarState extends State<PhotoAvatar> {
   @override
   void didUpdateWidget(covariant PhotoAvatar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.person['avatar_url'] != url || oldWidget.api != widget.api) fetch();
+    if (oldWidget.person['avatar_url'] != url || oldWidget.api != widget.api)
+      fetch();
   }
 
   @override
@@ -135,14 +258,18 @@ class _PhotoAvatarState extends State<PhotoAvatar> {
     return SizedBox.square(
       dimension: widget.size,
       child: ClipOval(
-        child: photo == null ? fallback : FutureBuilder<Uint8List>(
-          key: ValueKey(url),
-          future: photo,
-          builder: (context, image) => image.hasData
-              ? Image.memory(image.data!, fit: BoxFit.cover, cacheWidth: (widget.size * 3).round(),
-                  errorBuilder: (_, __, ___) => fallback)
-              : fallback,
-        ),
+        child: photo == null
+            ? fallback
+            : FutureBuilder<Uint8List>(
+                key: ValueKey(url),
+                future: photo,
+                builder: (context, image) => image.hasData
+                    ? Image.memory(image.data!,
+                        fit: BoxFit.cover,
+                        cacheWidth: (widget.size * 3).round(),
+                        errorBuilder: (_, __, ___) => fallback)
+                    : fallback,
+              ),
       ),
     );
   }
@@ -155,7 +282,8 @@ class Empty extends StatelessWidget {
   Widget build(BuildContext c) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 50, horizontal: 24),
       child: Column(children: [
-        const Icon(Icons.diversity_2_outlined, color: AppColors.secondary, size: 48),
+        Icon(Icons.diversity_2_outlined,
+            color: Theme.of(c).colorScheme.secondary, size: 42),
         const SizedBox(height: 18),
         Text(title,
             style: Theme.of(c).textTheme.titleLarge,
@@ -172,6 +300,7 @@ class PageList extends StatefulWidget {
       required this.path,
       required this.tile,
       this.header,
+      this.padding = const EdgeInsets.fromLTRB(16, 8, 16, 90),
       this.onItemsLoaded,
       this.latestAtBottom = false,
       this.cacheOnPhone = false,
@@ -184,7 +313,12 @@ class PageList extends StatefulWidget {
   final String path, empty, hint;
   final Widget Function(Json, VoidCallback) tile;
   final Widget? header;
-  final bool olderFirst, latestAtBottom, cacheOnPhone, singleItem, publicCacheOnly;
+  final EdgeInsetsGeometry padding;
+  final bool olderFirst,
+      latestAtBottom,
+      cacheOnPhone,
+      singleItem,
+      publicCacheOnly;
   final void Function(List<Json>)? onItemsLoaded;
   @override
   State<PageList> createState() => PageListState();
@@ -192,6 +326,7 @@ class PageList extends StatefulWidget {
 
 class PageListState extends State<PageList> {
   List<Json> items = [];
+  final _readNotifications = <String, Object>{};
   String? next, error;
   bool loading = true, busy = false;
   int generation = 0;
@@ -216,6 +351,8 @@ class PageListState extends State<PageList> {
     super.didUpdateWidget(old);
     if (old.path != widget.path) {
       items = [];
+      next = null;
+      error = null;
       loading = true;
       reload();
     }
@@ -231,40 +368,60 @@ class PageListState extends State<PageList> {
     if (preserveHistory && (loading || busy)) return;
     final gen = ++generation;
     final keepRecent = preserveHistory && items.isNotEmpty;
-    final anchor = keepRecent ? (widget.olderFirst ? items.last : items.first)['id'] : null;
+    final anchor = keepRecent
+        ? (widget.olderFirst ? items.last : items.first)['id']
+        : null;
     try {
       if (widget.cacheOnPhone && items.isEmpty) {
-        final bytes = await widget.api.localList(widget.path, publicOnly: widget.publicCacheOnly);
+        final bytes = await widget.api
+            .localList(widget.path, publicOnly: widget.publicCacheOnly);
         if (!mounted || gen != generation) return;
         if (bytes != null) {
           final saved = rows(jsonDecode(utf8.decode(bytes)));
-          setState(() { items = saved; next = null; loading = false; error = null; });
+          setState(() {
+            items = saved;
+            next = null;
+            loading = false;
+            error = null;
+          });
         }
       }
       var d = await widget.api.request(widget.path);
       if (widget.cacheOnPhone && mounted && gen == generation) {
-        final results = rows(d).where((item) => !widget.publicCacheOnly || item['audience'] == 'public');
-        unawaited(widget.api.saveLocalList(widget.path, {'results': results.take(50).toList()},
-          publicOnly: widget.publicCacheOnly));
+        final results = rows(d).where(
+            (item) => !widget.publicCacheOnly || item['audience'] == 'public');
+        unawaited(widget.api.saveLocalList(
+            widget.path, {'results': results.take(50).toList()},
+            publicOnly: widget.publicCacheOnly));
       }
       var refreshed = widget.singleItem ? [obj(d)] : rows(d);
       String? following = obj(d)['next'];
       final visited = <String>{widget.path};
-      for (var page = 1; keepRecent && page < 3 && following != null &&
-          !refreshed.any((m) => m['id'] == anchor); page++) {
+      for (var page = 1;
+          keepRecent &&
+              page < 3 &&
+              following != null &&
+              !refreshed.any((m) => m['id'] == anchor);
+          page++) {
         if (!mounted || gen != generation) return;
-        if (!visited.add(following)) throw ApiException('Invalid pagination loop.');
+        if (!visited.add(following))
+          throw ApiException('Invalid pagination loop.');
         d = await widget.api.request(following);
         final ids = refreshed.map((m) => m['id']).toSet();
         final additional = rows(d).where((m) => ids.add(m['id']));
-        refreshed = widget.olderFirst ? [...additional, ...refreshed] : [...refreshed, ...additional];
+        refreshed = widget.olderFirst
+            ? [...additional, ...refreshed]
+            : [...refreshed, ...additional];
         following = obj(d)['next'];
       }
       if (keepRecent) {
         final ids = refreshed.map((m) => m['id']).toSet();
         final ordered = widget.olderFirst ? items : items.reversed;
-        final retained = ordered.takeWhile((m) => !ids.contains(m['id'])).toList();
-        if (retained.isNotEmpty && retained.length < items.length && following != null) {
+        final retained =
+            ordered.takeWhile((m) => !ids.contains(m['id'])).toList();
+        if (retained.isNotEmpty &&
+            retained.length < items.length &&
+            following != null) {
           refreshed = widget.olderFirst
               ? [...retained, ...refreshed]
               : [...refreshed, ...retained.reversed];
@@ -272,9 +429,16 @@ class PageListState extends State<PageList> {
         }
       }
       if (mounted && gen == generation) {
-        final readIds = items.where((m) => m['status'] == 'read').map((m) => m['id']).toSet();
+        final readIds = items
+            .where((m) => m['status'] == 'read')
+            .map((m) => m['id'])
+            .toSet();
         setState(() {
-          items = refreshed.map((m) => readIds.contains(m['id']) ? {...m, 'status': 'read'} : m).toList();
+          items = refreshed
+              .map((m) =>
+                  readIds.contains(m['id']) ? {...m, 'status': 'read'} : m)
+              .map(_withNotificationRead)
+              .toList();
           next = following;
           error = null;
           loading = false;
@@ -285,12 +449,15 @@ class PageListState extends State<PageList> {
       if (mounted && gen == generation) {
         setState(() {
           if (e is ApiException && (e.status == 403 || e.status == 404)) {
-            if (widget.cacheOnPhone) unawaited(widget.api.removeLocalList(widget.path, publicOnly: widget.publicCacheOnly));
+            if (widget.cacheOnPhone)
+              unawaited(widget.api.removeLocalList(widget.path,
+                  publicOnly: widget.publicCacheOnly));
             items = [];
             next = null;
           }
           error = items.isNotEmpty && e is ApiException && e.isConnectionIssue
-              ? 'Showing saved items. Pull down to reconnect.' : '$e';
+              ? 'Showing saved items. Pull down to reconnect.'
+              : '$e';
           loading = false;
         });
       }
@@ -312,11 +479,17 @@ class PageListState extends State<PageList> {
 
   void notificationRead(String id, Object readAt) {
     if (!mounted) return;
-    generation++;
     setState(() {
-      items = [for (final item in items)
-        if (item['id'] == id) {...item, 'read_at': readAt} else item];
+      _readNotifications[id] = readAt;
+      items = items.map(_withNotificationRead).toList();
     });
+  }
+
+  Json _withNotificationRead(Json item) {
+    final readAt = _readNotifications[item['id']];
+    return readAt != null && item['read_at'] == null
+        ? {...item, 'read_at': readAt}
+        : item;
   }
 
   void messageEvent(String type, Json payload) {
@@ -328,7 +501,8 @@ class PageListState extends State<PageList> {
         final index = items.indexWhere((m) => m['id'] == payload['id']);
         if (index >= 0) {
           items[index] = items[index]['status'] == 'read'
-              ? {...payload, 'status': 'read'} : payload;
+              ? {...payload, 'status': 'read'}
+              : payload;
         } else if (type == 'chat.message') {
           items.add(payload);
         }
@@ -348,7 +522,9 @@ class PageListState extends State<PageList> {
       } else if (type == 'chat.status') {
         final ids = payload['message_ids'] as List? ?? [];
         items = items
-            .map((m) => m['is_mine'] == true && m['status'] != 'read' && ids.contains(m['id'])
+            .map((m) => m['is_mine'] == true &&
+                    m['status'] != 'read' &&
+                    ids.contains(m['id'])
                 ? {...m, 'status': payload['status']}
                 : m)
             .toList();
@@ -364,8 +540,10 @@ class PageListState extends State<PageList> {
       final d = await widget.api.request(next!);
       if (mounted && gen == generation) {
         setState(() {
+          final ids = items.map((item) => item['id']).toSet();
           final extra = rows(d)
-              .where((r) => !items.any((i) => i['id'] == r['id']))
+              .where((r) => ids.add(r['id']))
+              .map(_withNotificationRead)
               .toList();
           items =
               widget.olderFirst ? [...extra, ...items] : [...items, ...extra];
@@ -374,44 +552,68 @@ class PageListState extends State<PageList> {
         widget.onItemsLoaded?.call(items);
       }
     } catch (e) {
-      if (mounted) notice(context, e);
+      if (mounted && gen == generation) notice(context, e);
     } finally {
       if (mounted) setState(() => busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext c) => loading
-      ? const Center(child: CircularProgressIndicator())
-      : RefreshIndicator(
-          onRefresh: reload,
-          child: ListView(
-              reverse: widget.latestAtBottom,
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 90),
-              physics: const AlwaysScrollableScrollPhysics(),
-              children: displayChildren(),
-          ));
-
-  List<Widget> displayChildren() {
-    final children = <Widget>[
-                if (widget.header != null) widget.header!,
-                if (error != null) ...[
-                  Note(error!),
-                  TextButton(onPressed: reload, child: const Text('Try again'))
-                ],
-                if (items.isEmpty && error == null)
-                  Empty(widget.empty, widget.hint),
-                if (widget.olderFirst && next != null)
-                  TextButton(
-                      onPressed: busy ? null : more,
-                      child: const Text('Earlier messages')),
-                for (final i in items) widget.tile(i, () => reload()),
-                if (!widget.olderFirst && next != null)
-                  OutlinedButton(
-                      onPressed: busy ? null : more,
-                      child: Text(busy ? 'Loading…' : 'Load more'))
-              ];
-    return widget.latestAtBottom ? children.reversed.toList() : children;
+  Widget build(BuildContext c) {
+    if (loading) return const EchoLoadingRows();
+    final prefix = <Widget>[
+      if (widget.header != null) widget.header!,
+      if (error != null) ...[
+        Note(error!, tone: items.isEmpty ? NoteTone.error : NoteTone.warning),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(onPressed: reload, child: const Text('Try again')),
+        ),
+      ],
+      if (items.isEmpty && error == null) Empty(widget.empty, widget.hint),
+      if (widget.olderFirst && next != null)
+        TextButton(
+            onPressed: busy ? null : more,
+            child: const Text('Earlier messages')),
+    ];
+    final hasMore = !widget.olderFirst && next != null;
+    final count = prefix.length + items.length + (hasMore ? 1 : 0);
+    int visualIndex(int index) =>
+        widget.latestAtBottom ? count - 1 - index : index;
+    final itemIndices = {
+      for (var i = 0; i < items.length; i++)
+        if (items[i]['id'] != null)
+          items[i]['id']: visualIndex(i + prefix.length),
+    };
+    return RefreshIndicator(
+      onRefresh: reload,
+      child: ListView.builder(
+        reverse: widget.latestAtBottom,
+        padding: widget.padding,
+        physics: const AlwaysScrollableScrollPhysics(),
+        itemCount: count,
+        findChildIndexCallback: (key) =>
+            key is ValueKey ? itemIndices[key.value] : null,
+        itemBuilder: (context, index) {
+          final logical = visualIndex(index);
+          if (logical < prefix.length) return prefix[logical];
+          final row = logical - prefix.length;
+          if (row == items.length) {
+            return Padding(
+                padding: const EdgeInsets.all(EchoSpace.lg),
+                child: OutlinedButton(
+                  onPressed: busy ? null : more,
+                  child: Text(busy ? 'Loading…' : 'Load more'),
+                ));
+          }
+          final item = items[row];
+          return KeyedSubtree(
+            key: item['id'] == null ? null : ValueKey(item['id']),
+            child: widget.tile(item, reload),
+          );
+        },
+      ),
+    );
   }
 }
 
@@ -421,13 +623,14 @@ class Field {
       this.required = true,
       this.secret = false,
       this.newPassword = false,
+      this.otp = false,
       this.max = 200,
       this.lines = 1,
       this.options,
       this.type,
       this.validate});
   final String key, label, initial;
-  final bool required, secret, newPassword;
+  final bool required, secret, newPassword, otp;
   final int max, lines;
   final Map<String, String>? options;
   final TextInputType? type;
@@ -472,6 +675,7 @@ class _EditState extends State<EditPage> {
     for (final f in widget.fields) f.key: TextEditingController(text: f.initial)
   };
   bool busy = false;
+  final visibleSecrets = <String>{};
   String? error;
   @override
   void dispose() {
@@ -482,7 +686,7 @@ class _EditState extends State<EditPage> {
   }
 
   Future<void> save() async {
-    if (!form.currentState!.validate()) return;
+    if (busy || !form.currentState!.validate()) return;
     setState(() {
       busy = true;
       error = null;
@@ -531,23 +735,48 @@ class _EditState extends State<EditPage> {
                       : TextFormField(
                           controller: inputs[f.key],
                           enabled: !busy,
-                          obscureText: f.secret,
+                          obscureText:
+                              f.secret && !visibleSecrets.contains(f.key),
                           enableSuggestions: !f.secret,
                           autocorrect: !f.secret,
-                          maxLength: f.max,
+                          maxLength: f.otp ? 6 : f.max,
                           maxLines: f.secret ? 1 : f.lines,
-                          keyboardType: f.type,
+                          keyboardType: f.otp ? TextInputType.number : f.type,
+                          autofillHints:
+                              f.otp ? const [AutofillHints.oneTimeCode] : null,
+                          inputFormatters: f.otp
+                              ? [FilteringTextInputFormatter.digitsOnly]
+                              : null,
                           decoration: InputDecoration(
-                              labelText: f.label, alignLabelWithHint: true),
+                            labelText: f.label,
+                            alignLabelWithHint: true,
+                            suffixIcon: !f.secret
+                                ? null
+                                : IconButton(
+                                    tooltip: visibleSecrets.contains(f.key)
+                                        ? 'Hide password'
+                                        : 'Show password',
+                                    icon: Icon(visibleSecrets.contains(f.key)
+                                        ? Icons.visibility_off_outlined
+                                        : Icons.visibility_outlined),
+                                    onPressed: () => setState(() {
+                                      if (!visibleSecrets.add(f.key))
+                                        visibleSecrets.remove(f.key);
+                                    }),
+                                  ),
+                          ),
                           validator: (v) =>
                               f.required && (v ?? '').trim().isEmpty
                                   ? 'This field is required'
-                                  : f.newPassword
-                                      ? passwordRequirementsError(v ?? '')
-                                      : f.validate?.call(v ?? ''))),
-              if (f.newPassword) PasswordRequirements(controller: inputs[f.key]!),
+                                  : f.otp && (v?.length ?? 0) != 6
+                                      ? 'Enter all six digits'
+                                      : f.newPassword
+                                          ? passwordRequirementsError(v ?? '')
+                                          : f.validate?.call(v ?? ''))),
+              if (f.newPassword)
+                PasswordRequirements(controller: inputs[f.key]!),
             ],
-            if (error != null) Note(error!),
+            if (error != null) Note(error!, tone: NoteTone.error),
             const SizedBox(height: 16),
             FilledButton(
                 onPressed: busy ? null : save,

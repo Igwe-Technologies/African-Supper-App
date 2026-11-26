@@ -1,0 +1,213 @@
+import 'package:flutter/material.dart';
+
+import 'echo_brand.g.dart';
+
+abstract final class EchoSpace {
+  static const xs = 4.0, sm = 8.0, md = 12.0, lg = 16.0, xl = 24.0, xxl = 32.0;
+  static const radius = 14.0, panelRadius = 20.0, sheetRadius = 26.0;
+  static const touch = 48.0, icon = 22.0, contentWidth = 760.0;
+}
+
+abstract final class EchoMotion {
+  static const quick = Duration(milliseconds: 160);
+  static const standard = Duration(milliseconds: 220);
+  static const startup = Duration(milliseconds: 840);
+
+  static bool reduced(BuildContext context) {
+    final media = MediaQuery.maybeOf(context);
+    return media?.disableAnimations == true ||
+        media?.accessibleNavigation == true;
+  }
+
+  static Duration duration(BuildContext context,
+          [Duration normal = standard]) =>
+      reduced(context) ? Duration.zero : normal;
+}
+
+class EchoFeedback extends ThemeExtension<EchoFeedback> {
+  const EchoFeedback({required this.success, required this.warning});
+  final Color success, warning;
+  static EchoFeedback of(BuildContext context) =>
+      Theme.of(context).extension<EchoFeedback>()!;
+
+  @override
+  EchoFeedback copyWith({Color? success, Color? warning}) => EchoFeedback(
+      success: success ?? this.success, warning: warning ?? this.warning);
+
+  @override
+  EchoFeedback lerp(covariant EchoFeedback? other, double t) => other == null
+      ? this
+      : EchoFeedback(
+          success: Color.lerp(success, other.success, t)!,
+          warning: Color.lerp(warning, other.warning, t)!,
+        );
+}
+
+abstract final class AppTheme {
+  static final light = _build(Brightness.light);
+  static final dark = _build(Brightness.dark);
+
+  static ThemeData _build(Brightness brightness) {
+    final dark = brightness == Brightness.dark;
+    final scheme = ColorScheme.fromSeed(
+      brightness: brightness,
+      seedColor: const Color(EchoPalette.secondary),
+      primary: dark ? const Color(0xffffaf87) : const Color(0xffa63d17),
+      onPrimary: dark ? const Color(0xff381505) : Colors.white,
+      primaryContainer:
+          dark ? const Color(0xff653320) : const Color(0xffffe2d3),
+      onPrimaryContainer:
+          dark ? const Color(0xffffdacc) : const Color(0xff60240b),
+      secondary: dark ? const Color(0xff8cdbb9) : const Color(0xff126345),
+      onSecondary: dark ? const Color(0xff092b1d) : Colors.white,
+      secondaryContainer:
+          dark ? const Color(0xff224638) : const Color(0xffdfefe6),
+      onSecondaryContainer:
+          dark ? const Color(0xffc7f3db) : const Color(0xff124632),
+      tertiary: dark ? const Color(0xfff2c46e) : const Color(0xff7b5009),
+      surface:
+          dark ? const Color(0xff1b211e) : const Color(EchoPalette.surface),
+      surfaceContainerLow:
+          dark ? const Color(0xff202823) : const Color(0xfff8f4ee),
+      surfaceContainerHighest:
+          dark ? const Color(0xff344239) : const Color(0xffeee8df),
+      onSurface:
+          dark ? const Color(0xfff1f3ed) : const Color(EchoPalette.textPrimary),
+      onSurfaceVariant:
+          dark ? const Color(0xffbecac0) : const Color(0xff62564c),
+      outline: dark ? const Color(0xff89998e) : const Color(0xff796e64),
+      outlineVariant: dark ? const Color(0xff3c4b41) : const Color(0xffe3dcd3),
+      error: dark ? const Color(0xffffb4ab) : const Color(0xffa72824),
+      onError: dark ? const Color(0xff530c08) : Colors.white,
+    );
+    final base = ThemeData(useMaterial3: true, colorScheme: scheme);
+    final text = base.textTheme;
+    final typography = text.copyWith(
+      headlineLarge: text.headlineLarge?.copyWith(
+          fontWeight: FontWeight.w800, height: 1.12, letterSpacing: -.8),
+      headlineMedium: text.headlineMedium?.copyWith(
+          fontWeight: FontWeight.w700, height: 1.16, letterSpacing: -.6),
+      headlineSmall: text.headlineSmall
+          ?.copyWith(fontWeight: FontWeight.w700, height: 1.22),
+      titleLarge: text.titleLarge?.copyWith(
+          fontWeight: FontWeight.w700, height: 1.23, letterSpacing: -.3),
+      titleMedium:
+          text.titleMedium?.copyWith(fontWeight: FontWeight.w600, height: 1.28),
+      bodyLarge: text.bodyLarge?.copyWith(height: 1.46),
+      bodyMedium: text.bodyMedium?.copyWith(height: 1.42),
+      bodySmall:
+          text.bodySmall?.copyWith(height: 1.4, color: scheme.onSurfaceVariant),
+      labelLarge: text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+      labelMedium: text.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+    );
+    final fieldShape = BorderRadius.circular(EchoSpace.radius);
+    final controlShape = RoundedRectangleBorder(borderRadius: fieldShape);
+    final min = const Size(0, EchoSpace.touch);
+    return base.copyWith(
+      extensions: [
+        EchoFeedback(
+          success: scheme.secondary,
+          warning: dark ? const Color(0xfff5ca81) : const Color(0xff815208),
+        ),
+      ],
+      scaffoldBackgroundColor:
+          dark ? const Color(0xff141b17) : const Color(EchoPalette.background),
+      textTheme: typography,
+      iconTheme:
+          IconThemeData(size: EchoSpace.icon, color: scheme.onSurfaceVariant),
+      appBarTheme: AppBarTheme(
+        backgroundColor: scheme.surface,
+        foregroundColor: scheme.onSurface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        titleTextStyle: typography.titleLarge,
+      ),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: scheme.primary,
+        foregroundColor: scheme.onPrimary,
+        elevation: 1,
+      ),
+      textButtonTheme: TextButtonThemeData(
+          style: TextButton.styleFrom(
+        foregroundColor: scheme.primary,
+        minimumSize: min,
+        shape: controlShape,
+      )),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+        foregroundColor: scheme.primary,
+        minimumSize: min,
+        shape: controlShape,
+      )),
+      filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+        minimumSize: min,
+        shape: controlShape,
+      )),
+      iconButtonTheme: IconButtonThemeData(
+          style: IconButton.styleFrom(
+        minimumSize: const Size.square(EchoSpace.touch),
+      )),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: scheme.surface,
+        modalBackgroundColor: scheme.surface,
+        surfaceTintColor: Colors.transparent,
+        showDragHandle: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+              top: Radius.circular(EchoSpace.sheetRadius)),
+        ),
+      ),
+      dialogTheme: DialogTheme(
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(EchoSpace.panelRadius)),
+        backgroundColor: scheme.surface,
+      ),
+      snackBarTheme:
+          const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: scheme.surface,
+        indicatorColor: scheme.secondaryContainer,
+        labelTextStyle: WidgetStateProperty.resolveWith(
+            (states) => typography.labelMedium?.copyWith(
+                  color: states.contains(WidgetState.selected)
+                      ? scheme.onSurface
+                      : scheme.onSurfaceVariant,
+                )),
+        iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
+              color: states.contains(WidgetState.selected)
+                  ? scheme.onSecondaryContainer
+                  : scheme.onSurfaceVariant,
+            )),
+      ),
+      navigationRailTheme: NavigationRailThemeData(
+        backgroundColor: scheme.surface,
+        indicatorColor: scheme.secondaryContainer,
+        selectedIconTheme: IconThemeData(color: scheme.onSecondaryContainer),
+        unselectedIconTheme: IconThemeData(color: scheme.onSurfaceVariant),
+      ),
+      cardTheme: CardTheme(
+        elevation: 0,
+        color: scheme.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(EchoSpace.panelRadius),
+          side: BorderSide(color: scheme.outlineVariant),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: scheme.surface,
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: EchoSpace.lg, vertical: 15),
+        enabledBorder: OutlineInputBorder(
+            borderRadius: fieldShape,
+            borderSide: BorderSide(color: scheme.outline)),
+        focusedBorder: OutlineInputBorder(
+            borderRadius: fieldShape,
+            borderSide: BorderSide(color: scheme.primary, width: 2)),
+        border: OutlineInputBorder(borderRadius: fieldShape),
+      ),
+    );
+  }
+}

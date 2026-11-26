@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:app_links/app_links.dart';
 import 'api.dart';
 import 'session_store.dart';
+import 'experience.dart';
+import 'screens/welcome.dart';
 import 'ui.dart';
 import 'screens/auth.dart';
 import 'screens/chat.dart';
@@ -15,8 +17,9 @@ import 'screens/organizer.dart';
 void main() => runApp(const SankofaApp());
 
 class SankofaApp extends StatefulWidget {
-  const SankofaApp({super.key, this.api});
+  const SankofaApp({super.key, this.api, this.experience});
   final SankofaApi? api;
+  final EchoExperience? experience;
   @override
   State<SankofaApp> createState() => _AppState();
 }
@@ -27,8 +30,12 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
   bool foreground = true;
   Future<void> presence() async {
     if (!api.signedIn) return;
-    try { await api.request("profiles/me/presence/", method: foreground ? "POST" : "DELETE"); } catch (_) {}
+    try {
+      await api.request("profiles/me/presence/",
+          method: foreground ? "POST" : "DELETE");
+    } catch (_) {}
   }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     foreground = state == AppLifecycleState.resumed;
@@ -37,14 +44,22 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
     }
     unawaited(presence());
   }
-  late final api = widget.api ?? SankofaApi(sessionStore: SecureSessionStore(), enableOffline: true);
+
+  late final api = widget.api ??
+      SankofaApi(sessionStore: SecureSessionStore(), enableOffline: true);
+  late final EchoExperience experience =
+      widget.experience ?? EchoExperience(SecureSessionStore());
   bool restoring = true, slowStart = false;
   String? restoreError;
   Timer? startupHint;
 
   Future<void> restore() async {
     reconnectTimer?.cancel();
-    setState(() { restoring = true; slowStart = false; restoreError = null; });
+    setState(() {
+      restoring = true;
+      slowStart = false;
+      restoreError = null;
+    });
     startupHint?.cancel();
     startupHint = Timer(const Duration(seconds: 6), () {
       if (mounted) setState(() => slowStart = true);
@@ -68,6 +83,7 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
       }
     }
   }
+
   final nav = GlobalKey<NavigatorState>();
   bool wasSignedIn = false, hadHome = false;
   StreamSubscription<Uri>? links;
@@ -75,7 +91,8 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
 
   void receiveLink(Uri uri) {
     try {
-      if (groupInviteToken(uri, api) == null && sharedPostId(uri, api) == null) return;
+      if (groupInviteToken(uri, api) == null && sharedPostId(uri, api) == null)
+        return;
       pendingLink = uri;
       openPendingLink();
     } catch (_) {
@@ -84,8 +101,12 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
   }
 
   void openPendingLink() {
-    if (!mounted || restoring || restoreError != null || !api.signedIn ||
-        api.profileSetupPending || pendingLink == null) return;
+    if (!mounted ||
+        restoring ||
+        restoreError != null ||
+        !api.signedIn ||
+        api.profileSetupPending ||
+        pendingLink == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final uri = pendingLink;
       final navigator = nav.currentState;
@@ -94,9 +115,11 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
       final token = groupInviteToken(uri, api);
       final id = sharedPostId(uri, api);
       if (token != null) {
-        navigator.push(MaterialPageRoute<void>(builder: (_) => JoinGroupPage(api: api, token: token)));
+        navigator.push(MaterialPageRoute<void>(
+            builder: (_) => JoinGroupPage(api: api, token: token)));
       } else if (id != null) {
-        navigator.push(MaterialPageRoute<void>(builder: (_) => PostDetailPage(api: api, id: id)));
+        navigator.push(MaterialPageRoute<void>(
+            builder: (_) => PostDetailPage(api: api, id: id)));
       }
     });
   }
@@ -105,14 +128,26 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     api.addListener(changed);
+    experience.addListener(appearanceChanged);
+    if (widget.api == null || widget.experience != null)
+      unawaited(experience.load());
     unawaited(restore());
     try {
-      links = AppLinks().uriLinkStream.listen(receiveLink, onError: (Object _) {});
+      links =
+          AppLinks().uriLinkStream.listen(receiveLink, onError: (Object _) {});
     } catch (_) {
       // Deep linking is optional on platforms without a handler.
     }
     WidgetsBinding.instance.addObserver(this);
-    presenceTimer = Timer.periodic(const Duration(seconds: 45), (_) { if (foreground) unawaited(presence()); });
+    presenceTimer = Timer.periodic(const Duration(seconds: 45), (_) {
+      if (foreground) unawaited(presence());
+    });
+  }
+
+  void appearanceChanged() {
+    api.dataSaver = experience.dataSaver;
+    api.autoplay = experience.autoplay;
+    if (mounted) setState(() {});
   }
 
   void changed() {
@@ -137,6 +172,8 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
     links?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     api.removeListener(changed);
+    experience.removeListener(appearanceChanged);
+    if (widget.experience == null) experience.dispose();
     if (widget.api == null) api.dispose();
     super.dispose();
   }
@@ -147,42 +184,65 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
       title: EchoBrand.name,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      home: api.canOpenOffline && !api.profileSetupPending
-          ? HomePage(key: ValueKey(api.userId), api: api, reconnect: restore)
-          : restoring || restoreError != null
-          ? Scaffold(body: Center(child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const EchoLogo(size: 80),
-                const SizedBox(height: 12),
-                const Text(EchoBrand.tagline, textAlign: TextAlign.center),
-                const SizedBox(height: 24),
-                if (restoring) ...[
-                  const CircularProgressIndicator(),
-                  const SizedBox(height: 16),
-                  Text(slowStart ? 'Reconnecting to ${EchoBrand.name}…' : 'Opening ${EchoBrand.name}…',
-                      textAlign: TextAlign.center),
-                ] else ...[
-                  Text(restoreError!, textAlign: TextAlign.center),
-                  const SizedBox(height: 16),
-                  FilledButton(onPressed: restore, child: const Text('Try again')),
-                ],
-              ]))))
-          : api.signedIn
-              ? (api.profileSetupPending ? ProfileSetupPage(api: api) : HomePage(key: ValueKey(api.userId), api: api, reconnect: restore))
-              : LoginPage(api: api));
+      darkTheme: AppTheme.dark,
+      themeMode: experience.theme,
+      home: openingSurface());
+
+  Widget openingSurface() {
+    if ((api.signedIn || api.canOpenOffline) && !api.profileSetupPending) {
+      return HomePage(
+          key: ValueKey(api.userId),
+          api: api,
+          reconnect: restore,
+          experience: experience);
+    }
+    if (restoring || restoreError != null) {
+      return EchoStartup(
+        connecting: restoring,
+        message: restoreError ??
+            (slowStart
+                ? 'Waiting for an internet connection…'
+                : 'Opening ${EchoBrand.name}…'),
+        retry: restoring ? null : restore,
+      );
+    }
+    if (api.signedIn) return ProfileSetupPage(api: api);
+    if (!experience.introduced)
+      return EchoIntroduction(finish: experience.finishIntroduction);
+    return LoginPage(api: api);
+  }
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, required this.api, this.reconnect});
+  const HomePage(
+      {super.key, required this.api, this.reconnect, this.experience});
   final SankofaApi api;
   final VoidCallback? reconnect;
+  final EchoExperience? experience;
   @override
   State<HomePage> createState() => _HomeState();
 }
 
 class _HomeState extends State<HomePage> {
-  int tab = 0;
+  int tab = 0, unread = 0;
+  final visited = <int>{0};
+  void select(int index) => setState(() {
+        tab = index;
+        visited.add(index);
+      });
+  void updateUnread(int count) {
+    if (mounted && count != unread) setState(() => unread = count);
+  }
+
+  Widget destination(IconData icon, int index) {
+    final symbol = Icon(icon);
+    if (index != 0 || unread == 0) return symbol;
+    return Semantics(
+      label: '$unread unread messages in loaded conversations',
+      child: Badge(label: Text(unread > 99 ? '99+' : '$unread'), child: symbol),
+    );
+  }
+
   static const names = ['Chats', 'Community', 'Market', 'Groups', 'You'];
   static const icons = [
     Icons.chat_bubble_outline,
@@ -194,58 +254,87 @@ class _HomeState extends State<HomePage> {
   @override
   Widget build(BuildContext c) {
     final pages = [
-      ChatsPage(api: widget.api),
-      CommunityPage(api: widget.api),
+      ChatsPage(api: widget.api, selected: tab == 0, onUnread: updateUnread),
+      CommunityPage(api: widget.api, selected: tab == 1),
       MarketPage(api: widget.api),
       GroupsPage(api: widget.api),
-      AccountPage(api: widget.api)
+      AccountPage(api: widget.api, experience: widget.experience)
     ];
     return LayoutBuilder(
-        builder: (c, s) => Scaffold(
-            appBar: AppBar(
-                title: Row(children: [
-                  const EchoLogo(size: 44),
-                  const SizedBox(width: 10),
-                  Text(names[tab])
-                ]),
-                actions: [
-                  IconButton(
-                      tooltip: 'Reminders',
-                      onPressed: () => go(c, RemindersPage(api: widget.api)),
-                      icon: const Icon(Icons.alarm_outlined)),
-                  InboxBell(key: ValueKey(widget.api.userId), api: widget.api)
-                ]),
-            body: Column(children: [
-              if (!widget.api.signedIn && widget.api.canOpenOffline)
-                MaterialBanner(
-                  content: const Text('Reconnecting. Saved chats and downloads are available.'),
-                  actions: [TextButton(onPressed: widget.reconnect, child: const Text('Retry'))]),
-              Expanded(child: Row(children: [
-              if (s.maxWidth >= 800)
-                NavigationRail(
-                    selectedIndex: tab,
-                    labelType: NavigationRailLabelType.all,
-                    onDestinationSelected: (i) => setState(() => tab = i),
-                    destinations: [
-                      for (var i = 0; i < 5; i++)
-                        NavigationRailDestination(
-                            icon: Icon(icons[i]), label: Text(names[i]))
+        builder: (c, s) => PopScope(
+            canPop: tab == 0,
+            onPopInvokedWithResult: (didPop, result) {
+              if (!didPop && tab != 0) select(0);
+            },
+            child: Scaffold(
+                appBar: AppBar(
+                    title: Row(children: [
+                      const EchoLogo(size: 44),
+                      const SizedBox(width: 10),
+                      Text(names[tab])
                     ]),
-              Expanded(
-                  child: Center(
-                      child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 850),
-                          child: pages[tab])))
-            ]))]),
-            bottomNavigationBar: s.maxWidth >= 800
-                ? null
-                : NavigationBar(
-                    selectedIndex: tab,
-                    onDestinationSelected: (i) => setState(() => tab = i),
-                    destinations: [
-                        for (var i = 0; i < 5; i++)
-                          NavigationDestination(
-                              icon: Icon(icons[i]), label: names[i])
-                      ])));
+                    actions: [
+                      IconButton(
+                          tooltip: 'Reminders',
+                          onPressed: () =>
+                              go(c, RemindersPage(api: widget.api)),
+                          icon: const Icon(Icons.alarm_outlined)),
+                      InboxBell(
+                          key: ValueKey(widget.api.userId), api: widget.api)
+                    ]),
+                body: Column(children: [
+                  if (!widget.api.signedIn && widget.api.canOpenOffline)
+                    MaterialBanner(
+                        content: const Text(
+                            'Reconnecting. Previously loaded chats and downloads are available.'),
+                        actions: [
+                          TextButton(
+                              onPressed: widget.reconnect,
+                              child: const Text('Retry'))
+                        ]),
+                  Expanded(
+                      child: Row(children: [
+                    if (s.maxWidth >= 800)
+                      NavigationRail(
+                          selectedIndex: tab,
+                          labelType: NavigationRailLabelType.all,
+                          onDestinationSelected: select,
+                          destinations: [
+                            for (var i = 0; i < 5; i++)
+                              NavigationRailDestination(
+                                  icon: destination(icons[i], i),
+                                  label: Text(names[i]))
+                          ]),
+                    Expanded(
+                        child: Center(
+                            child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 850),
+                                child: IndexedStack(index: tab, children: [
+                                  for (var i = 0; i < pages.length; i++)
+                                    TickerMode(
+                                      enabled: i == tab,
+                                      child: visited.contains(i)
+                                          ? pages[i]
+                                          : const SizedBox.shrink(),
+                                    ),
+                                ]))))
+                  ]))
+                ]),
+                bottomNavigationBar: s.maxWidth >= 800
+                    ? null
+                    : NavigationBar(
+                        labelBehavior: MediaQuery.textScalerOf(c).scale(12) > 17
+                            ? NavigationDestinationLabelBehavior
+                                .onlyShowSelected
+                            : NavigationDestinationLabelBehavior.alwaysShow,
+                        selectedIndex: tab,
+                        onDestinationSelected: select,
+                        destinations: [
+                            for (var i = 0; i < 5; i++)
+                              NavigationDestination(
+                                  icon: destination(icons[i], i),
+                                  label: names[i])
+                          ]))));
   }
 }

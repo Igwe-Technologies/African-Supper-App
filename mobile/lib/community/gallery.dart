@@ -177,6 +177,7 @@ class _EchoGalleryState extends State<EchoGallery> {
   late int index = widget.start;
   late final controller = PageController(initialPage: index);
   bool zoomed = false, exporting = false;
+  double? exportProgress;
 
   @override
   void dispose() {
@@ -188,9 +189,14 @@ class _EchoGalleryState extends State<EchoGallery> {
     final media = widget.media[index];
     final path = media['download_path'];
     if (path is! String) return;
-    setState(() => exporting = true);
+    setState(() {
+      exporting = true;
+      exportProgress = null;
+    });
     await attempt(context, () async {
-      final bytes = await widget.api.download(path);
+      final bytes = await widget.api.download(path, onProgress: (fraction) {
+        if (mounted && exporting) setState(() => exportProgress = fraction);
+      });
       if (!mounted) return;
       final filename = 'echo-${media['id']}.jpg';
       if (share) {
@@ -227,27 +233,34 @@ class _EchoGalleryState extends State<EchoGallery> {
             ],
           ],
         ),
-        body: PageView.builder(
-          controller: controller,
-          physics: zoomed ? const NeverScrollableScrollPhysics() : null,
-          itemCount: widget.media.length,
-          onPageChanged: (value) => setState(() {
-            index = value;
-            zoomed = false;
-          }),
-          itemBuilder: (context, i) => ZoomPicture(
-            key: ValueKey(widget.media[i]['id']),
-            onZoom: (active) {
-              if (i == index && mounted && zoomed != active)
-                setState(() => zoomed = active);
-            },
-            child: EchoImage(
-                api: widget.api,
-                path: widget.media[i]['path'] as String,
-                cachePublic: widget.cachePublic,
-                fit: BoxFit.contain),
-          ),
-        ),
+        body: Column(children: [
+          if (exporting)
+            LinearProgressIndicator(
+                value: exportProgress,
+                semanticsLabel: 'Preparing picture export'),
+          Expanded(
+              child: PageView.builder(
+            controller: controller,
+            physics: zoomed ? const NeverScrollableScrollPhysics() : null,
+            itemCount: widget.media.length,
+            onPageChanged: (value) => setState(() {
+              index = value;
+              zoomed = false;
+            }),
+            itemBuilder: (context, i) => ZoomPicture(
+              key: ValueKey(widget.media[i]['id']),
+              onZoom: (active) {
+                if (i == index && mounted && zoomed != active)
+                  setState(() => zoomed = active);
+              },
+              child: EchoImage(
+                  api: widget.api,
+                  path: widget.media[i]['path'] as String,
+                  cachePublic: widget.cachePublic,
+                  fit: BoxFit.contain),
+            ),
+          )),
+        ]),
       );
 }
 

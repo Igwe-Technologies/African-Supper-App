@@ -57,3 +57,7 @@ Read [deployment](docs/deployment.md), [security](docs/security.md), [API overvi
 See [mobile/README.md](mobile/README.md) for the Flutter client and [frontend coverage](docs/frontend-coverage.md) for supported screens and integration boundaries. Set `API_BASE_URL` when building for your server.
 
 See [Echo deployment and acceptance checks](docs/echo-release.md) for rollout and upgrade verification.
+
+### Echo redesigned client
+
+The [Echo redesign and release verification guide](docs/echo-redesign.md) maps the existing screens, new design system, navigation, local preferences, API compatibility, and before/after verification. It includes test and build steps and the remaining physical-device checks.

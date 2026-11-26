@@ -23,7 +23,11 @@ class _InboxBellState extends State<InboxBell> with WidgetsBindingObserver {
   final inbox = GlobalKey<_InboxState>();
   int count = 0, revision = 0;
   String? latest;
-  bool busy = false, resync = false, active = true, online = false, realtime = false;
+  bool busy = false,
+      resync = false,
+      active = true,
+      online = false,
+      realtime = false;
 
   SankofaApi get api => widget.api;
 
@@ -65,11 +69,14 @@ class _InboxBellState extends State<InboxBell> with WidgetsBindingObserver {
   Future<void> connect() async {
     if (socket != null || !active || !api.signedIn) return;
     try {
-      final channel = WebSocketChannel.connect(api.socketAddress('notifications'));
+      final channel =
+          WebSocketChannel.connect(api.socketAddress('notifications'));
       socket = channel;
-      socketEvents = channel.stream.listen((_) => sync(),
-        onError: (_) { if (socket == channel) disconnect(); },
-        onDone: () { if (socket == channel) disconnect(); });
+      socketEvents = channel.stream.listen((_) => sync(), onError: (_) {
+        if (socket == channel) disconnect();
+      }, onDone: () {
+        if (socket == channel) disconnect();
+      });
       await channel.ready.timeout(const Duration(seconds: 8));
       if (mounted && socket == channel) {
         realtime = true;
@@ -91,16 +98,22 @@ class _InboxBellState extends State<InboxBell> with WidgetsBindingObserver {
 
   Future<void> sync() async {
     if (!mounted || !active || !api.signedIn) return;
-    if (busy) { resync = true; return; }
+    if (busy) {
+      resync = true;
+      return;
+    }
     busy = true;
     final started = revision;
     try {
       final data = obj(await api.request('notifications/unread/',
-        responseTimeout: const Duration(seconds: 12)));
+          responseTimeout: const Duration(seconds: 12)));
       if (!mounted || started != revision) return;
       final next = data['count'] as int;
       if (count != next || latest != data['latest']) {
-        setState(() { count = next; latest = data['latest']; });
+        setState(() {
+          count = next;
+          latest = data['latest'];
+        });
         unawaited(inbox.currentState?.refresh());
       }
     } catch (_) {
@@ -133,13 +146,15 @@ class _InboxBellState extends State<InboxBell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext c) => IconButton(
-    tooltip: 'Notifications',
-    onPressed: () async {
-      await go(c, NotificationsPage(key: inbox, api: api, onRead: read));
-      if (mounted) unawaited(sync());
-    },
-    icon: Badge(label: Text(count > 99 ? '99+' : '$count'), isLabelVisible: count > 0,
-      child: const Icon(Icons.notifications_outlined)));
+      tooltip: 'Notifications',
+      onPressed: () async {
+        await go(c, NotificationsPage(key: inbox, api: api, onRead: read));
+        if (mounted) unawaited(sync());
+      },
+      icon: Badge(
+          label: Text(count > 99 ? '99+' : '$count'),
+          isLabelVisible: count > 0,
+          child: const Icon(Icons.notifications_outlined)));
 }
 
 class NotificationsPage extends StatefulWidget {
@@ -154,8 +169,13 @@ class _InboxState extends State<NotificationsPage> {
   final list = GlobalKey<PageListState>();
   final opening = <String>{};
   bool markingAll = false;
+  String category = 'all';
+  bool get filters =>
+      obj(widget.api.me['features'])['organizer_filters'] == true;
   SankofaApi get api => widget.api;
-  Future<void> refresh() async { await list.currentState?.reload(preserveHistory: true); }
+  Future<void> refresh() async {
+    await list.currentState?.reload(preserveHistory: true);
+  }
 
   Future<void> select(Json item, {required bool open}) async {
     final id = item['id'] as String;
@@ -164,14 +184,16 @@ class _InboxState extends State<NotificationsPage> {
     await attempt(context, () async {
       Json target = {};
       if (item['read_at'] == null) {
-        final result = obj(await api.request('notifications/$id/read/', method: 'POST',
-          replayable: true, data: {'open': open}));
+        final result = obj(await api.request('notifications/$id/read/',
+            method: 'POST', replayable: true, data: {'open': open}));
         if (!mounted) return;
-        list.currentState?.notificationRead(id, result['read_at'] ?? DateTime.now().toIso8601String());
+        list.currentState?.notificationRead(
+            id, result['read_at'] ?? DateTime.now().toIso8601String());
         widget.onRead?.call(result['marked_read'] == false ? 0 : 1);
         target = obj(result['target']);
       } else if (open && item['target_id'] != null) {
-        target = obj(obj(await api.request('notifications/$id/destination/'))['target']);
+        target = obj(
+            obj(await api.request('notifications/$id/destination/'))['target']);
       }
       if (open && mounted) await openDestination(item, target);
     });
@@ -186,12 +208,18 @@ class _InboxState extends State<NotificationsPage> {
       switch (type) {
         case 'chat':
         case 'group':
-          page = ChatPage(api: api, id: id, title: target['title'], group: type == 'group',
-            focusedMessage: target['message_id'] as String?);
+          page = ChatPage(
+              api: api,
+              id: id,
+              title: target['title'],
+              group: type == 'group',
+              focusedMessage: target['message_id'] as String?);
         case 'post':
           page = PostDetailPage(api: api, id: id);
         case 'story':
           page = PostDetailPage(api: api, id: id, story: true);
+        case 'listing':
+          page = ListingPage(api: api, id: id);
         case 'order':
           page = OrdersPage(api: api, orderId: id);
         case 'appeal':
@@ -213,21 +241,30 @@ class _InboxState extends State<NotificationsPage> {
     if (page != null) {
       await go(context, page);
     } else {
-      await go(context, Frame(title: 'Notification', child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${item['text']}', style: Theme.of(context).textTheme.titleMedium),
-          Text(dateLabel(item['created_at'])),
-          if (item['target_id'] != null) const Note('The linked item is unavailable.'),
-        ]),
-      )));
+      await go(
+          context,
+          Frame(
+              title: 'Notification',
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${item['text']}',
+                          style: Theme.of(context).textTheme.titleMedium),
+                      Text(dateLabel(item['created_at'])),
+                      if (item['target_id'] != null)
+                        const Note('The linked item is unavailable.'),
+                    ]),
+              )));
     }
   }
 
   Future<void> markAll() async {
     setState(() => markingAll = true);
     await attempt(context, () async {
-      final result = obj(await api.request('notifications/read-all/', method: 'POST'));
+      final result =
+          obj(await api.request('notifications/read-all/', method: 'POST'));
       if (!mounted) return;
       widget.onRead?.call(result['marked_read'] as int? ?? 0);
       await list.currentState?.reload();
@@ -236,42 +273,105 @@ class _InboxState extends State<NotificationsPage> {
   }
 
   IconData iconFor(Json item) => switch (item['kind']) {
-    'chat' => Icons.chat_bubble_outline,
-    'group_chat' => Icons.groups_outlined,
-    'reminder' => Icons.alarm_outlined,
-    'story_reaction' => Icons.favorite_outline,
-    'repost' || 'repost_milestone' => Icons.repeat_rounded,
-    'order' || 'rating' || 'marketplace_appeal' => Icons.storefront_outlined,
-    _ => Icons.notifications_outlined,
-  };
+        'chat' => Icons.chat_bubble_outline,
+        'group_chat' => Icons.groups_outlined,
+        'reminder' => Icons.alarm_outlined,
+        'story_reaction' => Icons.favorite_outline,
+        'repost' || 'repost_milestone' => Icons.repeat_rounded,
+        'order' ||
+        'rating' ||
+        'marketplace_appeal' =>
+          Icons.storefront_outlined,
+        _ => Icons.notifications_outlined,
+      };
 
   @override
   Widget build(BuildContext c) => Frame(
-    title: 'Notifications',
-    actions: [TextButton(onPressed: markingAll || opening.isNotEmpty ? null : markAll,
-      child: const Text('Mark all read'))],
-    child: PageList(
-      api: api, key: list, path: 'notifications/',
-      empty: 'You’re all caught up', hint: 'Your in-app updates appear here.',
-      tile: (item, _) {
-        final unread = item['read_at'] == null;
-        final waiting = opening.contains(item['id']);
-        return Card(
-          color: unread ? Theme.of(c).colorScheme.secondaryContainer : null,
-          child: ListTile(
-            leading: Badge(isLabelVisible: unread, child: Icon(iconFor(item))),
-            title: Text('${item['text']}',
-              style: TextStyle(fontWeight: unread ? FontWeight.w600 : FontWeight.normal)),
-            subtitle: Text(dateLabel(item['created_at'])),
-            onTap: waiting || markingAll ? null : () => select(item, open: true),
-            trailing: waiting ? const SizedBox.square(dimension: 18,
-              child: CircularProgressIndicator(strokeWidth: 2)) : unread ? IconButton(
-                tooltip: 'Mark as read', icon: const Icon(Icons.done),
-                onPressed: markingAll ? null : () => select(item, open: false),
-              ) : const Icon(Icons.chevron_right),
-          ));
-      }),
-  );
+        title: 'Notifications',
+        actions: [
+          TextButton(
+              onPressed: markingAll || opening.isNotEmpty ? null : markAll,
+              child: const Text('Mark all read'))
+        ],
+        child: Column(children: [
+          if (filters)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  EchoSpace.lg, EchoSpace.sm, EchoSpace.lg, 0),
+              child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(children: [
+                    for (final (key, label) in [
+                      ('all', 'All'),
+                      ('likes', 'Likes'),
+                      ('comments', 'Comments'),
+                      ('reechoes', 'ReEchoes'),
+                      ('followers', 'Followers'),
+                      ('mentions', 'Mentions'),
+                      ('messages', 'Messages'),
+                      ('system', 'System')
+                    ])
+                      Padding(
+                          padding: const EdgeInsets.only(right: EchoSpace.sm),
+                          child: ChoiceChip(
+                              label: Text(label),
+                              selected: category == key,
+                              onSelected: (_) =>
+                                  setState(() => category = key))),
+                  ])),
+            ),
+          Expanded(
+              child: PageList(
+                  api: api,
+                  key: list,
+                  path: category == 'all'
+                      ? 'notifications/'
+                      : 'notifications/?category=$category',
+                  empty: 'You’re all caught up',
+                  hint: 'Your in-app updates appear here.',
+                  tile: (item, _) {
+                    final unread = item['read_at'] == null;
+                    final waiting = opening.contains(item['id']);
+                    return Card(
+                        color: unread
+                            ? Theme.of(c).colorScheme.secondaryContainer
+                            : null,
+                        child: ListTile(
+                          leading: Badge(
+                              isLabelVisible: unread,
+                              child: item['actor_profile'] is Map
+                                  ? PhotoAvatar(
+                                      api: api,
+                                      person: obj(item['actor_profile']),
+                                      size: 38)
+                                  : Icon(iconFor(item))),
+                          title: Text('${item['text']}',
+                              style: TextStyle(
+                                  fontWeight: unread
+                                      ? FontWeight.w600
+                                      : FontWeight.normal)),
+                          subtitle: Text(relativeDateLabel(item['created_at'])),
+                          onTap: waiting || markingAll
+                              ? null
+                              : () => select(item, open: true),
+                          trailing: waiting
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2))
+                              : unread
+                                  ? IconButton(
+                                      tooltip: 'Mark as read',
+                                      icon: const Icon(Icons.done),
+                                      onPressed: markingAll
+                                          ? null
+                                          : () => select(item, open: false),
+                                    )
+                                  : const Icon(Icons.chevron_right),
+                        ));
+                  })),
+        ]),
+      );
 }
 
 class RemindersPage extends StatefulWidget {
@@ -282,6 +382,7 @@ class RemindersPage extends StatefulWidget {
 }
 
 class _RemindersState extends State<RemindersPage> {
+  String filter = 'all';
   final list = GlobalKey<PageListState>();
   Future<void> form([Json? r]) async {
     if (await go<bool>(context, ReminderEditor(api: widget.api, reminder: r)) ==
@@ -298,20 +399,49 @@ class _RemindersState extends State<RemindersPage> {
       child: PageList(
           key: list,
           api: widget.api,
-          path: 'reminders/',
+          path: filter == 'all' ? 'reminders/' : 'reminders/?state=$filter',
           header: Column(children: [
-            TextButton.icon(icon: const Icon(Icons.group_outlined), label: const Text('Shared reminders and invitations'), onPressed: () => go(c, SharedRemindersPage(api: widget.api))),
-            const Note('Times use your device’s local timezone. Reminders appear in your inbox when the server delivery job runs. Phone alerts require your permission and a configured notification service.'),
-            TextButton.icon(icon: const Icon(Icons.notifications_active_outlined), label: const Text('Enable phone alerts'),
-              onPressed: () => attempt(c, () => ReminderPush.enable(c, widget.api))),
-            TextButton(onPressed: () => attempt(c, () async { await ReminderPush.disable(widget.api); if(c.mounted) notice(c, 'Phone alerts disabled for this session'); }), child: const Text('Disable phone alerts')),
+            if (obj(widget.api.me['features'])['organizer_filters'] == true)
+              Wrap(spacing: EchoSpace.sm, children: [
+                for (final (key, label) in [
+                  ('all', 'All'),
+                  ('active', 'Upcoming & due'),
+                  ('completed', 'Completed')
+                ])
+                  ChoiceChip(
+                      label: Text(label),
+                      selected: filter == key,
+                      onSelected: (_) => setState(() => filter = key)),
+              ]),
+            TextButton.icon(
+                icon: const Icon(Icons.group_outlined),
+                label: const Text('Shared reminders and invitations'),
+                onPressed: () => go(c, SharedRemindersPage(api: widget.api))),
+            const Note(
+                'Times use your device’s local timezone. Reminders appear in your inbox when the server delivery job runs. Phone alerts require your permission and a configured notification service.'),
+            TextButton.icon(
+                icon: const Icon(Icons.notifications_active_outlined),
+                label: const Text('Enable phone alerts'),
+                onPressed: () =>
+                    attempt(c, () => ReminderPush.enable(c, widget.api))),
+            TextButton(
+                onPressed: () => attempt(c, () async {
+                      await ReminderPush.disable(widget.api);
+                      if (c.mounted)
+                        notice(c, 'Phone alerts disabled for this session');
+                    }),
+                child: const Text('Disable phone alerts')),
           ]),
           empty: 'Make time for what matters',
           hint:
               'Plan an activity, a call, or something you don’t want to forget.',
           tile: (r, reload) => Card(
               child: ListTile(
-                  leading: const Icon(Icons.alarm, color: AppColors.secondary),
+                  leading: Icon(
+                      r['completed_at'] == null
+                          ? Icons.alarm_outlined
+                          : Icons.check_circle_outline,
+                      color: Theme.of(c).colorScheme.secondary),
                   title: Text('${r['title']}'),
                   subtitle: Text(
                       '${dateLabel(r['due_at'])}${r['completed_at'] != null ? ' · Completed' : r['delivered_at'] != null ? ' · Delivered' : ''}'),
@@ -332,7 +462,12 @@ class _RemindersState extends State<RemindersPage> {
 }
 
 class ReminderEditor extends StatefulWidget {
-  const ReminderEditor({super.key, required this.api, this.reminder, this.targetType, this.targetId});
+  const ReminderEditor(
+      {super.key,
+      required this.api,
+      this.reminder,
+      this.targetType,
+      this.targetId});
   final SankofaApi api;
   final Json? reminder;
   final String? targetType, targetId;
@@ -341,8 +476,9 @@ class ReminderEditor extends StatefulWidget {
 }
 
 class _ReminderEditorState extends State<ReminderEditor> {
-  late final title =
-      TextEditingController(text: widget.reminder?['title'] ?? (widget.targetType != null ? 'Follow up' : ''));
+  late final title = TextEditingController(
+      text: widget.reminder?['title'] ??
+          (widget.targetType != null ? 'Follow up' : ''));
   late DateTime due =
       DateTime.tryParse('${widget.reminder?['due_at']}')?.toLocal() ??
           DateTime.now().add(const Duration(hours: 1));
@@ -377,7 +513,9 @@ class _ReminderEditorState extends State<ReminderEditor> {
     setState(() => busy = true);
     try {
       await widget.api.request(
-          shared ? 'shared-reminders/' : 'reminders/${widget.reminder == null ? '' : '${widget.reminder!['id']}/'}',
+          shared
+              ? 'shared-reminders/'
+              : 'reminders/${widget.reminder == null ? '' : '${widget.reminder!['id']}/'}',
           method: widget.reminder == null ? 'POST' : 'PATCH',
           data: {
             'title': title.text.trim(),
@@ -399,24 +537,48 @@ class _ReminderEditorState extends State<ReminderEditor> {
   Widget build(BuildContext c) => Frame(
       title: 'Your reminder',
       child: ListView(padding: const EdgeInsets.all(24), children: [
-        const Note('Message text is not copied. Shared reminders invite the conversation’s current members; each person chooses whether to accept.'),
-        if (widget.reminder == null && ['chat', 'group'].contains(widget.targetType))
-          SwitchListTile(title: const Text('Invite everyone in this conversation'), value: shared,
-            onChanged: busy ? null : (v) => setState(() => shared = v)),
-        if (widget.reminder?['target_type'] != null && widget.reminder?['target_type'] != '')
+        const Note(
+            'Message text is not copied. Shared reminders invite the conversation’s current members; each person chooses whether to accept.'),
+        if (widget.reminder == null &&
+            ['chat', 'group'].contains(widget.targetType))
+          SwitchListTile(
+              title: const Text('Invite everyone in this conversation'),
+              value: shared,
+              onChanged: busy ? null : (v) => setState(() => shared = v)),
+        if (widget.reminder?['target_type'] != null &&
+            widget.reminder?['target_type'] != '')
           TextButton.icon(
-            icon: const Icon(Icons.open_in_new),
-            label: Text(widget.reminder?['target'] == null ? 'Original item unavailable' : 'Open linked conversation or item'),
-            onPressed: widget.reminder?['target'] == null ? null : () {
-              final t = obj(widget.reminder!['target']);
-              go(c, t['type'] == 'listing'
-                ? ListingPage(api: widget.api, id: t['id'])
-                : ChatPage(api: widget.api, id: t['id'], title: t['title'], group: t['type'] == 'group', focusedMessage: t['message_id']));
-            }),
+              icon: const Icon(Icons.open_in_new),
+              label: Text(widget.reminder?['target'] == null
+                  ? 'Original item unavailable'
+                  : 'Open linked conversation or item'),
+              onPressed: widget.reminder?['target'] == null
+                  ? null
+                  : () {
+                      final t = obj(widget.reminder!['target']);
+                      go(
+                          c,
+                          t['type'] == 'listing'
+                              ? ListingPage(api: widget.api, id: t['id'])
+                              : ChatPage(
+                                  api: widget.api,
+                                  id: t['id'],
+                                  title: t['title'],
+                                  group: t['type'] == 'group',
+                                  focusedMessage: t['message_id']));
+                    }),
         Wrap(spacing: 8, children: [
           for (final hours in [1, 24, 168])
-            ActionChip(label: Text(hours == 1 ? 'In one hour' : hours == 24 ? 'Tomorrow' : 'Next week'),
-              onPressed: busy ? null : () => setState(() => due = DateTime.now().add(Duration(hours: hours))))
+            ActionChip(
+                label: Text(hours == 1
+                    ? 'In one hour'
+                    : hours == 24
+                        ? 'Tomorrow'
+                        : 'Next week'),
+                onPressed: busy
+                    ? null
+                    : () => setState(
+                        () => due = DateTime.now().add(Duration(hours: hours))))
         ]),
         TextField(
             controller: title,
@@ -430,13 +592,21 @@ class _ReminderEditorState extends State<ReminderEditor> {
             subtitle: Text('Local time · ${due.timeZoneName}'),
             onTap: busy ? null : pick),
         if (widget.reminder != null && widget.reminder!['completed_at'] == null)
-          TextButton(onPressed: busy ? null : () => attempt(c, () async {
-            setState(() => busy = true);
-            try {
-              await widget.api.request('reminders/${widget.reminder!['id']}/complete/', method: 'POST');
-              if (c.mounted) Navigator.pop(c, true);
-            } finally { if (mounted) setState(() => busy = false); }
-          }), child: const Text('Mark completed')),
+          TextButton(
+              onPressed: busy
+                  ? null
+                  : () => attempt(c, () async {
+                        setState(() => busy = true);
+                        try {
+                          await widget.api.request(
+                              'reminders/${widget.reminder!['id']}/complete/',
+                              method: 'POST');
+                          if (c.mounted) Navigator.pop(c, true);
+                        } finally {
+                          if (mounted) setState(() => busy = false);
+                        }
+                      }),
+              child: const Text('Mark completed')),
         if (error != null) Note(error!),
         FilledButton(
             onPressed: busy ? null : save,
@@ -444,32 +614,63 @@ class _ReminderEditorState extends State<ReminderEditor> {
       ]));
 }
 
-Future<void> remindAbout(BuildContext c, SankofaApi api, String type, String id) async {
-  if (await go<bool>(c, ReminderEditor(api: api, targetType: type, targetId: id)) == true && c.mounted) {
+Future<void> remindAbout(
+    BuildContext c, SankofaApi api, String type, String id) async {
+  if (await go<bool>(
+              c, ReminderEditor(api: api, targetType: type, targetId: id)) ==
+          true &&
+      c.mounted) {
     notice(c, 'Private reminder saved');
   }
 }
-
 
 class SharedRemindersPage extends StatelessWidget {
   const SharedRemindersPage({super.key, required this.api});
   final SankofaApi api;
   @override
-  Widget build(BuildContext c) => Frame(title: 'Shared reminders', child: PageList(
-    api: api, path: 'shared-reminders/', empty: 'No shared reminders', hint: 'Create one from a chat’s reminder button.',
-    tile: (r, reload) => Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('${r['title']}', style: Theme.of(c).textTheme.titleMedium),
-      Text('${dateLabel(r['due_at'])} · ${r['cancelled'] == true ? 'Cancelled' : r['my_status']}'),
-      if (r['cancelled'] != true && r['my_status'] == 'pending')
-        Wrap(children: [for (final accept in [true, false]) TextButton(
-          onPressed: () => attempt(c, () async { await api.request('shared-reminders/${r['id']}/respond/', method: 'POST', data: {'accept': accept}); reload(); }),
-          child: Text(accept ? 'Accept reminder' : 'Decline'))]),
-      if (r['cancelled'] != true && r['owner'] == api.userId)
-        TextButton(onPressed: () => attempt(c, () async {
-          if (await confirm(c, 'Cancel for everyone?', 'Accepted reminders will also be removed.')) {
-            await api.request('shared-reminders/${r['id']}/', method: 'DELETE'); reload();
-          }
-        }), child: const Text('Cancel for everyone')),
-    ])))));
+  Widget build(BuildContext c) => Frame(
+      title: 'Shared reminders',
+      child: PageList(
+          api: api,
+          path: 'shared-reminders/',
+          empty: 'No shared reminders',
+          hint: 'Create one from a chat’s reminder button.',
+          tile: (r, reload) => Card(
+              child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${r['title']}',
+                            style: Theme.of(c).textTheme.titleMedium),
+                        Text(
+                            '${dateLabel(r['due_at'])} · ${r['cancelled'] == true ? 'Cancelled' : r['my_status']}'),
+                        if (r['cancelled'] != true &&
+                            r['my_status'] == 'pending')
+                          Wrap(children: [
+                            for (final accept in [true, false])
+                              TextButton(
+                                  onPressed: () => attempt(c, () async {
+                                        await api.request(
+                                            'shared-reminders/${r['id']}/respond/',
+                                            method: 'POST',
+                                            data: {'accept': accept});
+                                        reload();
+                                      }),
+                                  child: Text(
+                                      accept ? 'Accept reminder' : 'Decline'))
+                          ]),
+                        if (r['cancelled'] != true && r['owner'] == api.userId)
+                          TextButton(
+                              onPressed: () => attempt(c, () async {
+                                    if (await confirm(c, 'Cancel for everyone?',
+                                        'Accepted reminders will also be removed.')) {
+                                      await api.request(
+                                          'shared-reminders/${r['id']}/',
+                                          method: 'DELETE');
+                                      reload();
+                                    }
+                                  }),
+                              child: const Text('Cancel for everyone')),
+                      ])))));
 }
