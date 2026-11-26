@@ -269,9 +269,11 @@ class _HomeState extends State<HomePage> {
             child: Scaffold(
                 appBar: AppBar(
                     title: Row(children: [
-                      const EchoLogo(size: 44),
-                      const SizedBox(width: 10),
-                      Text(names[tab])
+                      const EchoLogo(size: 34),
+                      const SizedBox(width: EchoSpace.sm),
+                      Flexible(
+                          child: Text(names[tab],
+                              maxLines: 1, overflow: TextOverflow.ellipsis))
                     ]),
                     actions: [
                       IconButton(
@@ -324,6 +326,7 @@ class _HomeState extends State<HomePage> {
                 bottomNavigationBar: s.maxWidth >= 800
                     ? null
                     : NavigationBar(
+                        height: 64,
                         labelBehavior: MediaQuery.textScalerOf(c).scale(12) > 17
                             ? NavigationDestinationLabelBehavior
                                 .onlyShowSelected

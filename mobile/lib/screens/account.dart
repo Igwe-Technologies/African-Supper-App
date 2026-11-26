@@ -51,26 +51,31 @@ class _AccountState extends State<AccountPage> {
 
   Widget link(IconData icon, String title, Widget page, [String? detail]) =>
       ListTile(
-        leading: Icon(icon, color: Theme.of(context).colorScheme.secondary),
-        title: Text(title),
+        minVerticalPadding: EchoSpace.xs,
+        contentPadding: const EdgeInsets.symmetric(horizontal: EchoSpace.sm),
+        horizontalTitleGap: EchoSpace.sm,
+        leading: Icon(icon,
+            size: 20, color: Theme.of(context).colorScheme.secondary),
+        title: Text(title, style: Theme.of(context).textTheme.bodyMedium),
         subtitle: detail == null ? null : Text(detail),
-        trailing: const Icon(Icons.chevron_right),
+        trailing: const Icon(Icons.chevron_right, size: 18),
         onTap: () => go(context, page),
       );
 
   Widget section(BuildContext context, String title, List<Widget> children) =>
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-                EchoSpace.md, EchoSpace.lg, EchoSpace.md, EchoSpace.sm),
-            child: Text(title, style: Theme.of(context).textTheme.titleMedium),
-          ),
-          Card(child: Column(children: children)),
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 12, 8, 4),
+          child: Semantics(
+              header: true,
+              child:
+                  Text(title, style: Theme.of(context).textTheme.titleSmall)),
+        ),
+        for (var i = 0; i < children.length; i++) ...[
+          if (i > 0) const Divider(height: 1, indent: 40, endIndent: 8),
+          children[i],
         ],
-      );
-
+      ]);
   @override
   Widget build(BuildContext c) {
     final api = widget.api;
@@ -80,34 +85,53 @@ class _AccountState extends State<AccountPage> {
     return RefreshIndicator(
       onRefresh: load,
       child: ListView(
-        padding: const EdgeInsets.all(EchoSpace.lg),
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
           if (viewer != null)
-            Card(
-              color: theme.colorScheme.secondaryContainer,
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: theme.colorScheme.secondaryContainer,
+                borderRadius: BorderRadius.circular(EchoSpace.radius),
+              ),
               child: Padding(
-                padding: const EdgeInsets.all(EchoSpace.lg),
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
                 child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading:
-                            PhotoAvatar(api: api, person: viewer, size: 54),
-                        title: Text(personName(viewer),
-                            style: theme.textTheme.titleLarge),
-                        subtitle: Text('@${viewer['username']}'),
-                      ),
+                      Row(children: [
+                        PhotoAvatar(api: api, person: viewer, size: 46),
+                        const SizedBox(width: EchoSpace.sm),
+                        Expanded(
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                              Text(personName(viewer),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleMedium),
+                              if (viewer['username'] is String)
+                                Text('@${viewer['username']}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall),
+                            ])),
+                      ]),
                       if (viewer['bio'] is String &&
                           (viewer['bio'] as String).isNotEmpty)
                         Padding(
-                            padding:
-                                const EdgeInsets.only(bottom: EchoSpace.sm),
-                            child: Text(viewer['bio'] as String)),
-                      Wrap(spacing: EchoSpace.sm, children: [
-                        FilledButton.tonalIcon(
-                          icon: const Icon(Icons.edit_outlined),
+                          padding: const EdgeInsets.only(top: EchoSpace.xs),
+                          child: Text(viewer['bio'] as String,
+                              maxLines: 2, overflow: TextOverflow.ellipsis),
+                        ),
+                      Wrap(spacing: EchoSpace.xs, children: [
+                        if (api.userId.isNotEmpty)
+                          TextButton(
+                              onPressed: () =>
+                                  go(c, PersonPage(api: api, id: api.userId)),
+                              child: const Text('View profile')),
+                        TextButton.icon(
+                          icon: const Icon(Icons.edit_outlined, size: 17),
                           onPressed: () async {
                             await go(
                                 c, ProfileEditor(api: api, profile: viewer));
@@ -115,11 +139,6 @@ class _AccountState extends State<AccountPage> {
                           },
                           label: const Text('Edit profile'),
                         ),
-                        if (api.userId.isNotEmpty)
-                          TextButton(
-                              onPressed: () =>
-                                  go(c, PersonPage(api: api, id: api.userId)),
-                              child: const Text('View profile')),
                       ]),
                     ]),
               ),
@@ -129,53 +148,87 @@ class _AccountState extends State<AccountPage> {
             TextButton(onPressed: load, child: const Text('Retry profile')),
           ] else
             const LinearProgressIndicator(semanticsLabel: 'Loading profile'),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: EchoSpace.xs),
+            child: Wrap(spacing: EchoSpace.xs, children: [
+              if (obj(api.me['features'])['echo_search_and_saves'] == true)
+                TextButton.icon(
+                    icon: const Icon(Icons.bookmark_outline, size: 18),
+                    onPressed: () =>
+                        go(c, EchoSearchPage(api: api, saved: true)),
+                    label: const Text('Saved Echoes')),
+              TextButton.icon(
+                  icon: const Icon(Icons.receipt_long, size: 18),
+                  onPressed: () => go(c, OrdersPage(api: api)),
+                  label: const Text('Orders')),
+              TextButton.icon(
+                  icon: const Icon(Icons.business_outlined, size: 18),
+                  onPressed: () => go(c, BusinessesPage(api: api)),
+                  label: const Text('Businesses')),
+              TextButton.icon(
+                  icon: const Icon(Icons.download_outlined, size: 18),
+                  onPressed: () => go(c, DownloadedAttachmentsPage(api: api)),
+                  label: const Text('Downloads')),
+            ]),
+          ),
           section(c, 'Account and security', [
-            link(
-                Icons.shield_outlined,
-                'Account and data',
-                SecurityPage(api: api),
-                'Sign-in details, exports and deletion'),
+            link(Icons.shield_outlined, 'Account and data',
+                SecurityPage(api: api)),
             link(Icons.devices, 'Signed-in devices', DevicesPage(api: api)),
             link(Icons.lock_outline, 'Privacy', PrivacyPage(api: api),
-                'Control who can see or contact you'),
+                'Who can see or contact you'),
             link(Icons.family_restroom, 'Family safety', FamilyPage(api: api)),
           ]),
-          section(c, 'Preferences and storage', [
+          section(c, 'Preferences', [
             if (widget.experience != null)
-              link(Icons.palette_outlined, 'Appearance and data saver',
+              link(Icons.palette_outlined, 'Appearance',
                   AppearancePage(experience: widget.experience!)),
-            link(Icons.alarm_outlined, 'Reminders', RemindersPage(api: api)),
             link(Icons.notifications_outlined, 'Notifications',
                 NotificationsPage(api: api)),
+            link(Icons.alarm_outlined, 'Reminders', RemindersPage(api: api)),
+          ]),
+          section(c, 'Data and storage', [
+            if (widget.experience != null)
+              link(
+                  Icons.data_saver_on,
+                  'Data saver and autoplay',
+                  AppearancePage(
+                      experience: widget.experience!, playback: true)),
             if (api.canSaveEchoDrafts)
               link(Icons.edit_note, EchoWords.echoDrafts,
                   EchoDraftsPage(api: api)),
-            if (obj(api.me['features'])['echo_search_and_saves'] == true)
-              link(Icons.bookmark_outline, 'Saved Echoes',
-                  EchoSearchPage(api: api, saved: true)),
             link(Icons.download_outlined, 'Chat downloads',
                 DownloadedAttachmentsPage(api: api)),
           ]),
-          section(c, 'Community and creator tools', [
+          section(c, 'Connections', [
             link(Icons.contacts_outlined, 'Contacts', ContactsPage(api: api)),
             link(Icons.group_add_outlined, 'Group invitations',
                 InvitationsPage(api: api)),
-            link(Icons.receipt_long, 'Orders', OrdersPage(api: api)),
-            link(Icons.business_outlined, 'Businesses',
-                BusinessesPage(api: api)),
+            link(
+                Icons.call_outlined, 'Call history', CallHistoryPage(api: api)),
+          ]),
+          section(c, 'Creator tools', [
             link(Icons.insights_outlined, 'My Insights',
                 MyInsightsPage(api: api)),
             link(Icons.account_balance_wallet_outlined, 'Wallet',
                 WalletPage(api: api)),
-            link(
-                Icons.call_outlined, 'Call history', CallHistoryPage(api: api)),
           ]),
-          section(c, 'Help and about', [
+          section(c, 'Support and information', [
             link(Icons.flag_outlined, 'Your reports', ReportsPage(api: api)),
             link(Icons.info_outline, 'About ${EchoBrand.name}',
                 const AboutEchoPage()),
             link(Icons.auto_awesome_outlined, 'Getting started',
                 EchoIntroduction(finish: () => Navigator.of(c).pop())),
+            link(
+                Icons.policy_outlined,
+                'Privacy policy',
+                const EchoPolicyPage(
+                    document: 'privacy', title: 'Privacy Policy')),
+            link(
+                Icons.description_outlined,
+                'Terms and conditions',
+                const EchoPolicyPage(
+                    document: 'terms', title: 'Terms and Conditions')),
             if (access['moderation'] == true)
               link(Icons.admin_panel_settings_outlined, 'Moderation',
                   ModerationPage(api: api)),
@@ -207,54 +260,58 @@ class _AccountState extends State<AccountPage> {
 }
 
 class AppearancePage extends StatelessWidget {
-  const AppearancePage({super.key, required this.experience});
+  const AppearancePage(
+      {super.key, required this.experience, this.playback = false});
   final EchoExperience experience;
+  final bool playback;
 
   @override
   Widget build(BuildContext context) => Frame(
-        title: 'Appearance and data saver',
+        title: playback ? 'Data saver and autoplay' : 'Appearance',
         child: ListenableBuilder(
             listenable: experience,
             builder: (context, _) => ListView(
                   padding: const EdgeInsets.all(EchoSpace.lg),
                   children: [
                     const Note('These choices apply on this device.'),
-                    Card(
-                        child: Column(children: [
-                      for (final choice in ThemeMode.values)
-                        RadioListTile<ThemeMode>(
-                          value: choice,
-                          groupValue: experience.theme,
-                          title: Text(switch (choice) {
-                            ThemeMode.system => 'Match device setting',
-                            ThemeMode.light => 'Light',
-                            ThemeMode.dark => 'Dark',
-                          }),
-                          onChanged: (value) {
-                            if (value != null) experience.chooseTheme(value);
-                          },
+                    if (!playback)
+                      Card(
+                          child: Column(children: [
+                        for (final choice in ThemeMode.values)
+                          RadioListTile<ThemeMode>(
+                            value: choice,
+                            groupValue: experience.theme,
+                            title: Text(switch (choice) {
+                              ThemeMode.system => 'Match device setting',
+                              ThemeMode.light => 'Light',
+                              ThemeMode.dark => 'Dark',
+                            }),
+                            onChanged: (value) {
+                              if (value != null) experience.chooseTheme(value);
+                            },
+                          ),
+                      ])),
+                    if (playback)
+                      Card(
+                          child: Column(children: [
+                        SwitchListTile(
+                          title: const Text('Data saver'),
+                          subtitle: const Text(
+                              'Wait until you press play before loading videos.'),
+                          value: experience.dataSaver,
+                          onChanged: experience.chooseDataSaver,
                         ),
-                    ])),
-                    Card(
-                        child: Column(children: [
-                      SwitchListTile(
-                        title: const Text('Data saver'),
-                        subtitle: const Text(
-                            'Wait until you press play before loading videos.'),
-                        value: experience.dataSaver,
-                        onChanged: experience.chooseDataSaver,
-                      ),
-                      SwitchListTile(
-                        title: const Text('Autoplay videos'),
-                        subtitle: Text(experience.dataSaver
-                            ? 'Paused while Data saver is on.'
-                            : 'Start playback when you open a video.'),
-                        value: experience.autoplay && !experience.dataSaver,
-                        onChanged: experience.dataSaver
-                            ? null
-                            : experience.chooseAutoplay,
-                      ),
-                    ])),
+                        SwitchListTile(
+                          title: const Text('Autoplay videos'),
+                          subtitle: Text(experience.dataSaver
+                              ? 'Paused while Data saver is on.'
+                              : 'Start playback when you open a video.'),
+                          value: experience.autoplay && !experience.dataSaver,
+                          onChanged: experience.dataSaver
+                              ? null
+                              : experience.chooseAutoplay,
+                        ),
+                      ])),
                   ],
                 )),
       );
