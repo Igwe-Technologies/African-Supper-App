@@ -481,7 +481,7 @@ class _VideoFeedState extends State<VideoFeedPage> {
                             decodeWidth: 480)
                         : null,
                     embedded: true,
-                    autoplay: !widget.api.dataSaver,
+                    autoplay: widget.api.autoplay && !widget.api.dataSaver,
                     loadOnDemand: widget.api.dataSaver,
                     paused: actionOpen,
                     progress: (seconds) =>

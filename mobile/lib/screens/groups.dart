@@ -113,6 +113,7 @@ class _GroupsState extends State<GroupsPage> {
             api: widget.api,
             path: 'groups/',
             cacheOnPhone: true,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
             header: Column(children: [
               ListTile(
                 leading: const Icon(Icons.link),
@@ -213,7 +214,21 @@ class _GroupDetailsState extends State<GroupDetails> {
   bool get owner => group['owner'] == widget.api.userId;
   bool get admin => owner || group['role'] == 'admin';
   String get path => 'groups/${group['id']}/';
-  bool savingPhoto = false;
+  bool savingPhoto = false, savingPreferences = false;
+
+  Future<void> updatePreference(String key, bool value) async {
+    if (savingPreferences) return;
+    setState(() => savingPreferences = true);
+    await attempt(context, () async {
+      final changed = obj(await widget.api.request(
+        key == 'muted' ? '${path}preferences/' : path,
+        method: 'PATCH',
+        data: {key: value},
+      ));
+      if (mounted) setState(() => group = {...group, ...changed});
+    });
+    if (mounted) setState(() => savingPreferences = false);
+  }
 
   Future<void> photo({bool remove = false}) async {
     if (savingPhoto) return;
@@ -241,7 +256,8 @@ class _GroupDetailsState extends State<GroupDetails> {
     final memberPath = '${path}members/${member['user_id']}/';
     if (action == 'remove') {
       if (!await confirm(context, 'Remove ${personName(member)}?',
-          'They will lose access to the group and its voice messages.') || !mounted) return;
+          'They will lose access to the group and its voice messages.',
+          action: 'Remove member', destructive: true) || !mounted) return;
       await attempt(context, () async {
         await widget.api.request(memberPath, method: 'DELETE');
         reload();
@@ -260,32 +276,39 @@ class _GroupDetailsState extends State<GroupDetails> {
     child: PageList(
       key: list, api: widget.api, path: '${path}members/',
       header: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          PhotoAvatar(api: widget.api, person: {...group, 'display_name': group['name']}, size: 56),
-          const SizedBox(width: 12),
-          Expanded(child: Text('${group['name']}', style: Theme.of(c).textTheme.headlineSmall)),
-        ]),
-        if ('${group['description'] ?? ''}'.isNotEmpty)
-          Padding(padding: const EdgeInsets.only(top: 12), child: Text('${group['description']}')),
+        Card(
+          color: Theme.of(c).colorScheme.secondaryContainer,
+          child: Padding(
+            padding: const EdgeInsets.all(EchoSpace.lg),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                PhotoAvatar(api: widget.api, person: {...group, 'display_name': group['name']}, size: 56),
+                const SizedBox(width: EchoSpace.md),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${group['name']}', style: Theme.of(c).textTheme.headlineSmall),
+                  Text(owner ? 'Group owner' : admin ? 'Admin' : 'Member'),
+                ])),
+              ]),
+              if ('${group['description'] ?? ''}'.isNotEmpty)
+                Padding(padding: const EdgeInsets.only(top: EchoSpace.md), child: Text('${group['description']}')),
+            ]),
+          ),
+        ),
+        const SizedBox(height: EchoSpace.md),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Mute group notifications'),
+          subtitle: const Text('Messages remain available in the group chat.'),
           value: group['muted'] == true,
-          onChanged: (value) => attempt(c, () async {
-            await widget.api.request('${path}preferences/', method: 'PATCH', data: {'muted': value});
-            if (mounted) setState(() => group = {...group, 'muted': value});
-          }),
+          onChanged: savingPreferences ? null : (value) => updatePreference('muted', value),
         ),
         if (admin) ...[
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Only admins can send messages'),
+            subtitle: const Text('Members can still read messages in this group.'),
             value: group['admins_only_posting'] == true,
-            onChanged: (value) => attempt(c, () async {
-              final changed = obj(await widget.api.request(path, method: 'PATCH',
-                data: {'admins_only_posting': value}));
-              if (mounted) setState(() => group = changed);
-            }),
+            onChanged: savingPreferences ? null : (value) => updatePreference('admins_only_posting', value),
           ),
           Wrap(spacing: 8, children: [
             TextButton.icon(
@@ -321,9 +344,11 @@ class _GroupDetailsState extends State<GroupDetails> {
           ),
         ],
         TextButton(
+          style: TextButton.styleFrom(foregroundColor: Theme.of(c).colorScheme.error),
           onPressed: () async {
             if (!await confirm(c, owner ? 'Delete group?' : 'Leave group?',
-              owner ? 'The group and its messages will be removed.' : 'You will need an invitation to rejoin.') || !c.mounted) return;
+              owner ? 'The group and its messages will be removed.' : 'You will need an invitation to rejoin.',
+              action: owner ? 'Delete group' : 'Leave group', destructive: true) || !c.mounted) return;
             await attempt(c, () async {
               await widget.api.request(owner ? path : '${path}leave/', method: owner ? 'DELETE' : 'POST');
               await widget.api.removeLocalList('${path}messages/?chronological=true');
@@ -333,7 +358,7 @@ class _GroupDetailsState extends State<GroupDetails> {
           child: Text(owner ? 'Delete group' : 'Leave group'),
         ),
         const Divider(),
-        const Text('Members'),
+        Text('Members', style: Theme.of(c).textTheme.titleMedium),
       ]),
       tile: (m, reload) {
         final role = m['role'];

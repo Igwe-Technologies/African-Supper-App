@@ -2,9 +2,11 @@ import uuid
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.urls import reverse
 from rest_framework.test import APITestCase
 
-from apps.messaging.models import Conversation, Message, MessageStatus
+from apps.messaging.models import Attachment, Conversation, Message, MessageStatus
 from apps.profiles.models import BlockedUser
 from apps.social.models import Bookmark, Post
 
@@ -56,3 +58,28 @@ class EchoRedesignContracts(APITestCase):
         self.assertEqual(first.data["id"], replay.data["id"])
         self.assertEqual(Message.objects.filter(conversation=conversation).count(), 1)
         self.assertEqual(MessageStatus.objects.filter(message_id=first.data["id"]).count(), 1)
+
+    def test_attachment_retry_preserves_caption_and_creates_one_file(self):
+        conversation = Conversation.get_or_create_direct(self.creator.pk, self.viewer.pk)
+        path = reverse("messaging:message-attachment-upload", args=[conversation.pk])
+        client_id = str(uuid.uuid4())
+
+        def upload():
+            return self.client.post(
+                path,
+                {
+                    "body": "These are the meeting notes.",
+                    "client_id": client_id,
+                    "message_type": "document",
+                    "file": SimpleUploadedFile("notes.txt", b"Meeting notes", content_type="text/plain"),
+                },
+                format="multipart",
+            )
+
+        first, replay = upload(), upload()
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(replay.status_code, 200)
+        self.assertEqual(replay.data["id"], first.data["id"])
+        self.assertEqual(replay.data["body"], "These are the meeting notes.")
+        self.assertEqual(Message.objects.filter(conversation=conversation).count(), 1)
+        self.assertEqual(Attachment.objects.filter(message__conversation=conversation).count(), 1)

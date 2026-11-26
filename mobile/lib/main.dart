@@ -146,6 +146,7 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
 
   void appearanceChanged() {
     api.dataSaver = experience.dataSaver;
+    api.autoplay = experience.autoplay;
     if (mounted) setState(() {});
   }
 

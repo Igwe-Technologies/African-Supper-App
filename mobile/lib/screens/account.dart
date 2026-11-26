@@ -236,13 +236,25 @@ class AppearancePage extends StatelessWidget {
                         ),
                     ])),
                     Card(
-                        child: SwitchListTile(
-                      title: const Text('Data saver'),
-                      subtitle:
-                          const Text('Start videos only when you press play.'),
-                      value: experience.dataSaver,
-                      onChanged: experience.chooseDataSaver,
-                    )),
+                        child: Column(children: [
+                      SwitchListTile(
+                        title: const Text('Data saver'),
+                        subtitle: const Text(
+                            'Wait until you press play before loading videos.'),
+                        value: experience.dataSaver,
+                        onChanged: experience.chooseDataSaver,
+                      ),
+                      SwitchListTile(
+                        title: const Text('Autoplay videos'),
+                        subtitle: Text(experience.dataSaver
+                            ? 'Paused while Data saver is on.'
+                            : 'Start playback when you open a video.'),
+                        value: experience.autoplay && !experience.dataSaver,
+                        onChanged: experience.dataSaver
+                            ? null
+                            : experience.chooseAutoplay,
+                      ),
+                    ])),
                   ],
                 )),
       );

@@ -52,11 +52,13 @@ class CommunityComposer extends StatefulWidget {
 
 class _ComposerState extends State<CommunityComposer> {
   Json get source => widget.item ?? widget.draft ?? const {};
-  late final body = TextEditingController(text: source['body'] as String?);
-  late String audience =
+  String get initialAudience =>
       source['audience'] as String? ?? (widget.story ? 'contacts' : 'private');
-  late final selected = Set<String>.from(
+  late final body = TextEditingController(text: source['body'] as String?);
+  late String audience = initialAudience;
+  late final initialContacts = Set<String>.from(
       widget.item?['selected_contacts_for_owner'] as List? ?? []);
+  late final selected = {...initialContacts};
   late final attachments = <DraftAttachment>[
     for (final item in rows(widget.draft?['attachments']))
       DraftAttachment(
@@ -75,13 +77,25 @@ class _ComposerState extends State<CommunityComposer> {
       rows(widget.item?['media']).any((item) => item['kind'] == 'photo');
   bool get hasDraft =>
       !widget.story && widget.item == null && widget.api.canSaveEchoDrafts;
-  bool get hasChanges => body.text.trim().isNotEmpty || attachments.isNotEmpty;
+  bool get hasContent => body.text.trim().isNotEmpty || attachments.isNotEmpty;
+  bool get hasChanges =>
+      (widget.item == null && hasContent) ||
+      body.text != (source['body'] ?? '') ||
+      audience != initialAudience ||
+      (hasVideo &&
+          allowDownloads != (source['allow_video_downloads'] == true)) ||
+      (hasPhoto &&
+          allowPhotosDownload != (source['allow_photo_downloads'] == true)) ||
+      (!widget.story && allowCards != (source['allow_card_exports'] == true)) ||
+      (audience == 'selected' &&
+          (selected.length != initialContacts.length ||
+              !selected.containsAll(initialContacts)));
   bool get hasVideo =>
       attachments.any((item) => item.video) ||
       rows(widget.item?['media']).any((item) => item['kind'] == 'video');
   final picker = ImagePicker();
   late final publishKey = widget.draft?['id'] as String? ?? const Uuid().v4();
-  bool busy = false, choosing = false;
+  bool busy = false, choosing = false, askingToLeave = false;
   String? error;
   String progress = '';
   double? uploadProgress;
@@ -192,12 +206,14 @@ class _ComposerState extends State<CommunityComposer> {
   }
 
   Future<void> saveDraft({bool confirmed = false}) async {
+    if (busy || choosing) return;
     final keep = confirmed ||
         await confirm(context, EchoWords.saveDraft,
             'This draft will be saved on this device.');
     if (!keep || !mounted) return;
     setState(() {
       busy = true;
+      uploadProgress = null;
       progress = 'Saving draft…';
     });
     await attempt(context, () async {
@@ -221,25 +237,44 @@ class _ComposerState extends State<CommunityComposer> {
             }
         ],
       });
-      if (mounted) Navigator.of(context).pop(false);
+      if (mounted) {
+        notice(context, 'Your Echo has been saved as a draft.');
+        Navigator.of(context).pop(false);
+      }
     });
     if (mounted) setState(() => busy = false);
   }
 
   Future<void> leaveDraft() async {
+    if (askingToLeave) return;
+    askingToLeave = true;
+    final canSave = hasDraft && hasContent;
     final action = await showDialog<String>(
         context: context,
         builder: (context) => AlertDialog(
-              title: const Text(EchoWords.saveDraft),
+              title: const Text('Unsaved changes'),
+              content: Text(canSave
+                  ? 'Save your Echo on this device or discard these changes.'
+                  : 'Your changes will be lost if you discard them.'),
+              scrollable: true,
               actions: [
                 TextButton(
-                    onPressed: () => Navigator.pop(context, 'discard'),
-                    child: const Text('Discard changes')),
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Keep editing')),
                 FilledButton(
-                    onPressed: () => Navigator.pop(context, 'save'),
-                    child: const Text('Save draft')),
+                  style: FilledButton.styleFrom(
+                      backgroundColor: Theme.of(context).colorScheme.error,
+                      foregroundColor: Theme.of(context).colorScheme.onError),
+                  onPressed: () => Navigator.pop(context, 'discard'),
+                  child: const Text('Discard changes'),
+                ),
+                if (canSave)
+                  FilledButton(
+                      onPressed: () => Navigator.pop(context, 'save'),
+                      child: const Text('Save draft')),
               ],
             ));
+    askingToLeave = false;
     if (!mounted) return;
     if (action == 'discard') Navigator.of(context).pop(false);
     if (action == 'save') await saveDraft(confirmed: true);
@@ -270,6 +305,9 @@ class _ComposerState extends State<CommunityComposer> {
     setState(() {
       error = null;
       busy = true;
+      progress =
+          widget.story ? 'Publishing status…' : EchoWords.publishProgress;
+      uploadProgress = null;
     });
     final collection = widget.story ? 'stories' : 'social/posts';
     try {
@@ -362,9 +400,9 @@ class _ComposerState extends State<CommunityComposer> {
     final allowPhotos = attachments.length < (widget.story ? 1 : 6);
     final allowVideo = allowPhotos && !attachments.any((item) => item.video);
     return PopScope(
-      canPop: !disabled && !(hasDraft && hasChanges),
+      canPop: !disabled && !hasChanges,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped && !disabled && hasDraft && hasChanges) leaveDraft();
+        if (!popped && !disabled && hasChanges) leaveDraft();
       },
       child: Frame(
         title: existing
@@ -524,7 +562,7 @@ class _ComposerState extends State<CommunityComposer> {
           ),
           if (hasDraft)
             TextButton(
-                onPressed: disabled || !hasChanges ? null : saveDraft,
+                onPressed: disabled || !hasContent ? null : saveDraft,
                 child: const Text('Save draft')),
         ]),
       ),

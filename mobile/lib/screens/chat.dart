@@ -126,6 +126,19 @@ class _ChatsState extends State<ChatsPage> with WidgetsBindingObserver {
             tile: (p, reload) {
               final person = obj(p['other_participant']),
                   last = obj(p['last_message']);
+              final timestamp = relativeDateLabel(p['last_message_at']);
+              final unread = p['unread_count'] as int? ?? 0;
+              final preview = last['is_deleted'] == true
+                  ? 'Message deleted'
+                  : '${last['body'] ?? ''}'.isNotEmpty
+                      ? '${last['body']}'
+                      : switch (last['message_type']) {
+                          'voice_note' => 'Voice message',
+                          'image' => 'Photo',
+                          'video' => 'Video',
+                          'document' => 'Attachment',
+                          _ => 'Start a conversation',
+                        };
               return Card(
                   child: ListTile(
                       onLongPress: () => chatOptions(p, person),
@@ -136,22 +149,22 @@ class _ChatsState extends State<ChatsPage> with WidgetsBindingObserver {
                           person: person),
                       title: Text(personName(person),
                           style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text(
-                          last['is_deleted'] == true
-                              ? 'Message deleted'
-                              : '${last['body'] ?? ''}'.isNotEmpty
-                                  ? '${last['body']}'
-                                  : switch (last['message_type']) {
-                                      'voice_note' => 'Voice message',
-                                      'image' => 'Photo',
-                                      'video' => 'Video',
-                                      'document' => 'Attachment',
-                                      _ => 'Start a conversation',
-                                    },
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis),
-                      trailing: (p['unread_count'] ?? 0) > 0
-                          ? Badge(label: Text('${p['unread_count']}'))
+                      subtitle: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(preview,
+                                maxLines: 1, overflow: TextOverflow.ellipsis),
+                            if (timestamp.isNotEmpty)
+                              Text(timestamp,
+                                  style: Theme.of(c).textTheme.bodySmall),
+                          ]),
+                      trailing: unread > 0
+                          ? Semantics(
+                              label: '$unread unread messages',
+                              excludeSemantics: true,
+                              child: Badge(
+                                  label: Text(unread > 99 ? '99+' : '$unread')))
                           : null,
                       onTap: () async {
                         await go(
@@ -195,13 +208,26 @@ class ChatPage extends StatefulWidget {
   State<ChatPage> createState() => _ChatState();
 }
 
+typedef _ChatUpload = ({
+  Uint8List bytes,
+  String name,
+  String mime,
+  String kind,
+  String? clientId,
+  String? caption,
+  String? replyTo,
+});
+
 class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
   final text = TextEditingController();
   final list = GlobalKey<PageListState>();
   Timer? timer;
   bool sending = false, refreshing = false, foreground = true;
-  Uint8List? pendingVoice;
-  String? pendingVoiceId, groupTextId, groupTextBody;
+  _ChatUpload? pendingUpload;
+  double? uploadProgress;
+  bool uploadNeedsVerification = false;
+  bool confirmingExit = false;
+  String? groupTextId, groupTextBody;
   Json? reply;
   late Json chatPerson = widget.person ?? {};
   Json? peerPresence;
@@ -213,6 +239,12 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
       foreground &&
       widget.api.signedIn &&
       (ModalRoute.of(context)?.isCurrent ?? false);
+
+  String get chatTitle => widget.group
+      ? chatPerson['name'] as String? ?? widget.title
+      : chatPerson['user_id'] == null
+          ? widget.title
+          : personName(chatPerson);
 
   void queueReceipts() {
     if (!mounted) return;
@@ -431,7 +463,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
       obj(widget.api.me['features'])['direct_send_replay'] == true;
 
   Future<void> send() async {
-    if (sending || text.text.trim().isEmpty) return;
+    if (sending || pendingUpload != null || text.text.trim().isEmpty) return;
     setState(() {
       sending = true;
       sendIssue = null;
@@ -471,36 +503,80 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> voice() async {
-    if (sending || pendingVoice != null) return;
+    if (sending || pendingUpload != null) return;
     final bytes = await go<Uint8List>(context, const VoiceRecorderPage());
     if (bytes == null || !mounted) return;
-    setState(() {
-      pendingVoice = bytes;
-      pendingVoiceId = const Uuid().v4();
-    });
-    await sendVoice();
+    await sendUpload((
+      bytes: bytes,
+      name: 'voice-message.wav',
+      mime: 'audio/wav',
+      kind: 'voice_note',
+      clientId: newUploadId(),
+      caption: null,
+      replyTo: null,
+    ));
   }
 
-  Future<void> sendVoice() async {
-    final bytes = pendingVoice;
-    if (sending || bytes == null) return;
-    setState(() => sending = true);
+  String? newUploadId() =>
+      widget.group || safeDirectRetry ? const Uuid().v4() : null;
+
+  Future<void> retryUpload() async {
+    final upload = pendingUpload;
+    if (sending || !canSend || upload == null) return;
+    if (uploadNeedsVerification &&
+        !await confirm(context, 'Send this attachment again?',
+            'Check the conversation first. If the previous attempt went through, sending again can create a second message.',
+            action: 'Send again')) return;
+    if (mounted && !sending && upload == pendingUpload) {
+      await sendUpload(upload);
+    }
+  }
+
+  Future<void> sendUpload(_ChatUpload upload) async {
+    setState(() {
+      sending = true;
+      pendingUpload = upload;
+      uploadProgress = null;
+      uploadNeedsVerification = false;
+      sendIssue = null;
+    });
     try {
       await widget.api.upload(
-          '${path}attachment/', bytes, 'voice-message.wav', 'audio/wav',
-          responseTimeout: const Duration(seconds: 85),
-          fields: {
-            'message_type': 'voice_note',
-            if (widget.group || safeDirectRetry) 'client_id': pendingVoiceId,
-          });
+        '${path}attachment/',
+        upload.bytes,
+        upload.name,
+        upload.mime,
+        responseTimeout: const Duration(seconds: 120),
+        onProgress: (fraction) {
+          if (mounted && sending && pendingUpload == upload) {
+            setState(() => uploadProgress = fraction == 1 ? null : fraction);
+          }
+        },
+        fields: {
+          'message_type': upload.kind,
+          if (upload.clientId != null) 'client_id': upload.clientId,
+          if (upload.caption != null) 'body': upload.caption,
+          if (upload.replyTo != null) 'reply_to': upload.replyTo,
+        },
+      );
       if (!mounted) return;
+      if (upload.caption != null) text.clear();
       setState(() {
-        pendingVoice = null;
-        pendingVoiceId = null;
+        pendingUpload = null;
+        if (upload.caption != null) reply = null;
       });
       await list.currentState?.reload(preserveHistory: true);
     } catch (e) {
-      if (mounted) notice(context, e);
+      if (!mounted) return;
+      final interrupted = e is ApiException && e.isConnectionIssue;
+      setState(() {
+        uploadNeedsVerification = upload.clientId == null && interrupted;
+        sendIssue = interrupted
+            ? (uploadNeedsVerification
+                ? 'Send could not be confirmed. Check the conversation before retrying.'
+                : 'Upload interrupted. Retry when your connection returns.')
+            : '$e';
+      });
     } finally {
       if (mounted) setState(() => sending = false);
     }
@@ -546,6 +622,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> attach() async {
+    if (sending || pendingUpload != null) return;
     final kind = await showModalBottomSheet<String>(
         context: context,
         builder: (c) => SafeArea(
@@ -608,17 +685,18 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                       )) ??
               false
           : await confirm(context, 'Send ${file.name}?',
-              'This file will be shared with this conversation.');
+              'This file will be shared with this conversation.',
+              action: 'Send file');
       if (!approved || !mounted) return;
-      await widget.api
-          .upload('${path}attachment/', bytes, file.name, mime, fields: {
-        'message_type': kind,
-        'body': text.text.trim(),
-        if (reply != null) 'reply_to': reply!['id']
-      });
-      text.clear();
-      if (mounted) setState(() => reply = null);
-      await list.currentState?.reload();
+      await sendUpload((
+        bytes: bytes,
+        name: file.name,
+        mime: mime,
+        kind: kind,
+        clientId: newUploadId(),
+        caption: text.text.trim(),
+        replyTo: reply?['id'] as String?,
+      ));
     } catch (e) {
       if (mounted) notice(context, e);
     } finally {
@@ -642,7 +720,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
       return;
     }
     if (v == 'reply') {
-      setState(() => reply = m);
+      if (!sending && pendingUpload == null) setState(() => reply = m);
       return;
     }
     if (v == 'edit') {
@@ -662,7 +740,8 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
       return;
     } else if (v == 'remove_group') {
       if (!await confirm(context, 'Remove group message?',
-          'This removes the message for all members.')) return;
+          'This removes the message for all members.',
+          action: 'Remove message', destructive: true)) return;
       await widget.api.request('$path${m['id']}/', method: 'DELETE');
     } else if (v.startsWith('delete')) {
       if (!await confirm(
@@ -670,7 +749,9 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
           v == 'delete_all' ? 'Delete for everyone?' : 'Delete for you?',
           v == 'delete_all'
               ? 'The message and attachment will be removed.'
-              : 'The other person keeps their copy.')) return;
+              : 'The other person keeps their copy.',
+          action: 'Delete message',
+          destructive: true)) return;
       await widget.api.request(
           '$endpoint${v == 'delete_me' ? '?for_me=true' : ''}',
           method: 'DELETE');
@@ -696,7 +777,8 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
             if (m['is_mine'] != true)
               const PopupMenuItem(
                   value: 'report', child: Text('Report message')),
-            const PopupMenuItem(value: 'reply', child: Text('Reply')),
+            if (!sending && pendingUpload == null)
+              const PopupMenuItem(value: 'reply', child: Text('Reply')),
             const PopupMenuItem(value: '👍', child: Text('React 👍')),
             const PopupMenuItem(value: '❤️', child: Text('React ❤️')),
             if (m['is_mine'] == true && m['message_type'] == 'text')
@@ -778,7 +860,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                                     ? 'You'
                                     : widget.group
                                         ? personName(obj(m['creator']))
-                                        : widget.title,
+                                        : chatTitle,
                                 style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.bold,
@@ -851,8 +933,28 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext c) => Frame(
-      title: widget.title,
+  Widget build(BuildContext c) => PopScope(
+        canPop: pendingUpload == null,
+        onPopInvokedWithResult: (popped, _) async {
+          if (popped || pendingUpload == null || confirmingExit) return;
+          confirmingExit = true;
+          final leave = await confirm(
+            c,
+            'Leave this conversation?',
+            sending
+                ? 'The attachment may still be sent. Check the conversation when you return.'
+                : 'The pending attachment will be discarded from this screen.',
+            action: 'Leave conversation',
+            destructive: true,
+          );
+          confirmingExit = false;
+          if (leave && c.mounted) Navigator.of(c).pop();
+        },
+        child: _chatFrame(c),
+      );
+
+  Widget _chatFrame(BuildContext c) => Frame(
+      title: chatTitle,
       titleWidget: widget.group && chatPerson.isEmpty
           ? null
           : Row(children: [
@@ -865,8 +967,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                   },
                   size: 34),
               const SizedBox(width: 10),
-              Flexible(
-                  child: Text(widget.title, overflow: TextOverflow.ellipsis)),
+              Flexible(child: Text(chatTitle, overflow: TextOverflow.ellipsis)),
             ]),
       actions: [
         IconButton(
@@ -930,27 +1031,30 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                           title: widget.title,
                           group: widget.group,
                           person: chatPerson)))),
-        if (widget.focusedMessage == null && pendingVoice != null)
+        if (widget.focusedMessage == null && pendingUpload != null)
           ListTile(
-            leading: const Icon(Icons.mic_none),
-            title: Text(sending
-                ? 'Sending voice message…'
-                : 'Voice message ready to retry'),
-            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-              TextButton(
-                  onPressed: sending ? null : sendVoice,
-                  child: const Text('Retry')),
-              IconButton(
-                tooltip: 'Discard recording',
-                onPressed: sending
-                    ? null
-                    : () => setState(() {
-                          pendingVoice = null;
-                          pendingVoiceId = null;
-                        }),
-                icon: const Icon(Icons.close),
-              ),
-            ]),
+            leading: Icon(pendingUpload?.kind == 'voice_note'
+                ? Icons.mic_none
+                : Icons.attach_file),
+            title: Text(pendingUpload!.name,
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: sending ? const Text('Sending attachment…') : null,
+            trailing: sending
+                ? null
+                : Row(mainAxisSize: MainAxisSize.min, children: [
+                    IconButton(
+                        tooltip: 'Retry attachment',
+                        onPressed: canSend ? retryUpload : null,
+                        icon: const Icon(Icons.refresh)),
+                    IconButton(
+                      tooltip: 'Discard attachment',
+                      onPressed: () => setState(() {
+                        pendingUpload = null;
+                        sendIssue = null;
+                      }),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ]),
           ),
         if (reply != null)
           ListTile(
@@ -958,12 +1062,18 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                   maxLines: 1, overflow: TextOverflow.ellipsis),
               trailing: IconButton(
                   tooltip: 'Cancel reply',
-                  onPressed: () => setState(() => reply = null),
+                  onPressed: sending || pendingUpload != null
+                      ? null
+                      : () => setState(() => reply = null),
                   icon: const Icon(Icons.close))),
         if (widget.focusedMessage == null && !canSend)
           const Note('Only admins can send messages in this group.'),
         if (widget.focusedMessage == null && sending)
-          const LinearProgressIndicator(semanticsLabel: 'Sending message'),
+          LinearProgressIndicator(
+              value: pendingUpload == null ? null : uploadProgress,
+              semanticsLabel: pendingUpload == null
+                  ? 'Sending message'
+                  : 'Sending attachment'),
         if (widget.focusedMessage == null && sendIssue != null)
           Padding(
               padding: const EdgeInsets.symmetric(horizontal: EchoSpace.md),
@@ -979,7 +1089,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                           child: TextField(
                               controller: text,
                               onChanged: typing,
-                              enabled: !sending,
+                              enabled: !sending && pendingUpload == null,
                               minLines: 1,
                               maxLines: 5,
                               maxLength: 4000,
@@ -989,24 +1099,28 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                       const SizedBox(width: 8),
                       IconButton.filled(
                           tooltip: 'Send message',
-                          onPressed: sending ? null : send,
+                          onPressed:
+                              sending || pendingUpload != null ? null : send,
                           icon: const Icon(Icons.send))
                     ]),
                     Row(children: [
                       IconButton(
                           tooltip: 'Choose emoji',
-                          onPressed: sending ? null : emoji,
+                          onPressed:
+                              sending || pendingUpload != null ? null : emoji,
                           icon: const Icon(Icons.emoji_emotions_outlined)),
                       IconButton(
                           tooltip: 'Record voice message',
-                          onPressed: sending || pendingVoice != null
+                          onPressed: sending || pendingUpload != null
                               ? null
                               : () => attempt(c, voice),
                           icon: const Icon(Icons.mic_none)),
                       if (!widget.group)
                         IconButton(
                             tooltip: 'Attach a file',
-                            onPressed: sending ? null : attach,
+                            onPressed: sending || pendingUpload != null
+                                ? null
+                                : attach,
                             icon: const Icon(Icons.attach_file)),
                     ]),
                   ])))

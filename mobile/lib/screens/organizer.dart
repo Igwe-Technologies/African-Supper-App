@@ -218,6 +218,8 @@ class _InboxState extends State<NotificationsPage> {
           page = PostDetailPage(api: api, id: id);
         case 'story':
           page = PostDetailPage(api: api, id: id, story: true);
+        case 'listing':
+          page = ListingPage(api: api, id: id);
         case 'order':
           page = OrdersPage(api: api, orderId: id);
         case 'appeal':

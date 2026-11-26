@@ -8,21 +8,27 @@ class EchoExperience extends ChangeNotifier {
   final SessionStore store;
   static const _key = 'echo.appearance.v1';
   static const _dataKey = 'echo.data-saver.v1';
+  static const _autoplayKey = 'echo.autoplay.v1';
   static const _introKey = 'echo.introduction.v1';
 
   ThemeMode theme = ThemeMode.system;
-  bool introduced = true, dataSaver = false;
+  bool introduced = true, dataSaver = false, autoplay = true;
   bool _disposed = false;
   Future<void> _writes = Future.value();
 
   Future<void> load() async {
     try {
-      final values = await Future.wait(
-          [store.read(_key), store.read(_introKey), store.read(_dataKey)]);
+      final values = await Future.wait([
+        store.read(_key),
+        store.read(_introKey),
+        store.read(_dataKey),
+        store.read(_autoplayKey),
+      ]);
       if (_disposed) return;
       theme = ThemeMode.values.byName(values.first ?? ThemeMode.system.name);
       introduced = values[1] == 'done';
       dataSaver = values[2] == 'on';
+      autoplay = values[3] != 'off';
       notifyListeners();
     } catch (_) {
       // The app can open even when device storage is unavailable.
@@ -39,6 +45,12 @@ class EchoExperience extends ChangeNotifier {
     if (dataSaver == value) return;
     dataSaver = value;
     _save(_dataKey, value ? 'on' : 'off');
+  }
+
+  void chooseAutoplay(bool value) {
+    if (autoplay == value) return;
+    autoplay = value;
+    _save(_autoplayKey, value ? 'on' : 'off');
   }
 
   void finishIntroduction() {

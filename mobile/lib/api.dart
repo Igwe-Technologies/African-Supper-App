@@ -57,6 +57,7 @@ class _UploadRequest extends http.MultipartRequest {
 /// Access tokens stay in memory. Saved credentials use the secure session store.
 class SankofaApi extends ChangeNotifier {
   bool dataSaver = false;
+  bool autoplay = true;
   SankofaApi(
       {String? baseUrl,
       http.Client? client,

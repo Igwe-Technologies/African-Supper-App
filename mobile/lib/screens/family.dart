@@ -27,7 +27,7 @@ class _FamilyState extends State<FamilyPage> {
         return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
           ListTile(title: Text('${guardian ? r['child_name'] : r['guardian_name']}'), subtitle: Text(r['accepted'] == true ? 'Active family link' : 'Invitation pending')),
           if (!guardian && r['accepted'] != true) FilledButton(onPressed: () => attempt(c, () async {
-            if (await confirm(c, 'Accept family link?', 'This person can restrict your chats to contacts, group access and purchases inside Sankofa. They cannot read your messages. You can end the link.')) {
+            if (await confirm(c, 'Accept family link?', 'This person can restrict your chats to contacts, group access and purchases inside ${EchoBrand.name}. They cannot read your messages. You can end the link.')) {
               await widget.api.request('family/${r['id']}/accept/', method: 'POST'); reload();
             }
           }), child: const Text('Accept link')),

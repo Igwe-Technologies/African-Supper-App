@@ -47,18 +47,27 @@ String relativeDateLabel(dynamic value) {
   return dateLabel(value);
 }
 
-Future<bool> confirm(BuildContext c, String title, String message) async =>
+Future<bool> confirm(BuildContext c, String title, String message,
+        {String action = 'Confirm', bool destructive = false}) async =>
     await showDialog<bool>(
         context: c,
-        builder: (d) =>
-            AlertDialog(title: Text(title), content: Text(message), actions: [
-              TextButton(
-                  onPressed: () => Navigator.pop(d, false),
-                  child: const Text('Cancel')),
-              FilledButton(
-                  onPressed: () => Navigator.pop(d, true),
-                  child: const Text('Confirm'))
-            ])) ??
+        builder: (d) => AlertDialog(
+                scrollable: true,
+                title: Text(title),
+                content: Text(message),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(d, false),
+                      child: const Text('Cancel')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(d, true),
+                      style: destructive
+                          ? FilledButton.styleFrom(
+                              backgroundColor: Theme.of(d).colorScheme.error,
+                              foregroundColor: Theme.of(d).colorScheme.onError)
+                          : null,
+                      child: Text(action))
+                ])) ??
     false;
 Future<void> attempt(BuildContext c, Future<void> Function() action) async {
   try {
@@ -317,6 +326,7 @@ class PageList extends StatefulWidget {
 
 class PageListState extends State<PageList> {
   List<Json> items = [];
+  final _readNotifications = <String, Object>{};
   String? next, error;
   bool loading = true, busy = false;
   int generation = 0;
@@ -341,6 +351,8 @@ class PageListState extends State<PageList> {
     super.didUpdateWidget(old);
     if (old.path != widget.path) {
       items = [];
+      next = null;
+      error = null;
       loading = true;
       reload();
     }
@@ -425,6 +437,7 @@ class PageListState extends State<PageList> {
           items = refreshed
               .map((m) =>
                   readIds.contains(m['id']) ? {...m, 'status': 'read'} : m)
+              .map(_withNotificationRead)
               .toList();
           next = following;
           error = null;
@@ -466,13 +479,17 @@ class PageListState extends State<PageList> {
 
   void notificationRead(String id, Object readAt) {
     if (!mounted) return;
-    generation++;
     setState(() {
-      items = [
-        for (final item in items)
-          if (item['id'] == id) {...item, 'read_at': readAt} else item
-      ];
+      _readNotifications[id] = readAt;
+      items = items.map(_withNotificationRead).toList();
     });
+  }
+
+  Json _withNotificationRead(Json item) {
+    final readAt = _readNotifications[item['id']];
+    return readAt != null && item['read_at'] == null
+        ? {...item, 'read_at': readAt}
+        : item;
   }
 
   void messageEvent(String type, Json payload) {
@@ -524,7 +541,10 @@ class PageListState extends State<PageList> {
       if (mounted && gen == generation) {
         setState(() {
           final ids = items.map((item) => item['id']).toSet();
-          final extra = rows(d).where((r) => ids.add(r['id'])).toList();
+          final extra = rows(d)
+              .where((r) => ids.add(r['id']))
+              .map(_withNotificationRead)
+              .toList();
           items =
               widget.olderFirst ? [...extra, ...items] : [...items, ...extra];
           next = obj(d)['next'];
@@ -532,7 +552,7 @@ class PageListState extends State<PageList> {
         widget.onItemsLoaded?.call(items);
       }
     } catch (e) {
-      if (mounted) notice(context, e);
+      if (mounted && gen == generation) notice(context, e);
     } finally {
       if (mounted) setState(() => busy = false);
     }
