@@ -344,7 +344,9 @@ class _VideoFeedState extends State<VideoFeedPage> {
                 tooltip: reEchoed ? EchoWords.undoReEcho : EchoWords.reEcho,
                 onPressed: changingReEcho ? null : () => toggleReEcho(post),
                 icon: Icon(Icons.repeat_rounded,
-                    color: reEchoed ? AppColors.secondary : null)),
+                    color: reEchoed
+                        ? Theme.of(context).colorScheme.secondary
+                        : null)),
             Text('${post['repost_count'] ?? 0}'),
           ],
           if (!widget.story &&

@@ -126,8 +126,11 @@ class _EchoIntroductionState extends State<EchoIntroduction> {
                 Row(children: [
                   const EchoLogo(size: 36),
                   const SizedBox(width: EchoSpace.sm),
-                  Text(EchoBrand.name, style: theme.textTheme.titleLarge),
-                  const Spacer(),
+                  Expanded(
+                      child: Text(EchoBrand.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleLarge)),
                   TextButton(
                       onPressed: widget.finish, child: const Text('Skip')),
                 ]),

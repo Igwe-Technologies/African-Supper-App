@@ -59,6 +59,6 @@ The widget performance fixture constructs 100 list records and checks constructi
 ## File groups
 
 - **New Flutter components:** `mobile/lib/design_system.dart`, `experience.dart`, `screens/welcome.dart`, `test/redesign_test.dart`, `preview/redesign_comparison.dart`.
-- **Updated Flutter screens:** `main.dart`, `branding.dart`, `ui.dart`, `api.dart`, plus `screens/{account,auth,chat,community,organizer,people,voice}.dart` and `community/{clip,composer,echo_cards,gallery,video_feed}.dart`.
+- **Updated Flutter screens:** `main.dart`, `branding.dart`, `ui.dart`, `api.dart`, plus `screens/{account,auth,chat,community,market,organizer,people,voice,wallet}.dart` and `community/{clip,composer,echo_cards,gallery,video_feed}.dart`.
 - **Backend:** authentication handshake, core list/filter/notification API, messaging model and send path, profile-detail visibility and social bookmarks. See the PR file list for exact paths and the two additive migrations.
 - **Delivery and checks:** this guide, README, the browser-width comparison workflow, and focused backend contract tests.

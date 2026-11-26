@@ -6,7 +6,8 @@ import 'community.dart';
 import 'people.dart';
 import 'organizer.dart';
 
-Future<bool> listingForm(BuildContext c, SankofaApi api, [Json? p, Json? business]) async {
+Future<bool> listingForm(BuildContext c, SankofaApi api,
+    [Json? p, Json? business]) async {
   final countries = await api.allCountries();
   final currencies = <String, String>{
     for (final c in countries)
@@ -19,7 +20,11 @@ Future<bool> listingForm(BuildContext c, SankofaApi api, [Json? p, Json? busines
     return false;
   }
   return edit(c,
-      title: business != null ? 'Post for ${business['name']}' : p == null ? 'Create listing' : 'Edit listing',
+      title: business != null
+          ? 'Post for ${business['name']}'
+          : p == null
+              ? 'Create listing'
+              : 'Edit listing',
       description:
           'Listings start as drafts. Optional coordinates must be rounded to two decimals and describe a PUBLIC trading area, never your private home.',
       fields: [
@@ -29,9 +34,12 @@ Future<bool> listingForm(BuildContext c, SankofaApi api, [Json? p, Json? busines
             required: false,
             max: 4000,
             lines: 4),
-        Field('trading_area', 'Public trading area (optional)', initial: '${p?['trading_area'] ?? ''}', required: false, max: 100),
-        Field('latitude', 'Approximate trading latitude (optional)', initial: '${p?['latitude'] ?? ''}', required: false),
-        Field('longitude', 'Approximate trading longitude (optional)', initial: '${p?['longitude'] ?? ''}', required: false),
+        Field('trading_area', 'Public trading area (optional)',
+            initial: '${p?['trading_area'] ?? ''}', required: false, max: 100),
+        Field('latitude', 'Approximate trading latitude (optional)',
+            initial: '${p?['latitude'] ?? ''}', required: false),
+        Field('longitude', 'Approximate trading longitude (optional)',
+            initial: '${p?['longitude'] ?? ''}', required: false),
         Field('price', 'Price per item',
             initial: '${p?['price'] ?? ''}',
             type: const TextInputType.numberWithOptions(decimal: true),
@@ -60,7 +68,8 @@ Future<bool> listingForm(BuildContext c, SankofaApi api, [Json? p, Json? busines
           ...d,
           if (business != null) 'business': business['id'],
           'latitude': '${d['latitude']}'.trim().isEmpty ? null : d['latitude'],
-          'longitude': '${d['longitude']}'.trim().isEmpty ? null : d['longitude'],
+          'longitude':
+              '${d['longitude']}'.trim().isEmpty ? null : d['longitude'],
           'stock': int.parse(d['stock']),
           'is_published': d['is_published'] == 'true'
         });
@@ -84,13 +93,14 @@ class _MarketState extends State<MarketPage> {
     search.dispose();
     super.dispose();
   }
+
   String get searchPath => Uri(path: 'marketplace/listings/', queryParameters: {
-    if (query.isNotEmpty) 'q': query,
-    if (inStock) 'available': 'true',
-    if (area.isNotEmpty) 'area': area,
-    if (lat.isNotEmpty) 'lat': lat,
-    if (lon.isNotEmpty) 'lon': lon,
-  }).toString();
+        if (query.isNotEmpty) 'q': query,
+        if (inStock) 'available': 'true',
+        if (area.isNotEmpty) 'area': area,
+        if (lat.isNotEmpty) 'lat': lat,
+        if (lon.isNotEmpty) 'lon': lon,
+      }).toString();
 
   @override
   void initState() {
@@ -108,58 +118,95 @@ class _MarketState extends State<MarketPage> {
             api: widget.api,
             path: searchPath,
             header: Column(children: [
-              TextButton.icon(icon: const Icon(Icons.fact_check_outlined),
-                label: const Text('Marketplace appeals'),
-                onPressed: () => go(c, MarketplaceAppealsPage(api: widget.api))),
+              TextButton.icon(
+                  icon: const Icon(Icons.fact_check_outlined),
+                  label: const Text('Marketplace appeals'),
+                  onPressed: () =>
+                      go(c, MarketplaceAppealsPage(api: widget.api))),
               TextField(
-                controller: search,
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(labelText: 'Search items',
-                  suffixIcon: IconButton(tooltip: 'Search marketplace', icon: const Icon(Icons.search),
-                    onPressed: () => setState(() => query = search.text.trim()))),
-                onSubmitted: (v) => setState(() => query = v.trim())),
-              Align(alignment: Alignment.centerLeft, child: FilterChip(
-                label: const Text('In stock only'),
-                selected: inStock, onSelected: (v) => setState(() => inStock = v),
-              )),
-              TextButton.icon(icon: const Icon(Icons.location_on_outlined),
-                label: Text(lat.isNotEmpty ? 'Nearest first' : area.isNotEmpty ? area : 'Choose trading area'),
-                onPressed: () async {
-                  await edit(c, title: 'Search location', description: 'Enter a public area name to filter, or both approximate coordinates to sort by distance. No device location is collected. Clear all fields to show all listings.',
-                    fields: [Field('area', 'Area name', initial: area, required: false),
-                      Field('lat', 'Latitude (optional)', initial: lat, required: false),
-                      Field('lon', 'Longitude (optional)', initial: lon, required: false)],
-                    save: (d) async {
+                  controller: search,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                      labelText: 'Search items',
+                      suffixIcon: IconButton(
+                          tooltip: 'Search marketplace',
+                          icon: const Icon(Icons.search),
+                          onPressed: () =>
+                              setState(() => query = search.text.trim()))),
+                  onSubmitted: (v) => setState(() => query = v.trim())),
+              Align(
+                  alignment: Alignment.centerLeft,
+                  child: FilterChip(
+                    label: const Text('In stock only'),
+                    selected: inStock,
+                    onSelected: (v) => setState(() => inStock = v),
+                  )),
+              TextButton.icon(
+                  icon: const Icon(Icons.location_on_outlined),
+                  label: Text(lat.isNotEmpty
+                      ? 'Nearest first'
+                      : area.isNotEmpty
+                          ? area
+                          : 'Choose trading area'),
+                  onPressed: () async {
+                    await edit(c,
+                        title: 'Search location',
+                        description:
+                            'Enter a public area name to filter, or both approximate coordinates to sort by distance. No device location is collected. Clear all fields to show all listings.',
+                        fields: [
+                          Field('area', 'Area name',
+                              initial: area, required: false),
+                          Field('lat', 'Latitude (optional)',
+                              initial: lat, required: false),
+                          Field('lon', 'Longitude (optional)',
+                              initial: lon, required: false)
+                        ], save: (d) async {
                       final a = '${d['lat']}'.trim(), b = '${d['lon']}'.trim();
                       if (a.isNotEmpty || b.isNotEmpty) {
                         final x = double.tryParse(a), y = double.tryParse(b);
-                        if (x == null || y == null || !x.isFinite || !y.isFinite || x.abs() > 90 || y.abs() > 180) throw ApiException('Enter valid coordinates together.');
+                        if (x == null ||
+                            y == null ||
+                            !x.isFinite ||
+                            !y.isFinite ||
+                            x.abs() > 90 ||
+                            y.abs() > 180)
+                          throw ApiException(
+                              'Enter valid coordinates together.');
                       }
-                      setState(() { area = '${d['area']}'.trim(); lat = a; lon = b; });
+                      setState(() {
+                        area = '${d['area']}'.trim();
+                        lat = a;
+                        lon = b;
+                      });
                     });
-                }),
-              if (lat.isNotEmpty) const Text('Distances are approximate. Listings without a location appear afterward.'),
+                  }),
+              if (lat.isNotEmpty)
+                const Text(
+                    'Distances are approximate. Listings without a location appear afterward.'),
               Row(children: [
-              Expanded(
-                  child: Text('Discover something local',
-                      style: Theme.of(c).textTheme.titleLarge)),
-              TextButton(
-                  onPressed: () => go(c, OrdersPage(api: widget.api)),
-                  child: const Text('Orders'))
-            ])]),
+                Expanded(
+                    child: Text('Discover something local',
+                        style: Theme.of(c).textTheme.titleLarge)),
+                TextButton(
+                    onPressed: () => go(c, OrdersPage(api: widget.api)),
+                    child: const Text('Orders'))
+              ])
+            ]),
             empty: 'Your local marketplace',
             hint: 'Create a listing to offer something to your community.',
             tile: (p, reload) => Card(
                 child: ListTile(
-                    onLongPress: () => remindAbout(c, widget.api, 'listing', p['id']),
+                    onLongPress: () =>
+                        remindAbout(c, widget.api, 'listing', p['id']),
                     contentPadding: const EdgeInsets.all(18),
                     leading: Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                            color: AppColors.gold.withOpacity(.15),
+                            color: Theme.of(c).colorScheme.tertiaryContainer,
                             borderRadius: BorderRadius.circular(12)),
-                        child: const Icon(Icons.shopping_bag_outlined,
-                            color: AppColors.textPrimary)),
+                        child: Icon(Icons.shopping_bag_outlined,
+                            color:
+                                Theme.of(c).colorScheme.onTertiaryContainer)),
                     title: Text('${p['title']}',
                         style: const TextStyle(fontWeight: FontWeight.bold)),
                     subtitle: Text(
@@ -259,18 +306,24 @@ class _ListingState extends State<ListingPage> {
               Container(
                   height: 140,
                   decoration: BoxDecoration(
-                      color: AppColors.gold.withOpacity(.12),
+                      color: Theme.of(c).colorScheme.tertiaryContainer,
                       borderRadius: BorderRadius.circular(24)),
-                  child: const Icon(Icons.storefront_outlined,
-                      size: 64, color: AppColors.textPrimary)),
+                  child: Icon(Icons.storefront_outlined,
+                      size: 64,
+                      color: Theme.of(c).colorScheme.onTertiaryContainer)),
               const SizedBox(height: 24),
-              if (p!['business_name'] != null) Text('Sold by ${p!['business_name']}'),
-              if (p!['seller_rating']?['average'] != null) Text('Seller rating: ${p!['seller_rating']['average']} / 5 · ${p!['seller_rating']['buyers']} buyers'),
+              if (p!['business_name'] != null)
+                Text('Sold by ${p!['business_name']}'),
+              if (p!['seller_rating']?['average'] != null)
+                Text(
+                    'Seller rating: ${p!['seller_rating']['average']} / 5 · ${p!['seller_rating']['buyers']} buyers'),
               Text('${p!['title']}',
                   style: Theme.of(c).textTheme.headlineMedium),
               Text('${widget.api.currency(p!['currency'])} ${p!['price']}',
-                  style: const TextStyle(
-                      fontSize: 24, color: AppColors.secondary, fontWeight: FontWeight.bold)),
+                  style: TextStyle(
+                      fontSize: 24,
+                      color: Theme.of(c).colorScheme.secondary,
+                      fontWeight: FontWeight.bold)),
               const SizedBox(height: 16),
               Text('${p!['description']}', style: const TextStyle(height: 1.6)),
               const SizedBox(height: 16),
@@ -343,14 +396,32 @@ class OrdersPage extends StatelessWidget {
                             '${o['quantity']} items · ${api.currency(o['currency'])} ${o['total']}'),
                         Text(dateLabel(o['created_at'])),
                         Wrap(children: [
-                          if (o['stars'] != null) Text('Rated ${o['stars']} / 5'),
-                          if (o['status'] == 'completed' && o['buyer'] == api.userId && o['stars'] == null)
-                            TextButton(onPressed: () async {
-                              final saved = await edit(c, title: 'Rate this seller', action: 'Submit rating',
-                                fields: const [Field('stars', 'Your rating', options: {'1':'1 · Very poor','2':'2 · Poor','3':'3 · Fair','4':'4 · Good','5':'5 · Excellent'})],
-                                save: (d) async { await api.request('orders/${o['id']}/rate/', method: 'POST', data: {'stars': int.parse(d['stars'])}); });
-                              if (saved) reload();
-                            }, child: const Text('Rate seller')),
+                          if (o['stars'] != null)
+                            Text('Rated ${o['stars']} / 5'),
+                          if (o['status'] == 'completed' &&
+                              o['buyer'] == api.userId &&
+                              o['stars'] == null)
+                            TextButton(
+                                onPressed: () async {
+                                  final saved = await edit(c,
+                                      title: 'Rate this seller',
+                                      action: 'Submit rating',
+                                      fields: const [
+                                        Field('stars', 'Your rating', options: {
+                                          '1': '1 · Very poor',
+                                          '2': '2 · Poor',
+                                          '3': '3 · Fair',
+                                          '4': '4 · Good',
+                                          '5': '5 · Excellent'
+                                        })
+                                      ], save: (d) async {
+                                    await api.request('orders/${o['id']}/rate/',
+                                        method: 'POST',
+                                        data: {'stars': int.parse(d['stars'])});
+                                  });
+                                  if (saved) reload();
+                                },
+                                child: const Text('Rate seller')),
                           for (final status in [
                             if (o['status'] == 'pending' &&
                                 o['seller'] == api.userId)
@@ -441,9 +512,17 @@ class _BusinessState extends State<BusinessesPage> {
                       children: [
                         Text('${b['name']}',
                             style: Theme.of(c).textTheme.titleLarge),
-                        if (b['rating']?['average'] != null) Text('Business rating: ${b['rating']['average']} / 5'),
-                        if (b['owner'] == widget.api.userId && b['is_published'] == true)
-                          TextButton.icon(onPressed: () => attempt(c, () async { await listingForm(c, widget.api, null, b); }), icon: const Icon(Icons.storefront), label: const Text('Post to marketplace')),
+                        if (b['rating']?['average'] != null)
+                          Text(
+                              'Business rating: ${b['rating']['average']} / 5'),
+                        if (b['owner'] == widget.api.userId &&
+                            b['is_published'] == true)
+                          TextButton.icon(
+                              onPressed: () => attempt(c, () async {
+                                    await listingForm(c, widget.api, null, b);
+                                  }),
+                              icon: const Icon(Icons.storefront),
+                              label: const Text('Post to marketplace')),
                         if (b['is_verified'] == true)
                           const Chip(label: Text('Verified')),
                         Text('${b['description']}'),
@@ -483,22 +562,40 @@ class _MarketplaceAppealsState extends State<MarketplaceAppealsPage> {
   final list = GlobalKey<PageListState>();
   @override
   Widget build(BuildContext c) => Frame(
-    title: widget.appealId == null ? 'Marketplace appeals' : 'Appeal decision',
-    fab: widget.appealId == null ? FloatingActionButton.extended(
-      label: const Text('Request review'), icon: const Icon(Icons.rate_review_outlined),
-      onPressed: () async {
-        final sent = await edit(c, title: 'Appeal posting restriction',
-          description: 'Explain why your restriction should be reviewed and what you have corrected. Do not include passwords, private customer information or payment details. A reviewer will record a decision here.',
-          fields: const [Field('reason', 'Reason for appeal', max: 2000, lines: 5)],
-          save: (d) => widget.api.request('marketplace/listings/appeals/', method: 'POST', data: d));
-        if (sent) await list.currentState?.reload();
-      }) : null,
-    child: PageList(key: list, api: widget.api, path: widget.appealId == null
-      ? 'marketplace/listings/appeals/' : 'marketplace/listings/appeals/?id=${widget.appealId}',
-      empty: 'No appeals yet',
-      hint: 'Posting is paused at 2 stars or below from at least 3 buyers. You may request a review. Approval restores posting; old listings remain drafts. Ratings remain visible, and new purchases are monitored again.',
-      tile: (item, _) => Card(child: ListTile(
-        title: Text('${item['status']}'),
-        subtitle: Text('${item['reason']}\n\n${item['review_reason'] ?? ''}'),
-      ))));
+      title:
+          widget.appealId == null ? 'Marketplace appeals' : 'Appeal decision',
+      fab: widget.appealId == null
+          ? FloatingActionButton.extended(
+              label: const Text('Request review'),
+              icon: const Icon(Icons.rate_review_outlined),
+              onPressed: () async {
+                final sent = await edit(c,
+                    title: 'Appeal posting restriction',
+                    description:
+                        'Explain why your restriction should be reviewed and what you have corrected. Do not include passwords, private customer information or payment details. A reviewer will record a decision here.',
+                    fields: const [
+                      Field('reason', 'Reason for appeal', max: 2000, lines: 5)
+                    ],
+                    save: (d) => widget.api.request(
+                        'marketplace/listings/appeals/',
+                        method: 'POST',
+                        data: d));
+                if (sent) await list.currentState?.reload();
+              })
+          : null,
+      child: PageList(
+          key: list,
+          api: widget.api,
+          path: widget.appealId == null
+              ? 'marketplace/listings/appeals/'
+              : 'marketplace/listings/appeals/?id=${widget.appealId}',
+          empty: 'No appeals yet',
+          hint:
+              'Posting is paused at 2 stars or below from at least 3 buyers. You may request a review. Approval restores posting; old listings remain drafts. Ratings remain visible, and new purchases are monitored again.',
+          tile: (item, _) => Card(
+                  child: ListTile(
+                title: Text('${item['status']}'),
+                subtitle:
+                    Text('${item['reason']}\n\n${item['review_reason'] ?? ''}'),
+              ))));
 }

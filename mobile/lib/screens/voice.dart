@@ -132,7 +132,10 @@ class _VoiceState extends State<VoiceRecorderPage> with WidgetsBindingObserver {
         const Note(
             'Record up to one minute. Listen before sending. Leaving this screen discards the recording.'),
         Icon(recording ? Icons.mic : Icons.mic_none,
-            size: 64, color: recording ? Colors.red : AppColors.secondary),
+            size: 64,
+            color: recording
+                ? Theme.of(c).colorScheme.error
+                : Theme.of(c).colorScheme.secondary),
         FilledButton(
             onPressed: busy
                 ? null

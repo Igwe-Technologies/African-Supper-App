@@ -279,10 +279,33 @@ class _ProfileEditorState extends State<ProfileEditor> {
       if (await f.length() > 5 * 1024 * 1024)
         throw ApiException('Choose an image smaller than 5 MB.');
       final bytes = await f.readAsBytes();
+      if (!mounted) return;
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Use this profile picture?'),
+          content: SizedBox.square(
+              dimension: 164,
+              child: ClipOval(
+                  child:
+                      Image.memory(bytes, cacheWidth: 512, fit: BoxFit.cover))),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: const Text('Cancel')),
+            FilledButton(
+                onPressed: () => Navigator.pop(dialog, true),
+                child: const Text('Save picture')),
+          ],
+        ),
+      );
+      if (approved != true || !mounted) return;
+
       await widget.api.upload('profiles/me/avatar/', bytes, f.name,
           lookupMimeType(f.name) ?? 'image/jpeg',
           field: 'avatar');
       await reload();
+      if (mounted) notice(context, 'Profile picture updated.');
     });
     if (mounted) setState(() => busy = false);
   }

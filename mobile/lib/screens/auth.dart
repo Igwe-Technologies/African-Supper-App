@@ -283,20 +283,34 @@ class _LoginState extends State<LoginPage> {
                       child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const Center(
-                                child: EchoLogo(size: 160, wordmark: true)),
-                            Padding(
-                                padding:
-                                    const EdgeInsets.fromLTRB(8, 14, 8, 28),
-                                child: Text(EchoBrand.tagline,
-                                    textAlign: TextAlign.center,
-                                    style: Theme.of(c)
-                                        .textTheme
-                                        .bodyMedium
-                                        ?.copyWith(
-                                            color: Theme.of(c)
-                                                .colorScheme
-                                                .onSurfaceVariant))),
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                color:
+                                    Theme.of(c).colorScheme.secondaryContainer,
+                                borderRadius: BorderRadius.circular(
+                                    EchoSpace.sheetRadius),
+                              ),
+                              child: Column(children: [
+                                const EchoLogo(size: 138, wordmark: true),
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                      EchoSpace.lg,
+                                      0,
+                                      EchoSpace.lg,
+                                      EchoSpace.lg),
+                                  child: Text(EchoBrand.tagline,
+                                      textAlign: TextAlign.center,
+                                      style: Theme.of(c)
+                                          .textTheme
+                                          .labelLarge
+                                          ?.copyWith(
+                                              color: Theme.of(c)
+                                                  .colorScheme
+                                                  .onSecondaryContainer)),
+                                ),
+                              ]),
+                            ),
+                            const SizedBox(height: EchoSpace.xl),
                             if (mode == 'register')
                               Wrap(alignment: WrapAlignment.center, children: [
                                 TextButton(
@@ -317,11 +331,18 @@ class _LoginState extends State<LoginPage> {
                             Text(
                                 mode == 'register'
                                     ? 'Create your account'
-                                    : 'Welcome back',
-                                style: Theme.of(c).textTheme.titleLarge),
+                                    : mode == 'otp'
+                                        ? (sent
+                                            ? 'Enter your code'
+                                            : 'Sign in with a code')
+                                        : 'Welcome back',
+                                style: Theme.of(c).textTheme.headlineSmall),
                             const SizedBox(height: 20),
                             TextField(
                                 controller: phone,
+                                autofillHints: email
+                                    ? const [AutofillHints.email]
+                                    : const [AutofillHints.telephoneNumber],
                                 enabled: !busy && !sent,
                                 onChanged: credentialsChanged,
                                 keyboardType: email
@@ -337,6 +358,9 @@ class _LoginState extends State<LoginPage> {
                             if (mode == 'password' || mode == 'register')
                               TextField(
                                   controller: password,
+                                  autofillHints: mode == 'register'
+                                      ? const [AutofillHints.newPassword]
+                                      : const [AutofillHints.password],
                                   enabled: !busy,
                                   obscureText: !showPassword,
                                   autocorrect: false,
