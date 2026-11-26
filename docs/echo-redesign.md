@@ -50,7 +50,7 @@ The list performance fixture supplies 100 rows. Build 113 constructed all 100 ti
 
 The focused tests exercise attachment retries at the Flutter and Django layers. The Flutter test retains the picked bytes and caption after a connection error and retries with the same client ID. The Django test verifies a replay produces one message and one attachment. Widget tests also cover keeping unsaved Echo edits, marking a notification read during a list fetch, restoring appearance preferences, and onboarding at 160% text size.
 
-The review candidate passed all 55 Flutter tests on Flutter 3.24.5 and all 327 Django tests locally on SQLite. The pull request runs the PostgreSQL suite, web compile, Android debug build, and screenshot integration separately.
+The review candidate passed all 56 Flutter tests on Flutter 3.24.5 and all 327 Django tests locally on SQLite. The Flutter suite checks the contrast of input borders, form text, and primary buttons in both themes. The pull request runs the PostgreSQL suite, web compile, Android debug build, and screenshot integration separately.
 
 ## Limits of this release candidate
 

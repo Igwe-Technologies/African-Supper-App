@@ -202,7 +202,7 @@ abstract final class AppTheme {
             const EdgeInsets.symmetric(horizontal: EchoSpace.lg, vertical: 15),
         enabledBorder: OutlineInputBorder(
             borderRadius: fieldShape,
-            borderSide: BorderSide(color: scheme.outlineVariant)),
+            borderSide: BorderSide(color: scheme.outline)),
         focusedBorder: OutlineInputBorder(
             borderRadius: fieldShape,
             borderSide: BorderSide(color: scheme.primary, width: 2)),

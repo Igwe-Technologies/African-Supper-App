@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
@@ -28,6 +29,27 @@ class _PreviewFileSelector extends FileSelectorPlatform {
 }
 
 void main() {
+  test('light and dark themes keep form borders and text legible', () {
+    double contrast(Color a, Color b) {
+      final first = a.computeLuminance();
+      final second = b.computeLuminance();
+      return (math.max(first, second) + 0.05) /
+          (math.min(first, second) + 0.05);
+    }
+
+    for (final theme in [AppTheme.light, AppTheme.dark]) {
+      final scheme = theme.colorScheme;
+      final fields = theme.inputDecorationTheme;
+      expect(
+          contrast(fields.enabledBorder!.borderSide.color, fields.fillColor!),
+          greaterThanOrEqualTo(3));
+      expect(contrast(scheme.onSurface, scheme.surface),
+          greaterThanOrEqualTo(4.5));
+      expect(contrast(scheme.onPrimary, scheme.primary),
+          greaterThanOrEqualTo(4.5));
+    }
+  });
+
   testWidgets('back from Community returns to the loaded Chats tab',
       (tester) async {
     tester.view.physicalSize = const Size(390, 844);
