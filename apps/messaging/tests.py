@@ -366,7 +366,7 @@ class AttachmentEndpointTests(MessagingTestCase):
         self.client.force_authenticate(self.u2)
         before = self.client.get(url)
         self.assertEqual(before.status_code, 200)
-        before.close()
+        self.assertTrue(b"".join(before.streaming_content))
         from apps.profiles.models import BlockedUser
 
         BlockedUser.objects.create(blocker=self.u1, blocked=self.u2)
