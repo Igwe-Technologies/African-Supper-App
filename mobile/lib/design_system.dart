@@ -116,12 +116,13 @@ abstract final class AppTheme {
       iconTheme:
           IconThemeData(size: EchoSpace.icon, color: scheme.onSurfaceVariant),
       appBarTheme: AppBarTheme(
+        toolbarHeight: 54,
         backgroundColor: scheme.surface,
         foregroundColor: scheme.onSurface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
-        titleTextStyle: typography.titleLarge,
+        titleTextStyle: typography.titleLarge?.copyWith(fontSize: 20),
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: scheme.primary,
@@ -171,6 +172,7 @@ abstract final class AppTheme {
         indicatorColor: scheme.secondaryContainer,
         labelTextStyle: WidgetStateProperty.resolveWith(
             (states) => typography.labelMedium?.copyWith(
+                  fontSize: 11,
                   color: states.contains(WidgetState.selected)
                       ? scheme.onSurface
                       : scheme.onSurfaceVariant,

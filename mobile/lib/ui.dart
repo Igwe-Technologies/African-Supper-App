@@ -299,6 +299,8 @@ class PageList extends StatefulWidget {
       required this.api,
       required this.path,
       required this.tile,
+      this.tileWithPrevious,
+      this.itemFilter,
       this.header,
       this.padding = const EdgeInsets.fromLTRB(16, 8, 16, 90),
       this.onItemsLoaded,
@@ -312,6 +314,8 @@ class PageList extends StatefulWidget {
   final SankofaApi api;
   final String path, empty, hint;
   final Widget Function(Json, VoidCallback) tile;
+  final Widget Function(Json, Json?, VoidCallback)? tileWithPrevious;
+  final bool Function(Json)? itemFilter;
   final Widget? header;
   final EdgeInsetsGeometry padding;
   final bool olderFirst,
@@ -561,6 +565,8 @@ class PageListState extends State<PageList> {
   @override
   Widget build(BuildContext c) {
     if (loading) return const EchoLoadingRows();
+    final filter = widget.itemFilter;
+    final shown = filter == null ? items : items.where(filter).toList();
     final prefix = <Widget>[
       if (widget.header != null) widget.header!,
       if (error != null) ...[
@@ -570,20 +576,20 @@ class PageListState extends State<PageList> {
           child: TextButton(onPressed: reload, child: const Text('Try again')),
         ),
       ],
-      if (items.isEmpty && error == null) Empty(widget.empty, widget.hint),
+      if (shown.isEmpty && error == null) Empty(widget.empty, widget.hint),
       if (widget.olderFirst && next != null)
         TextButton(
             onPressed: busy ? null : more,
             child: const Text('Earlier messages')),
     ];
     final hasMore = !widget.olderFirst && next != null;
-    final count = prefix.length + items.length + (hasMore ? 1 : 0);
+    final count = prefix.length + shown.length + (hasMore ? 1 : 0);
     int visualIndex(int index) =>
         widget.latestAtBottom ? count - 1 - index : index;
     final itemIndices = {
-      for (var i = 0; i < items.length; i++)
-        if (items[i]['id'] != null)
-          items[i]['id']: visualIndex(i + prefix.length),
+      for (var i = 0; i < shown.length; i++)
+        if (shown[i]['id'] != null)
+          shown[i]['id']: visualIndex(i + prefix.length),
     };
     return RefreshIndicator(
       onRefresh: reload,
@@ -598,7 +604,7 @@ class PageListState extends State<PageList> {
           final logical = visualIndex(index);
           if (logical < prefix.length) return prefix[logical];
           final row = logical - prefix.length;
-          if (row == items.length) {
+          if (row == shown.length) {
             return Padding(
                 padding: const EdgeInsets.all(EchoSpace.lg),
                 child: OutlinedButton(
@@ -606,10 +612,12 @@ class PageListState extends State<PageList> {
                   child: Text(busy ? 'Loading…' : 'Load more'),
                 ));
           }
-          final item = items[row];
+          final item = shown[row];
           return KeyedSubtree(
             key: item['id'] == null ? null : ValueKey(item['id']),
-            child: widget.tile(item, reload),
+            child: widget.tileWithPrevious
+                    ?.call(item, row == 0 ? null : shown[row - 1], reload) ??
+                widget.tile(item, reload),
           );
         },
       ),

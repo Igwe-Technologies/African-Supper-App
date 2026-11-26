@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/io_client.dart';
 import 'package:sankofa_connect/api.dart';
 import 'package:sankofa_connect/main.dart';
+import 'package:sankofa_connect/screens/community.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -79,8 +80,21 @@ void main() {
     await settle();
     expect(api.signedIn, isTrue);
     await capture('chats');
+    await tester.tap(find.text('Aminata · Demo').first);
+    await capture('conversation');
+    await tester.pageBack();
+    await settle();
     await tester.tap(find.byType(NavigationDestination).at(1));
     await capture('community');
+    final firstEcho = tester.getRect(find.byType(PostCard).first);
+    debugPrint('390 px first Echo top: ${firstEcho.top.toStringAsFixed(1)}; '
+        'height: ${firstEcho.height.toStringAsFixed(1)}');
+    tester.view.physicalSize = const Size(320, 844);
+    await capture('community-320');
+    tester.view.physicalSize = const Size(390, 844);
+    await settle();
+    await tester.tap(find.byType(NavigationDestination).at(3));
+    await capture('groups');
     await tester.tap(find.byType(NavigationDestination).at(4));
     await capture('you');
     await tester.pumpWidget(const SizedBox.shrink());

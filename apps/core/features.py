@@ -5,8 +5,8 @@ from decimal import Decimal
 from uuid import uuid4
 
 from django.db import transaction
-from django.db.models import DateTimeField, Exists, OuterRef, Q, Subquery
-from django.db.models.functions import Coalesce
+from django.db.models import Count, DateTimeField, Exists, OuterRef, Q, Subquery, UUIDField
+from django.db.models.functions import Coalesce, Substr
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils import timezone
@@ -27,6 +27,7 @@ from apps.groups.media import delete_file, private_group_file
 from apps.groups.messages import (
     copy_recording,
     direct_forward_source,
+    filter_visible_group_messages,
     forward_to_person,
     notify_group_members,
     visible_group_messages,
@@ -902,6 +903,24 @@ class GroupJoinThrottle(UserRateThrottle):
     rate = "20/hour"
 
 
+class GroupListSerializer(GroupSerializer):
+    last_message_at = serializers.DateTimeField(read_only=True)
+    unread_count = serializers.IntegerField(read_only=True)
+    last_message = serializers.SerializerMethodField()
+
+    class Meta(GroupSerializer.Meta):
+        fields = [*GroupSerializer.Meta.fields, "last_message_at", "unread_count", "last_message"]
+
+    def get_last_message(self, group):
+        if group.last_message_at is None:
+            return None
+        return {
+            "body": group.last_message_preview,
+            "message_type": "voice_note" if group.last_voice else "text",
+            "creator": self.context["group_previews"].get(group.last_author_id),
+        }
+
+
 class GroupViewSet(OwnedViewSet):
     serializer_class = GroupSerializer
 
@@ -911,16 +930,62 @@ class GroupViewSet(OwnedViewSet):
         memberships = Membership.objects.filter(
             group_id=OuterRef("pk"), user=self.request.user, accepted=True
         )
-        latest_message = GroupMessage.objects.filter(group_id=OuterRef("pk")).order_by("-created_at")
-        return (
-            Group.objects.filter(Exists(memberships))
-            .annotate(
-                viewer_is_admin=Exists(memberships.filter(is_admin=True)),
-                viewer_muted=Exists(memberships.filter(muted=True)),
-                last_message_at=Subquery(latest_message.values("created_at")[:1]),
-            )
-            .order_by(Coalesce("last_message_at", "created_at").desc(), "id")
+        groups = Group.objects.filter(Exists(memberships)).annotate(
+            viewer_is_admin=Exists(memberships.filter(is_admin=True)),
+            viewer_muted=Exists(memberships.filter(muted=True)),
         )
+        if self.action != "list":
+            return groups
+        visible = filter_visible_group_messages(
+            GroupMessage.objects.filter(group_id=OuterRef("pk")), self.request.user
+        )
+        latest = visible.order_by("-created_at", "-pk")
+        notifications = Notification.objects.filter(
+            user=self.request.user,
+            kind="group_chat",
+            target_type="group_message",
+            target_id=OuterRef("pk"),
+            read_at__isnull=True,
+        )
+        unread = (
+            visible.filter(Exists(notifications))
+            .order_by()
+            .values("group_id")
+            .annotate(total=Count("pk"))
+            .values("total")
+        )
+        return groups.annotate(
+            last_message_at=Subquery(latest.values("created_at")[:1]),
+            last_author_id=Subquery(latest.values("author_id")[:1], output_field=UUIDField()),
+            last_voice=Subquery(
+                latest.annotate(file_hint=Substr("voice_file", 1, 1)).values("file_hint")[:1]
+            ),
+            last_message_preview=Subquery(
+                latest.annotate(preview=Substr("body", 1, 160)).values("preview")[:1]
+            ),
+            unread_count=Coalesce(Subquery(unread), 0),
+        ).order_by(Coalesce("last_message_at", "created_at").desc(), "id")
+
+    def list(self, request, *args, **kwargs):
+        page = self.paginate_queryset(self.filter_queryset(self.get_queryset()))
+        identities = (
+            type(request.user)
+            .objects.select_related("profile")
+            .filter(pk__in={group.last_author_id for group in page if group.last_author_id is not None})
+        )
+        previews = {
+            user.pk: {
+                key: value
+                for key, value in creator_data(user, request).items()
+                if key in {"display_name", "username"}
+            }
+            for user in identities
+            if hasattr(user, "profile")
+        }
+        data = GroupListSerializer(
+            page, many=True, context={**self.get_serializer_context(), "group_previews": previews}
+        ).data
+        return self.get_paginated_response(data)
 
     def require_admin(self, group):
         if group.owner_id != self.request.user.id and not group.viewer_is_admin:
@@ -1264,6 +1329,8 @@ class GroupViewSet(OwnedViewSet):
             .select_related("author__profile")
             .order_by("-created_at", "-id")
         )
+        if request.query_params.get("media") == "voice":
+            qs = qs.exclude(voice_file="")
         if "focus" in request.query_params:
             from apps.messaging.history import focused_messages
 

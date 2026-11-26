@@ -40,7 +40,7 @@ jobs:
           exit 1
       - name: Render baseline and redesign
         run: |
-          git worktree add --detach "$RUNNER_TEMP/echo-baseline" 3403868cf09d23304f563f9688b978e6c74f0909
+          git worktree add --detach "$RUNNER_TEMP/echo-baseline" 4079b91ed9887c33d264fd65d6b0b5e98b979360
           cp mobile/preview/redesign_comparison.dart "$RUNNER_TEMP/echo-baseline/mobile/preview/"
           tester="$FLUTTER_ROOT/bin/cache/artifacts/engine/linux-x64/flutter_tester"
           mv "$tester" "$tester.comparison"

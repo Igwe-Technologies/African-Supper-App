@@ -9,6 +9,7 @@ import '../community/echo_cards.dart';
 import '../community/echo_updates.dart';
 import '../community/gallery.dart';
 import '../api.dart';
+import '../compact_ui.dart';
 import '../ui.dart';
 import 'people.dart';
 
@@ -167,88 +168,115 @@ class _CommunityState extends State<CommunityPage> {
   }
 
   @override
-  Widget build(BuildContext c) => Column(children: [
-        Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Row(children: [
-              FilledButton.icon(
-                  onPressed: create,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Create')),
-              const Spacer(),
-              if (obj(widget.api.me['features'])['echo_search_and_saves'] ==
-                  true)
-                IconButton(
-                    tooltip: 'Search Echoes',
-                    icon: const Icon(Icons.search),
-                    onPressed: () => go(c, EchoSearchPage(api: widget.api))),
-              PopupMenuButton<String>(
-                tooltip: 'Community options',
-                onSelected: (v) => go(
-                    c,
-                    switch (v) {
-                      'reports' => MyReportsPage(api: widget.api),
-                      'saved' => EchoSearchPage(api: widget.api, saved: true),
-                      _ => MyInsightsPage(api: widget.api),
-                    }),
-                itemBuilder: (_) => [
-                  const PopupMenuItem(
-                      value: 'insights', child: Text('My Insights')),
-                  const PopupMenuItem(
-                      value: 'reports', child: Text('My reports')),
-                  if (obj(widget.api.me['features'])['echo_search_and_saves'] ==
-                      true)
-                    const PopupMenuItem(
-                        value: 'saved', child: Text('Saved Echoes')),
-                ],
-              ),
-            ])),
-        Padding(
-            padding: const EdgeInsets.all(8),
-            child: SegmentedButton<String>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: 'discover', label: Text('Feed')),
-                ButtonSegment(value: 'following', label: Text('Following')),
-                ButtonSegment(value: 'stories', label: Text('Status')),
-              ],
-              selected: {tab},
-              onSelectionChanged: (v) {
-                updates.watch([]);
-                setState(() => tab = v.first);
-              },
-            )),
-        Expanded(
-            child: PageList(
-          key: list,
-          api: widget.api,
-          path: stories ? 'stories/' : 'social/posts/?feed=$tab',
-          cacheOnPhone: !stories,
-          publicCacheOnly: true,
-          padding: const EdgeInsets.only(top: 8, bottom: 58),
-          onItemsLoaded: (items) =>
-              updates.watch(stories || !widget.selected ? [] : items),
-          header: stories
-              ? null
-              : StatusStrip(
-                  api: widget.api,
-                  onAll: () => setState(() => tab = 'stories')),
-          empty: stories ? 'No status updates yet' : EchoWords.emptyFeed,
-          hint: stories
-              ? 'Share a photo or a video with your contacts.'
-              : 'Choose who can see your Echo when you create it.',
-          tile: (p, reload) => PostCard(
-              key: ValueKey(p['id']),
-              api: widget.api,
-              post: p,
-              story: stories,
-              reload: reload,
-              videoContext: () {
-                final page = list.currentState;
-                return (posts: page?.items ?? [p], next: page?.next);
-              }),
-        )),
-      ]);
+  Widget build(BuildContext c) {
+    final search =
+        obj(widget.api.me['features'])['echo_search_and_saves'] == true;
+    final theme = Theme.of(c);
+    final tabs = SegmentedButton<String>(
+      showSelectedIcon: false,
+      style: SegmentedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: EchoSpace.xs),
+        visualDensity: VisualDensity.compact,
+        textStyle: theme.textTheme.labelMedium,
+      ),
+      segments: const [
+        ButtonSegment(value: 'discover', label: Text('Feed', maxLines: 1)),
+        ButtonSegment(
+            value: 'following', label: Text('Following', maxLines: 1)),
+        ButtonSegment(value: 'stories', label: Text('Status', maxLines: 1)),
+      ],
+      selected: {tab},
+      onSelectionChanged: (v) {
+        updates.watch([]);
+        setState(() => tab = v.first);
+      },
+    );
+    final actions = [
+      IconButton(
+        tooltip: 'Create an Echo or status',
+        icon: const Icon(Icons.add_circle_outline),
+        onPressed: create,
+      ),
+      if (search)
+        IconButton(
+          tooltip: 'Search Echoes',
+          icon: const Icon(Icons.search),
+          onPressed: () => go(c, EchoSearchPage(api: widget.api)),
+        ),
+      PopupMenuButton<String>(
+        tooltip: 'Community options',
+        onSelected: (v) => go(
+            c,
+            switch (v) {
+              'reports' => MyReportsPage(api: widget.api),
+              'saved' => EchoSearchPage(api: widget.api, saved: true),
+              _ => MyInsightsPage(api: widget.api),
+            }),
+        itemBuilder: (_) => [
+          const PopupMenuItem(value: 'insights', child: Text('My Insights')),
+          const PopupMenuItem(value: 'reports', child: Text('My reports')),
+          if (search)
+            const PopupMenuItem(value: 'saved', child: Text('Saved Echoes')),
+        ],
+      ),
+    ];
+    return Column(children: [
+      LayoutBuilder(builder: (context, constraints) {
+        final painter = TextPainter(
+          text: TextSpan(text: 'Following', style: theme.textTheme.labelMedium),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 1,
+        )..layout();
+        final tabsWidth = (painter.width + EchoSpace.lg) * 3;
+        painter.dispose();
+        final combined = constraints.maxWidth >= 350 &&
+            constraints.maxWidth >=
+                tabsWidth + actions.length * EchoSpace.touch + EchoSpace.lg;
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: EchoSpace.sm),
+          child: combined
+              ? Row(children: [Expanded(child: tabs), ...actions])
+              : Column(children: [
+                  Row(children: [
+                    const SizedBox(width: EchoSpace.sm),
+                    Expanded(
+                        child: Text('Create an Echo',
+                            style: theme.textTheme.labelLarge)),
+                    ...actions,
+                  ]),
+                  SizedBox(width: double.infinity, child: tabs),
+                ]),
+        );
+      }),
+      Expanded(
+          child: PageList(
+        key: list,
+        api: widget.api,
+        path: stories ? 'stories/' : 'social/posts/?feed=$tab',
+        cacheOnPhone: !stories,
+        publicCacheOnly: true,
+        padding: const EdgeInsets.only(bottom: EchoSpace.sm),
+        onItemsLoaded: (items) =>
+            updates.watch(stories || !widget.selected ? [] : items),
+        header: stories ? null : StatusStrip(api: widget.api),
+        empty: stories ? 'No status updates yet' : EchoWords.emptyFeed,
+        hint: stories
+            ? 'Share a photo or a video with your contacts.'
+            : 'Choose who can see your Echo when you create it.',
+        tile: (p, reload) => PostCard(
+            key: ValueKey(p['id']),
+            api: widget.api,
+            post: p,
+            story: stories,
+            reload: reload,
+            videoContext: () {
+              final page = list.currentState;
+              return (posts: page?.items ?? [p], next: page?.next);
+            }),
+      )),
+    ]);
+  }
 }
 
 enum _EchoShareAction { text, card, shareLink, copyLink, chat }
@@ -389,7 +417,7 @@ class PostCard extends StatefulWidget {
 }
 
 class _PostState extends State<PostCard> {
-  bool busy = false;
+  bool busy = false, expandedBody = false;
   Json actionChanges = {};
   Json get p => {...widget.post, ...actionChanges};
 
@@ -538,28 +566,29 @@ class _PostState extends State<PostCard> {
     final theme = Theme.of(c);
     final creator = obj(p['creator']);
     final audience = audiences[p['audience']] ?? 'Audience unavailable';
-    return Card(
-        shape: widget.detail
-            ? null
-            : Border(
-                bottom: BorderSide(color: theme.colorScheme.outlineVariant)),
-        margin: const EdgeInsets.only(bottom: EchoSpace.sm),
-        clipBehavior: Clip.antiAlias,
+    final body = '${p['body'] ?? ''}';
+    final bodyStyle = theme.textTheme.bodyLarge?.copyWith(height: 1.36);
+    return Container(
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surface,
+          border: Border(
+              bottom: BorderSide(color: theme.colorScheme.outlineVariant)),
+        ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 8, 10),
+              padding: const EdgeInsets.fromLTRB(12, 6, 4, 4),
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (reposter.isNotEmpty)
                       Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.only(bottom: 3),
                           child: Text(
                               '$redistributor ${EchoWords.reEchoed} this $label.',
                               style: Theme.of(c).textTheme.labelMedium)),
                     Row(children: [
-                      PhotoAvatar(api: widget.api, person: obj(p['creator'])),
-                      const SizedBox(width: 12),
+                      PhotoAvatar(api: widget.api, person: creator, size: 38),
+                      const SizedBox(width: EchoSpace.sm),
                       Expanded(
                           child: InkWell(
                               onTap: mine
@@ -577,26 +606,42 @@ class _PostState extends State<PostCard> {
                                         overflow: TextOverflow.ellipsis,
                                         style:
                                             Theme.of(c).textTheme.titleMedium),
-                                    if (creator['username'] is String)
-                                      Text('@${creator['username']}',
-                                          style: theme.textTheme.bodySmall),
-                                    Wrap(
-                                        spacing: EchoSpace.xs,
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        children: [
-                                          Icon(
-                                              p['audience'] == 'public'
-                                                  ? Icons.public
-                                                  : Icons.lock_outline,
-                                              size: 14,
-                                              semanticLabel: audience),
-                                          Text(
-                                              '$audience · ${dateLabel(widget.story ? p['expires_at'] : p['created_at'])}',
-                                              style: theme.textTheme.bodySmall),
-                                        ])
+                                    Row(children: [
+                                      if (creator['username'] is String) ...[
+                                        Flexible(
+                                            child: Text(
+                                                '@${creator['username']}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style:
+                                                    theme.textTheme.bodySmall)),
+                                        const SizedBox(width: EchoSpace.xs),
+                                      ],
+                                      Tooltip(
+                                        message: audience,
+                                        child: Icon(
+                                            p['audience'] == 'public'
+                                                ? Icons.public
+                                                : Icons.lock_outline,
+                                            size: 13,
+                                            semanticLabel: audience),
+                                      ),
+                                      const SizedBox(width: EchoSpace.xs),
+                                      Flexible(
+                                          child: Text(
+                                        widget.story
+                                            ? dateLabel(p['expires_at'])
+                                            : relativeDateLabel(
+                                                p['created_at']),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodySmall,
+                                      )),
+                                    ]),
                                   ]))),
                       PopupMenuButton<String>(
+                          tooltip: 'Echo options',
+                          icon: const Icon(Icons.more_horiz, size: 20),
                           onSelected: (v) async {
                             if (v == 'edit') {
                               if (await composeCommunity(c, widget.api,
@@ -672,16 +717,44 @@ class _PostState extends State<PostCard> {
                               ])
                     ]),
                   ])),
-          if ('${p['body'] ?? ''}'.isNotEmpty)
+          if (body.isNotEmpty)
             Padding(
-                padding: const EdgeInsets.fromLTRB(14, 2, 14, 12),
-                child: widget.detail
-                    ? SelectableText('${p['body']}',
-                        style: theme.textTheme.bodyLarge)
-                    : InkWell(
-                        onTap: openPost,
-                        child: Text('${p['body']}',
-                            style: theme.textTheme.bodyLarge))),
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: widget.detail
+                  ? SelectableText(body, style: bodyStyle)
+                  : LayoutBuilder(builder: (context, constraints) {
+                      final measure = TextPainter(
+                        text: TextSpan(text: body, style: bodyStyle),
+                        textDirection: Directionality.of(context),
+                        textScaler: MediaQuery.textScalerOf(context),
+                        maxLines: 5,
+                      )..layout(maxWidth: constraints.maxWidth);
+                      final long = measure.didExceedMaxLines;
+                      measure.dispose();
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          InkWell(
+                              onTap: openPost,
+                              child: Text(
+                                body,
+                                style: bodyStyle,
+                                maxLines: long && !expandedBody ? 5 : null,
+                                overflow: long && !expandedBody
+                                    ? TextOverflow.ellipsis
+                                    : null,
+                              )),
+                          if (long)
+                            TextButton(
+                              onPressed: () =>
+                                  setState(() => expandedBody = !expandedBody),
+                              child:
+                                  Text(expandedBody ? 'See less' : 'See more'),
+                            ),
+                        ],
+                      );
+                    }),
+            ),
           if (media.isNotEmpty)
             CommunityMedia(
               api: widget.api,
@@ -690,116 +763,89 @@ class _PostState extends State<PostCard> {
               onPhoto: openGallery,
               onVideo: openVideo,
             ),
-          Padding(
-              padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (widget.story && mine)
-                      TextButton.icon(
-                        onPressed: () =>
-                            go(c, StatusViewersPage(api: widget.api, id: id)),
-                        icon: const Icon(Icons.visibility_outlined),
-                        label: const Text('Viewers and likes'),
-                      ),
-                    if (widget.story && !mine)
-                      Wrap(children: [
-                        if (!widget.detail)
-                          TextButton(
-                              onPressed: openPost,
-                              child: const Text('Open status')),
+          if (widget.story)
+            Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (widget.story && mine)
                         TextButton.icon(
-                            onPressed: busy
-                                ? null
-                                : () =>
-                                    act('react', p['reacted_by_me'] == true),
-                            icon: Icon(p['reacted_by_me'] == true
-                                ? Icons.favorite
-                                : Icons.favorite_border),
-                            label: Text(
-                                p['reacted_by_me'] == true ? 'Liked' : 'Like')),
-                        TextButton.icon(
-                            onPressed: () => replyToStory(c, widget.api, id),
-                            icon: const Icon(Icons.reply),
-                            label: const Text('Reply privately')),
-                      ]),
-                    if (!widget.story) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                          '${countLabel(p['like_count'], 'Like', 'Likes')} · '
-                          '${countLabel(p['comment_count'], 'Comment', 'Comments')} · '
-                          '${countLabel(p['repost_count'], EchoWords.reEcho, EchoWords.reEchoes)}',
-                          style: Theme.of(c).textTheme.labelMedium),
-                      Wrap(spacing: 4, children: [
-                        TextButton.icon(
-                            onPressed: busy
-                                ? null
-                                : () => act('like', p['liked_by_me'] == true),
-                            icon: AnimatedSwitcher(
-                                duration:
-                                    EchoMotion.duration(c, EchoMotion.quick),
-                                child: Icon(
-                                    p['liked_by_me'] == true
-                                        ? Icons.favorite
-                                        : Icons.favorite_border,
-                                    key: ValueKey(p['liked_by_me'] == true))),
-                            label: Text(
-                                p['liked_by_me'] == true ? 'Unlike' : 'Like')),
-                        TextButton.icon(
-                            onPressed: () async {
-                              unawaited(
-                                  recordPostActivity(widget.api, id, 'view'));
-                              await go(
-                                  c, CommentsPage(api: widget.api, post: p));
-                              if (mounted) {
-                                setState(() => actionChanges = {});
-                                widget.reload();
-                              }
-                            },
-                            icon: const Icon(Icons.chat_bubble_outline),
-                            label: const Text('Comment')),
-                        if (!mine && p['audience'] != 'private')
+                          onPressed: () =>
+                              go(c, StatusViewersPage(api: widget.api, id: id)),
+                          icon: const Icon(Icons.visibility_outlined),
+                          label: const Text('Viewers and likes'),
+                        ),
+                      if (widget.story && !mine)
+                        Wrap(children: [
+                          if (!widget.detail)
+                            TextButton(
+                                onPressed: openPost,
+                                child: const Text('Open status')),
                           TextButton.icon(
-                              style: reEchoed
-                                  ? TextButton.styleFrom(
-                                      backgroundColor: Theme.of(c)
-                                          .colorScheme
-                                          .secondaryContainer,
-                                      foregroundColor: theme
-                                          .colorScheme.onSecondaryContainer)
-                                  : null,
-                              onPressed:
-                                  busy ? null : () => act('repost', reEchoed),
-                              icon: AnimatedSwitcher(
-                                  duration:
-                                      EchoMotion.duration(c, EchoMotion.quick),
-                                  child: Icon(Icons.repeat_rounded,
-                                      key: ValueKey(reEchoed))),
-                              label: Text(reEchoed
-                                  ? EchoWords.undoReEcho
-                                  : EchoWords.reEcho)),
-                        if (p['audience'] != 'private' || canCard)
+                              onPressed: busy
+                                  ? null
+                                  : () =>
+                                      act('react', p['reacted_by_me'] == true),
+                              icon: Icon(p['reacted_by_me'] == true
+                                  ? Icons.favorite
+                                  : Icons.favorite_border),
+                              label: Text(p['reacted_by_me'] == true
+                                  ? 'Liked'
+                                  : 'Like')),
                           TextButton.icon(
-                              onPressed: () => attempt(c,
-                                  () => shareCommunityPost(c, widget.api, p)),
-                              icon: const Icon(Icons.share_outlined),
-                              label: const Text('Share')),
-                        if (p['saved_by_me'] is bool)
-                          TextButton.icon(
-                              onPressed:
-                                  busy ? null : () => act('bookmark', saved),
-                              icon: AnimatedSwitcher(
-                                  duration:
-                                      EchoMotion.duration(c, EchoMotion.quick),
-                                  child: Icon(
-                                      saved
-                                          ? Icons.bookmark
-                                          : Icons.bookmark_border,
-                                      key: ValueKey(saved))),
-                              label: Text(saved ? 'Saved' : 'Save')),
-                      ]),
-                    ],
-                  ])),
+                              onPressed: () => replyToStory(c, widget.api, id),
+                              icon: const Icon(Icons.reply),
+                              label: const Text('Reply privately')),
+                        ]),
+                    ])),
+          if (!widget.story) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+              child: Text(
+                '${countLabel(p['like_count'], 'Like', 'Likes')} · '
+                '${countLabel(p['comment_count'], 'Comment', 'Comments')} · '
+                '${countLabel(p['repost_count'], EchoWords.reEcho, EchoWords.reEchoes)}',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+            EchoEngagementRow(actions: [
+              EchoAction(
+                  'Like',
+                  p['liked_by_me'] == true
+                      ? Icons.favorite
+                      : Icons.favorite_border,
+                  busy ? null : () => act('like', p['liked_by_me'] == true),
+                  selected: p['liked_by_me'] == true,
+                  tooltip: p['liked_by_me'] == true ? 'Unlike' : null),
+              EchoAction('Comment', Icons.chat_bubble_outline, () async {
+                unawaited(recordPostActivity(widget.api, id, 'view'));
+                await go(c, CommentsPage(api: widget.api, post: p));
+                if (mounted) {
+                  setState(() => actionChanges = {});
+                  widget.reload();
+                }
+              }),
+              if (!mine && p['audience'] != 'private')
+                EchoAction(EchoWords.reEcho, Icons.repeat_rounded,
+                    busy ? null : () => act('repost', reEchoed),
+                    selected: reEchoed,
+                    tooltip: reEchoed ? EchoWords.undoReEcho : null),
+              if (p['audience'] != 'private' || canCard)
+                EchoAction(
+                    'Share',
+                    Icons.share_outlined,
+                    () =>
+                        attempt(c, () => shareCommunityPost(c, widget.api, p))),
+              if (p['saved_by_me'] is bool)
+                EchoAction(
+                    'Save',
+                    saved ? Icons.bookmark : Icons.bookmark_border,
+                    busy ? null : () => act('bookmark', saved),
+                    selected: saved,
+                    tooltip: saved ? 'Remove from Saved Echoes' : null),
+            ]),
+          ],
         ]));
   }
 }
@@ -1133,9 +1179,8 @@ class _InsightsState extends State<PostInsightsPage> {
 }
 
 class StatusStrip extends StatefulWidget {
-  const StatusStrip({super.key, required this.api, required this.onAll});
+  const StatusStrip({super.key, required this.api});
   final SankofaApi api;
-  final VoidCallback onAll;
   @override
   State<StatusStrip> createState() => _StatusStripState();
 }
@@ -1152,12 +1197,9 @@ class _StatusStripState extends State<StatusStrip> {
           return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextButton(
-                    onPressed: widget.onAll,
-                    child: const Text('View status updates')),
                 if (items.isNotEmpty)
                   SizedBox(
-                    height: 76,
+                    height: MediaQuery.textScalerOf(c).scale(11) + 42,
                     child: ListView.separated(
                       separatorBuilder: (_, __) => const SizedBox(width: 10),
                       scrollDirection: Axis.horizontal,
@@ -1168,7 +1210,7 @@ class _StatusStripState extends State<StatusStrip> {
                             ? 'You'
                             : personName(obj(item['creator']));
                         return SizedBox(
-                            width: 70,
+                            width: 58,
                             child: InkWell(
                               onTap: () async {
                                 await go(
@@ -1181,8 +1223,12 @@ class _StatusStripState extends State<StatusStrip> {
                                 if (mounted) setState(() => statuses = load());
                               },
                               child: Column(children: [
-                                Avatar(name),
+                                PhotoAvatar(
+                                    api: widget.api,
+                                    person: obj(item['creator']),
+                                    size: 32),
                                 Text(name,
+                                    style: Theme.of(c).textTheme.bodySmall,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis),
                               ]),

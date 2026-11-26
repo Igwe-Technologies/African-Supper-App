@@ -58,9 +58,9 @@ void main() {
     expect(find.text('Original Author'), findsOneWidget);
     await tester.tap(find.text('ReEcho'));
     await tester.pumpAndSettle();
-    expect(find.text('Undo ReEcho'), findsOneWidget);
+    expect(find.byTooltip('Undo ReEcho'), findsOneWidget);
     expect(find.textContaining('1 ReEcho'), findsOneWidget);
-    await tester.tap(find.text('Undo ReEcho'));
+    await tester.tap(find.byTooltip('Undo ReEcho'));
     await tester.pumpAndSettle();
     expect(find.text('ReEcho'), findsOneWidget);
     expect(methods, ['POST', 'DELETE']);

@@ -61,3 +61,5 @@ See [Echo deployment and acceptance checks](docs/echo-release.md) for rollout an
 ### Echo redesigned client
 
 The [Echo redesign and release verification guide](docs/echo-redesign.md) maps the existing screens, new design system, navigation, local preferences, API compatibility, and before/after verification. It includes test and build steps and the remaining physical-device checks.
+
+The [compact interface and release guide](docs/echo-compact-release.md) covers the follow-up across Community, Chats, Groups and You, with responsive checks and the Android publication process.

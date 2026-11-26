@@ -182,7 +182,7 @@ class _VoicePlaybackState extends State<VoicePlayback>
   Duration position = Duration.zero, duration = Duration.zero;
   Uint8List? bytes;
   List<double> peaks = const [];
-  bool opening = false;
+  bool opening = false, failedToOpen = false;
 
   @override
   void initState() {
@@ -204,7 +204,10 @@ class _VoicePlaybackState extends State<VoicePlayback>
 
   Future<void> play() async {
     if (opening) return;
-    setState(() => opening = true);
+    setState(() {
+      opening = true;
+      failedToOpen = false;
+    });
     try {
       if (state == PlayerState.playing) {
         await player.pause();
@@ -220,7 +223,10 @@ class _VoicePlaybackState extends State<VoicePlayback>
         await player.play(BytesSource(audio, mimeType: widget.mime));
       }
     } catch (e) {
-      if (mounted) notice(context, e);
+      if (mounted) {
+        setState(() => failedToOpen = true);
+        notice(context, e);
+      }
     } finally {
       if (mounted) setState(() => opening = false);
     }
@@ -257,7 +263,7 @@ class _VoicePlaybackState extends State<VoicePlayback>
     return Card(
       color: theme.colorScheme.secondaryContainer,
       child: Padding(
-        padding: const EdgeInsets.all(EchoSpace.md),
+        padding: const EdgeInsets.all(EchoSpace.sm),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (opening)
@@ -265,9 +271,11 @@ class _VoicePlaybackState extends State<VoicePlayback>
                 semanticsLabel: 'Opening voice message'),
           Row(children: [
             IconButton.filledTonal(
-              tooltip: state == PlayerState.playing
-                  ? 'Pause audio'
-                  : 'Play voice message',
+              tooltip: failedToOpen
+                  ? 'Retry voice message'
+                  : state == PlayerState.playing
+                      ? 'Pause audio'
+                      : 'Play voice message',
               onPressed: opening ? null : play,
               icon: Icon(state == PlayerState.playing
                   ? Icons.pause

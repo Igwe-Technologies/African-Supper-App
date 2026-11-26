@@ -209,6 +209,7 @@ class SankofaApi extends ChangeNotifier {
   String? _access, _refresh, _refreshRequestId;
   Future<Json?>? _refreshing;
   int _sessionGeneration = 0;
+  final conversationDrafts = <String, Json>{};
   Json me = {};
   List<Json> countries = [];
   bool get signedIn => _access != null && me.isNotEmpty;
@@ -497,6 +498,7 @@ class SankofaApi extends ChangeNotifier {
       throw ApiException('Your session ended.');
     _readTokens(data);
     final generation = ++_sessionGeneration;
+    conversationDrafts.clear();
     _profileSetupPending = newAccount;
     try {
       await _saveSession();
@@ -532,6 +534,7 @@ class SankofaApi extends ChangeNotifier {
 
   Future<void> clear() {
     _sessionGeneration++;
+    conversationDrafts.clear();
     final local = _local;
     _local = null;
     _offlineKey = null;

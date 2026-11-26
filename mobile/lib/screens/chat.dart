@@ -4,10 +4,13 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:uuid/uuid.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:mime/mime.dart';
 import 'package:share_plus/share_plus.dart';
 import '../api.dart';
+import '../compact_ui.dart';
+import 'groups.dart' show GroupDetails;
 import '../ui.dart';
 import 'people.dart';
 import 'community.dart' show PostDetailPage, report, sharedPostId;
@@ -29,7 +32,9 @@ class ChatsPage extends StatefulWidget {
 class _ChatsState extends State<ChatsPage> with WidgetsBindingObserver {
   Timer? timer;
   bool active = true;
-  bool syncing = false;
+  bool syncing = false, showSearch = false, unreadOnly = false;
+  final search = TextEditingController();
+  String get query => search.text.trim().toLowerCase();
   @override
   void initState() {
     super.initState();
@@ -69,6 +74,7 @@ class _ChatsState extends State<ChatsPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     timer?.cancel();
+    search.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -107,86 +113,107 @@ class _ChatsState extends State<ChatsPage> with WidgetsBindingObserver {
   }
 
   final list = GlobalKey<PageListState>();
+
   @override
-  Widget build(BuildContext c) => Stack(children: [
-        PageList(
-            key: list,
-            api: widget.api,
-            path: 'messaging/conversations/?compact=true',
-            cacheOnPhone: true,
-            onItemsLoaded: (conversations) {
-              final count = conversations.fold(
-                  0,
-                  (total, item) =>
-                      total + ((item['unread_count'] as num?)?.toInt() ?? 0));
-              widget.onUnread?.call(count);
-            },
-            empty: 'Say hello',
-            hint: 'Start a conversation with someone you know.',
-            tile: (p, reload) {
-              final person = obj(p['other_participant']),
-                  last = obj(p['last_message']);
-              final timestamp = relativeDateLabel(p['last_message_at']);
-              final unread = p['unread_count'] as int? ?? 0;
-              final preview = last['is_deleted'] == true
-                  ? 'Message deleted'
-                  : '${last['body'] ?? ''}'.isNotEmpty
-                      ? '${last['body']}'
-                      : switch (last['message_type']) {
-                          'voice_note' => 'Voice message',
-                          'image' => 'Photo',
-                          'video' => 'Video',
-                          'document' => 'Attachment',
-                          _ => 'Start a conversation',
-                        };
-              return Card(
-                  child: ListTile(
-                      onLongPress: () => chatOptions(p, person),
-                      contentPadding: const EdgeInsets.all(16),
-                      leading: PhotoAvatar(
-                          key: ValueKey(person['user_id']),
-                          api: widget.api,
-                          person: person),
-                      title: Text(personName(person),
-                          style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(preview,
-                                maxLines: 1, overflow: TextOverflow.ellipsis),
-                            if (timestamp.isNotEmpty)
-                              Text(timestamp,
-                                  style: Theme.of(c).textTheme.bodySmall),
-                          ]),
-                      trailing: unread > 0
-                          ? Semantics(
-                              label: '$unread unread messages',
-                              excludeSemantics: true,
-                              child: Badge(
-                                  label: Text(unread > 99 ? '99+' : '$unread')))
-                          : null,
-                      onTap: () async {
-                        await go(
-                            c,
-                            ChatPage(
-                                api: widget.api,
-                                id: p['id'],
-                                title: personName(person),
-                                person: person));
-                        reload();
-                      }));
-            }),
-        Positioned(
-            right: 20,
-            bottom: 20,
-            child: FloatingActionButton.extended(
-                onPressed: () async {
-                  await go(c, PeoplePage(api: widget.api));
-                  list.currentState?.reload();
+  Widget build(BuildContext c) => Column(children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: EchoSpace.sm),
+          child: Row(children: [
+            Expanded(
+                child: Wrap(spacing: EchoSpace.xs, children: [
+              FilterChip(
+                  label: const Text('All'),
+                  selected: !unreadOnly,
+                  onSelected: (_) => setState(() => unreadOnly = false)),
+              FilterChip(
+                  label: const Text('Unread'),
+                  selected: unreadOnly,
+                  onSelected: (_) => setState(() => unreadOnly = true)),
+            ])),
+            IconButton(
+              tooltip: showSearch ? 'Close chat search' : 'Search chats',
+              onPressed: () => setState(() {
+                showSearch = !showSearch;
+                if (!showSearch) search.clear();
+              }),
+              icon: Icon(showSearch ? Icons.close : Icons.search),
+            ),
+            IconButton.filledTonal(
+              tooltip: 'New chat',
+              onPressed: () async {
+                await go(c, PeoplePage(api: widget.api));
+                list.currentState?.reload();
+              },
+              icon: const Icon(Icons.edit_outlined),
+            ),
+          ]),
+        ),
+        if (showSearch)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+            child: EchoCompactSearch(
+                controller: search,
+                label: 'Search loaded chats',
+                onChanged: (_) => setState(() {})),
+          ),
+        Expanded(
+            child: PageList(
+          key: list,
+          api: widget.api,
+          path: 'messaging/conversations/?compact=true',
+          cacheOnPhone: true,
+          padding: EdgeInsets.zero,
+          onItemsLoaded: (conversations) {
+            final count = conversations.fold(
+                0,
+                (total, item) =>
+                    total + ((item['unread_count'] as num?)?.toInt() ?? 0));
+            widget.onUnread?.call(count);
+          },
+          itemFilter: !unreadOnly && query.isEmpty
+              ? null
+              : (chat) {
+                  if (unreadOnly && ((chat['unread_count'] as num?) ?? 0) <= 0)
+                    return false;
+                  final person = obj(chat['other_participant']);
+                  return personName(person).toLowerCase().contains(query) ||
+                      '${person['username'] ?? ''}'
+                          .toLowerCase()
+                          .contains(query.replaceFirst('@', ''));
                 },
-                icon: const Icon(Icons.edit_outlined),
-                label: const Text('New chat')))
+          empty: unreadOnly
+              ? 'No unread chats in this list'
+              : query.isNotEmpty
+                  ? 'No matching chats'
+                  : 'Say hello',
+          hint: query.isNotEmpty || unreadOnly
+              ? 'Load more conversations if available, or change the filter.'
+              : 'Start a conversation with someone you know.',
+          tile: (p, reload) {
+            final person = obj(p['other_participant']);
+            final last = obj(p['last_message']);
+            return EchoConversationRow(
+              api: widget.api,
+              person: person,
+              title: personName(person),
+              preview: messagePreview(last, empty: 'Start a conversation'),
+              timestamp: relativeDateLabel(p['last_message_at']),
+              unread: (p['unread_count'] as num?)?.toInt() ?? 0,
+              muted: p['muted'] == true,
+              onOptions: () => chatOptions(p, person),
+              onOpen: () async {
+                await go(
+                    c,
+                    ChatPage(
+                        api: widget.api,
+                        id: p['id'],
+                        title: personName(person),
+                        person: person));
+                reload();
+              },
+            );
+          },
+        )),
       ]);
 }
 
@@ -220,6 +247,8 @@ typedef _ChatUpload = ({
 
 class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
   final text = TextEditingController();
+  late final draftOwner = widget.api.userId;
+  String get draftKey => '${widget.group ? 'group' : 'direct'}:${widget.id}';
   final list = GlobalKey<PageListState>();
   Timer? timer;
   bool sending = false, refreshing = false, foreground = true;
@@ -410,6 +439,17 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    if (draftOwner.isNotEmpty && widget.focusedMessage == null) {
+      final draft = widget.api.conversationDrafts.remove(draftKey);
+      if (draft != null) {
+        text.text = draft['body'] as String;
+        reply = draft['reply'] as Json?;
+        directDraftId = draft['direct_id'] as String?;
+        directDraftHash = draft['direct_hash'] as String?;
+        groupTextId = draft['group_id'] as String?;
+        groupTextBody = draft['group_body'] as String?;
+      }
+    }
     WidgetsBinding.instance.addObserver(this);
     connectSocket();
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(loadPeer()));
@@ -425,6 +465,22 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
     connected = false;
     closeSocket();
     WidgetsBinding.instance.removeObserver(this);
+    if (draftOwner.isNotEmpty &&
+        widget.api.userId == draftOwner &&
+        widget.focusedMessage == null &&
+        text.text.trim().isNotEmpty &&
+        (!sending || pendingUpload == null)) {
+      final drafts = widget.api.conversationDrafts;
+      if (drafts.length >= 30) drafts.remove(drafts.keys.first);
+      drafts[draftKey] = {
+        'body': text.text,
+        'reply': reply,
+        'direct_id': directDraftId,
+        'direct_hash': directDraftHash,
+        'group_id': groupTextId,
+        'group_body': groupTextBody,
+      };
+    }
     text.dispose();
     super.dispose();
   }
@@ -792,149 +848,219 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
           const PopupMenuItem(value: 'delete_me', child: Text('Delete for me')),
       ];
 
-  Widget bubble(Json m, VoidCallback reload) {
-    final scheme = Theme.of(context).colorScheme;
-    final mine = widget.group
-            ? m['author'] == widget.api.userId
-            : m['is_mine'] == true,
-        deleted = m['is_deleted'] == true;
+  Future<void> showMessageActions(Json message) async {
+    final actions = messageActions(message);
+    if (actions.isEmpty) return;
+    final value = await showModalBottomSheet<String>(
+      context: context,
+      builder: (c) => SafeArea(
+          child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final item in actions)
+            ListTile(
+                title: item.child, onTap: () => Navigator.pop(c, item.value)),
+        ]),
+      )),
+    );
+    if (value != null && mounted)
+      await attempt(context, () => action(value, message));
+  }
+
+  Widget bubble(Json m, VoidCallback reload, [Json? previous]) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final mine =
+        widget.group ? m['author'] == widget.api.userId : m['is_mine'] == true;
+    final deleted = m['is_deleted'] == true;
+    final sent = DateTime.tryParse('${m['created_at']}')?.toLocal();
+    final prior = DateTime.tryParse('${previous?['created_at']}')?.toLocal();
+    final dayBreak =
+        sent != null && (prior == null || !DateUtils.isSameDay(sent, prior));
+    final senderField = widget.group ? 'author' : 'is_mine';
+    final grouped = !dayBreak &&
+        sent != null &&
+        prior != null &&
+        sent.difference(prior).inMinutes < 4 &&
+        previous?[senderField] == m[senderField];
+    final showSender = widget.group && !mine && !grouped;
+    final sender = obj(m['creator']);
+    final time =
+        sent == null ? '' : TimeOfDay.fromDateTime(sent).format(context);
+    final status = switch (m['status']) {
+      'read' => 'Read',
+      'delivered' => 'Delivered',
+      _ => 'Sent',
+    };
     final attachment = obj(m['attachment']);
     final link = Uri.tryParse('${m['body'] ?? ''}'.trim());
     final postId = link != null && !deleted && link.hasAuthority
         ? sharedPostId(link, widget.api)
         : null;
-    return GestureDetector(
-        onLongPress: () async {
-          final value = await showModalBottomSheet<String>(
-              context: context,
-              builder: (c) => SafeArea(
-                      child: SingleChildScrollView(
-                          child:
-                              Column(mainAxisSize: MainAxisSize.min, children: [
-                    for (final item in messageActions(m))
-                      ListTile(
-                          title: item.child,
-                          onTap: () => Navigator.pop(c, item.value))
-                  ]))));
-          if (value != null && mounted)
-            await attempt(context, () => action(value, m));
-        },
-        child: Align(
+
+    final actions = messageActions(m);
+    return Column(children: [
+      if (dayBreak)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: EchoSpace.sm),
+          child: Semantics(
+              header: true,
+              child: Text(
+                MaterialLocalizations.of(context).formatMediumDate(sent),
+                style: theme.textTheme.labelMedium,
+              )),
+        ),
+      Align(
+        alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+        child: FractionallySizedBox(
+          widthFactor: .88,
+          alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+          child: Align(
             alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-            child: Container(
-                constraints: const BoxConstraints(maxWidth: 560),
-                margin: const EdgeInsets.symmetric(vertical: 5),
-                padding: const EdgeInsets.fromLTRB(14, 8, 8, 10),
-                decoration: BoxDecoration(
-                    color: m['id'] == widget.focusedMessage
-                        ? Theme.of(context).colorScheme.secondaryContainer
-                        : mine
-                            ? scheme.secondaryContainer
-                            : scheme.surface,
-                    borderRadius: BorderRadius.only(
-                      topLeft: const Radius.circular(18),
-                      topRight: const Radius.circular(18),
-                      bottomLeft: Radius.circular(mine ? 18 : 5),
-                      bottomRight: Radius.circular(mine ? 5 : 18),
-                    )),
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (m['id'] == widget.focusedMessage)
-                        const Text('Linked message',
-                            style: TextStyle(fontWeight: FontWeight.bold)),
-                      if (m['is_forwarded'] == true)
-                        const Text('Forwarded',
-                            style: TextStyle(
-                                fontSize: 11, fontStyle: FontStyle.italic)),
-                      if (postId != null)
-                        TextButton.icon(
-                            onPressed: () => go(context,
-                                PostDetailPage(api: widget.api, id: postId)),
-                            icon: const Icon(Icons.link),
-                            label: const Text('Open shared Echo')),
-                      Row(mainAxisSize: MainAxisSize.min, children: [
-                        Flexible(
-                            child: Text(
-                                mine
-                                    ? 'You'
-                                    : widget.group
-                                        ? personName(obj(m['creator']))
-                                        : chatTitle,
-                                style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                    color: scheme.secondary))),
-                        PopupMenuButton<String>(
-                            tooltip: 'Message actions',
-                            onSelected: (v) =>
-                                attempt(context, () => action(v, m)),
-                            itemBuilder: (_) => messageActions(m))
-                      ]),
-                      if (!deleted && m['reply_to'] != null)
-                        Note(obj(m['reply_to'])['deleted'] == true
-                            ? 'Original message deleted'
-                            : '${obj(m['reply_to'])['body'] ?? 'Attachment'}'),
-                      if (!deleted && attachment.isNotEmpty)
-                        OutlinedButton.icon(
-                            onPressed: () => go(
-                                context,
-                                AttachmentPage(
-                                    api: widget.api, attachment: attachment)),
-                            icon: Icon(m['message_type'] == 'voice_note'
-                                ? Icons.play_circle_outline
-                                : Icons.attach_file),
-                            label: Text('${attachment['file_name']}',
-                                overflow: TextOverflow.ellipsis)),
-                      Text(
-                          deleted
-                              ? 'This message was deleted'
-                              : '${m['body'] ?? ''}',
-                          style: TextStyle(
-                              fontSize: 16,
-                              height: 1.4,
-                              fontStyle: deleted
-                                  ? FontStyle.italic
-                                  : FontStyle.normal)),
-                      Wrap(
-                          spacing: EchoSpace.sm,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                                '${dateLabel(m['created_at'])}${m['edited_at'] != null ? ' · Edited' : ''}',
-                                style: Theme.of(context).textTheme.bodySmall),
-                            if (mine && !deleted)
-                              Text(
-                                switch (m['status']) {
-                                  'read' => 'Read',
-                                  'delivered' => 'Delivered',
-                                  _ => 'Sent'
-                                },
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .labelMedium
-                                    ?.copyWith(color: scheme.secondary),
-                              ),
+            child: Semantics(
+              customSemanticsActions: actions.isEmpty
+                  ? null
+                  : {
+                      const CustomSemanticsAction(label: 'Message actions'):
+                          () => showMessageActions(m),
+                    },
+              child: GestureDetector(
+                onLongPress:
+                    actions.isEmpty ? null : () => showMessageActions(m),
+                child: Container(
+                  margin: EdgeInsets.only(
+                      top: grouped ? 1 : EchoSpace.xs, bottom: 1),
+                  padding: const EdgeInsets.fromLTRB(10, 5, 10, 5),
+                  decoration: BoxDecoration(
+                      color: m['id'] == widget.focusedMessage
+                          ? Theme.of(context).colorScheme.secondaryContainer
+                          : mine
+                              ? scheme.secondaryContainer
+                              : scheme.surface,
+                      borderRadius: BorderRadius.only(
+                        topLeft: const Radius.circular(12),
+                        topRight: const Radius.circular(12),
+                        bottomLeft: Radius.circular(mine ? 12 : 4),
+                        bottomRight: Radius.circular(mine ? 4 : 12),
+                      )),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (m['id'] == widget.focusedMessage)
+                          const Text('Linked message',
+                              style: TextStyle(fontWeight: FontWeight.bold)),
+                        if (m['is_forwarded'] == true)
+                          const Text('Forwarded',
+                              style: TextStyle(
+                                  fontSize: 11, fontStyle: FontStyle.italic)),
+                        if (postId != null)
+                          TextButton.icon(
+                              onPressed: () => go(context,
+                                  PostDetailPage(api: widget.api, id: postId)),
+                              icon: const Icon(Icons.link),
+                              label: const Text('Open shared Echo')),
+                        if (showSender)
+                          Row(mainAxisSize: MainAxisSize.min, children: [
+                            PhotoAvatar(
+                                api: widget.api, person: sender, size: 20),
+                            const SizedBox(width: EchoSpace.xs),
+                            Flexible(
+                                child: Text(
+                              personName(sender),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelMedium
+                                  ?.copyWith(color: scheme.secondary),
+                            )),
                           ]),
-                      if (!deleted)
-                        Wrap(children: [
-                          for (final r in rows(m['reactions']))
-                            TextButton(
-                                onPressed: () => attempt(context, () async {
-                                      await widget.api.request(
-                                          'messaging/messages/${m['id']}/reactions/',
-                                          method: r['reacted_by_me'] == true ? 'DELETE' : 'POST',
-                                          data: {'emoji': r['emoji']});
-                                      reload();
-                                    }),
-                                child: Text('${r['emoji']} ${r['count']}'))
-                        ])
-                    ]))));
+                        if (!deleted && m['reply_to'] != null)
+                          Container(
+                            margin: const EdgeInsets.only(
+                                top: 2, bottom: EchoSpace.xs),
+                            padding: const EdgeInsets.all(EchoSpace.xs),
+                            decoration: BoxDecoration(
+                              border: Border(
+                                  left: BorderSide(
+                                      width: 2, color: scheme.secondary)),
+                            ),
+                            child: Text(
+                                obj(m['reply_to'])['deleted'] == true
+                                    ? 'Original message deleted'
+                                    : messagePreview(obj(m['reply_to']),
+                                        empty: 'Attachment'),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall),
+                          ),
+                        if (!deleted && attachment.isNotEmpty)
+                          OutlinedButton.icon(
+                              onPressed: () => go(
+                                  context,
+                                  AttachmentPage(
+                                      api: widget.api, attachment: attachment)),
+                              icon: Icon(m['message_type'] == 'voice_note'
+                                  ? Icons.play_circle_outline
+                                  : Icons.attach_file),
+                              label: Text('${attachment['file_name']}',
+                                  overflow: TextOverflow.ellipsis)),
+                        if (deleted || '${m['body'] ?? ''}'.isNotEmpty)
+                          Text(
+                              deleted
+                                  ? 'This message was deleted'
+                                  : '${m['body'] ?? ''}',
+                              style: TextStyle(
+                                  fontSize: 15,
+                                  height: 1.32,
+                                  fontStyle: deleted
+                                      ? FontStyle.italic
+                                      : FontStyle.normal)),
+                        Wrap(
+                            spacing: EchoSpace.sm,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                  '$time${m['edited_at'] != null ? ' · Edited' : ''}',
+                                  style: theme.textTheme.bodySmall),
+                              if (mine && !deleted)
+                                Tooltip(
+                                  message: status,
+                                  child: Icon(
+                                    status == 'Sent'
+                                        ? Icons.done
+                                        : Icons.done_all,
+                                    size: 15,
+                                    color: status == 'Read'
+                                        ? scheme.secondary
+                                        : scheme.onSurfaceVariant,
+                                    semanticLabel: status,
+                                  ),
+                                ),
+                            ]),
+                        if (!deleted)
+                          Wrap(children: [
+                            for (final r in rows(m['reactions']))
+                              TextButton(
+                                  onPressed: () => attempt(context, () async {
+                                        await widget.api.request(
+                                            'messaging/messages/${m['id']}/reactions/',
+                                            method: r['reacted_by_me'] == true ? 'DELETE' : 'POST',
+                                            data: {'emoji': r['emoji']});
+                                        reload();
+                                      }),
+                                  child: Text('${r['emoji']} ${r['count']}'))
+                          ])
+                      ]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ]);
   }
 
   @override
   Widget build(BuildContext c) => PopScope(
-        canPop: pendingUpload == null,
+        canPop: pendingUpload == null && !sending,
         onPopInvokedWithResult: (popped, _) async {
           if (popped || pendingUpload == null || confirmingExit) return;
           confirmingExit = true;
@@ -955,50 +1081,76 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
 
   Widget _chatFrame(BuildContext c) => Frame(
       title: chatTitle,
-      titleWidget: widget.group && chatPerson.isEmpty
-          ? null
-          : Row(children: [
-              PhotoAvatar(
-                  api: widget.api,
-                  person: {
-                    ...chatPerson,
-                    if (peerPresence != null)
-                      'avatar_url': peerPresence?['avatar_url']
-                  },
-                  size: 34),
-              const SizedBox(width: 10),
-              Flexible(child: Text(chatTitle, overflow: TextOverflow.ellipsis)),
-            ]),
+      titleWidget: Row(children: [
+        PhotoAvatar(
+            api: widget.api,
+            person: {
+              ...chatPerson,
+              if (peerPresence != null)
+                'avatar_url': peerPresence?['avatar_url'],
+            },
+            size: 34),
+        const SizedBox(width: EchoSpace.sm),
+        Expanded(
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+              Text(chatTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+              if (!widget.group &&
+                  (peerTyping ||
+                      peerPresence?['is_online'] == true ||
+                      peerPresence?['last_seen_at'] != null))
+                Text(
+                    peerTyping
+                        ? 'Typing…'
+                        : peerPresence?['is_online'] == true
+                            ? 'Online'
+                            : 'Last seen ${relativeDateLabel(peerPresence?['last_seen_at'])}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(c).textTheme.bodySmall),
+            ])),
+      ]),
       actions: [
-        IconButton(
-            tooltip: 'Remind me to follow up',
-            icon: const Icon(Icons.add_alarm),
-            onPressed: () => remindAbout(
-                c, widget.api, widget.group ? 'group' : 'chat', widget.id)),
-        if (chatPerson['user_id'] is String)
-          IconButton(
-              tooltip: 'View profile',
-              onPressed: () =>
-                  go(c, PersonPage(api: widget.api, id: chatPerson['user_id'])),
-              icon: const Icon(Icons.person_outline)),
-        if (!widget.group)
-          IconButton(
-              tooltip: 'Search messages',
-              onPressed: () => go(c,
-                  MessageSearchPage(api: widget.api, conversation: widget.id)),
-              icon: const Icon(Icons.search))
+        PopupMenuButton<String>(
+          tooltip: 'Conversation options',
+          onSelected: (value) async {
+            switch (value) {
+              case 'reminder':
+                await remindAbout(
+                    c, widget.api, widget.group ? 'group' : 'chat', widget.id);
+              case 'group':
+                await go(c, GroupDetails(api: widget.api, group: chatPerson));
+                if (mounted) {
+                  setState(() => chatPerson = {...chatPerson}..remove('role'));
+                  await loadPeer();
+                }
+              case 'profile':
+                await go(
+                    c, PersonPage(api: widget.api, id: chatPerson['user_id']));
+              case 'search':
+                await go(
+                    c,
+                    MessageSearchPage(
+                        api: widget.api, conversation: widget.id));
+            }
+          },
+          itemBuilder: (_) => [
+            const PopupMenuItem(
+                value: 'reminder', child: Text('Remind me to follow up')),
+            if (widget.group && chatPerson['id'] != null)
+              const PopupMenuItem(value: 'group', child: Text('Group details')),
+            if (!widget.group && chatPerson['user_id'] is String)
+              const PopupMenuItem(
+                  value: 'profile', child: Text('View profile')),
+            if (!widget.group)
+              const PopupMenuItem(
+                  value: 'search', child: Text('Search messages')),
+          ],
+        ),
       ],
       child: Column(children: [
-        if (!widget.group)
-          Padding(
-              padding: const EdgeInsets.all(6),
-              child: Text(
-                  peerTyping
-                      ? 'Typing…'
-                      : connected
-                          ? 'Connected'
-                          : 'Checking for messages periodically',
-                  style: Theme.of(c).textTheme.bodySmall)),
         Expanded(
             child: PageList(
                 key: list,
@@ -1006,19 +1158,15 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                 path: messageListPath,
                 cacheOnPhone: widget.focusedMessage == null,
                 olderFirst: true,
+                padding: const EdgeInsets.symmetric(
+                    horizontal: EchoSpace.sm, vertical: EchoSpace.xs),
                 empty: 'Start with hello',
                 hint: 'Messages will appear here.',
                 tile: bubble,
+                tileWithPrevious: (item, previous, reload) =>
+                    bubble(item, reload, previous),
                 latestAtBottom: true,
                 onItemsLoaded: (_) => queueReceipts())),
-        if (!widget.group &&
-            (peerPresence?['is_online'] == true ||
-                peerPresence?['last_seen_at'] != null))
-          Text(
-              peerPresence?['is_online'] == true
-                  ? 'Online'
-                  : 'Last seen ${dateLabel(peerPresence?['last_seen_at'])}',
-              style: Theme.of(c).textTheme.bodySmall),
         if (widget.focusedMessage != null)
           TextButton.icon(
               icon: const Icon(Icons.chat_outlined),
@@ -1078,53 +1226,79 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
           Padding(
               padding: const EdgeInsets.symmetric(horizontal: EchoSpace.md),
               child: Note(sendIssue!, tone: NoteTone.warning)),
-        if (widget.focusedMessage == null && canSend)
-          SafeArea(
-              top: false,
-              child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                      Expanded(
-                          child: TextField(
-                              controller: text,
-                              onChanged: typing,
-                              enabled: !sending && pendingUpload == null,
-                              minLines: 1,
-                              maxLines: 5,
-                              maxLength: 4000,
-                              decoration: const InputDecoration(
-                                  hintText: 'Write a message',
-                                  counterText: ''))),
-                      const SizedBox(width: 8),
-                      IconButton.filled(
-                          tooltip: 'Send message',
-                          onPressed:
-                              sending || pendingUpload != null ? null : send,
-                          icon: const Icon(Icons.send))
-                    ]),
-                    Row(children: [
-                      IconButton(
-                          tooltip: 'Choose emoji',
-                          onPressed:
-                              sending || pendingUpload != null ? null : emoji,
-                          icon: const Icon(Icons.emoji_emotions_outlined)),
-                      IconButton(
-                          tooltip: 'Record voice message',
-                          onPressed: sending || pendingUpload != null
-                              ? null
-                              : () => attempt(c, voice),
-                          icon: const Icon(Icons.mic_none)),
-                      if (!widget.group)
-                        IconButton(
-                            tooltip: 'Attach a file',
-                            onPressed: sending || pendingUpload != null
-                                ? null
-                                : attach,
-                            icon: const Icon(Icons.attach_file)),
-                    ]),
-                  ])))
+        if (widget.focusedMessage == null && canSend) _composer(c),
       ]));
+
+  Widget _composer(BuildContext context) {
+    final enabled = !sending && pendingUpload == null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
+      child: LayoutBuilder(builder: (context, constraints) {
+        final useMenu = constraints.maxWidth < 305 ||
+            MediaQuery.textScalerOf(context).scale(14) > 21;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (useMenu)
+              PopupMenuButton<String>(
+                enabled: enabled,
+                tooltip: 'Attachments and emoji',
+                icon: const Icon(Icons.add_circle_outline),
+                itemBuilder: (_) => [
+                  if (!widget.group)
+                    const PopupMenuItem(
+                        value: 'attach', child: Text('Attach a file')),
+                  const PopupMenuItem(
+                      value: 'emoji', child: Text('Choose emoji')),
+                ],
+                onSelected: (choice) => choice == 'attach' ? attach() : emoji(),
+              )
+            else ...[
+              if (!widget.group)
+                IconButton(
+                    tooltip: 'Attach a file',
+                    onPressed: enabled ? attach : null,
+                    icon: const Icon(Icons.attach_file, size: 20)),
+              IconButton(
+                  tooltip: 'Choose emoji',
+                  onPressed: enabled ? emoji : null,
+                  icon: const Icon(Icons.emoji_emotions_outlined, size: 20)),
+            ],
+            Expanded(
+                child: ConstrainedBox(
+              constraints: BoxConstraints(
+                  maxHeight: (constraints.maxHeight * .55)
+                      .clamp(48.0, 116.0)
+                      .toDouble()),
+              child: TextField(
+                controller: text,
+                onChanged: typing,
+                enabled: enabled,
+                minLines: 1,
+                maxLines: 4,
+                maxLength: 4000,
+                decoration: const InputDecoration(
+                  hintText: 'Write a message',
+                  counterText: '',
+                  isDense: true,
+                  contentPadding: EdgeInsets.symmetric(
+                      horizontal: EchoSpace.sm, vertical: 13),
+                ),
+              ),
+            )),
+            IconButton(
+                tooltip: 'Record voice message',
+                onPressed: enabled ? () => attempt(context, voice) : null,
+                icon: const Icon(Icons.mic_none, size: 20)),
+            IconButton.filled(
+                tooltip: 'Send message',
+                onPressed: enabled ? send : null,
+                icon: const Icon(Icons.send, size: 20)),
+          ],
+        );
+      }),
+    );
+  }
 }
 
 class PrivateImage extends StatefulWidget {

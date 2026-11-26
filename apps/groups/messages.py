@@ -22,7 +22,11 @@ from apps.notifications.realtime import invalidate_inboxes
 
 
 def visible_group_messages(group, user):
-    return group.messages.filter(author__is_active=True).exclude(author_id__in=blocked_ids(user))
+    return filter_visible_group_messages(group.messages.all(), user)
+
+
+def filter_visible_group_messages(messages, user):
+    return messages.filter(author__is_active=True).exclude(author_id__in=blocked_ids(user))
 
 
 def direct_forward_source(user, message_id):
