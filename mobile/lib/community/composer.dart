@@ -84,6 +84,7 @@ class _ComposerState extends State<CommunityComposer> {
   bool busy = false, choosing = false;
   String? error;
   String progress = '';
+  double? uploadProgress;
 
   @override
   void dispose() {
@@ -290,6 +291,13 @@ class _ComposerState extends State<CommunityComposer> {
           },
           videoCover: attachment.trim['cover_bytes'] as Uint8List?,
           responseTimeout: const Duration(seconds: 150),
+          onProgress: (fraction) {
+            if (!mounted || !busy) return;
+            setState(() {
+              uploadProgress = fraction == 1 ? null : fraction;
+              if (fraction == 1) progress = 'Processing attachment ${i + 1}…';
+            });
+          },
         ));
         attachment.uploaded = result['id'] as String;
       }
@@ -500,7 +508,11 @@ class _ComposerState extends State<CommunityComposer> {
           if (widget.story)
             const Note('Your status is visible to this audience for 24 hours.'),
           if (error != null) Note(error!, tone: NoteTone.error),
-          if (busy) ...[const LinearProgressIndicator(), Text(progress)],
+          if (busy) ...[
+            LinearProgressIndicator(
+                value: uploadProgress, semanticsLabel: progress),
+            Text(progress)
+          ],
           const SizedBox(height: 12),
           FilledButton(
             onPressed: disabled ? null : publish,

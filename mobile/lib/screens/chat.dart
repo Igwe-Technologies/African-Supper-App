@@ -14,7 +14,6 @@ import 'community.dart' show PostDetailPage, report, sharedPostId;
 import 'organizer.dart';
 import 'voice.dart';
 import '../community/clip.dart';
-import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
 
 class ChatsPage extends StatefulWidget {
@@ -429,7 +428,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
   String? sendIssue;
   String? directDraftHash, directDraftId;
   bool get safeDirectRetry =>
-      obj(widget.api.me['capabilities'])['direct_send_replay'] == true;
+      obj(widget.api.me['features'])['direct_send_replay'] == true;
 
   Future<void> send() async {
     if (sending || text.text.trim().isEmpty) return;
@@ -1076,26 +1075,9 @@ class AttachmentPage extends StatefulWidget {
 }
 
 class _AttachmentState extends State<AttachmentPage> {
-  final player = AudioPlayer();
-  bool busy = false, openingAudio = false;
+  bool busy = false;
   String get url => widget.attachment['file_url'] as String;
   String get mime => widget.attachment['content_type'] as String;
-
-  Future<void> play() async {
-    setState(() => openingAudio = true);
-    await attempt(context, () async {
-      final bytes = await widget.api
-          .downloadChatAttachment(url, attachment: widget.attachment);
-      if (mounted) await player.play(BytesSource(bytes, mimeType: mime));
-    });
-    if (mounted) setState(() => openingAudio = false);
-  }
-
-  @override
-  void dispose() {
-    player.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext c) => Frame(
@@ -1106,16 +1088,13 @@ class _AttachmentState extends State<AttachmentPage> {
         Text(
             '${widget.attachment['content_type']} · ${((widget.attachment['file_size'] ?? 0) / 1024).ceil()} KB'),
         const SizedBox(height: 24),
-        if ('${widget.attachment['content_type']}'.startsWith('audio/')) ...[
-          TextButton.icon(
-              onPressed: openingAudio ? null : play,
-              icon: const Icon(Icons.play_arrow),
-              label:
-                  Text(openingAudio ? 'Opening audio…' : 'Play voice / audio')),
-          TextButton(
-              onPressed: () => player.stop(),
-              child: const Text('Stop playback')),
-        ],
+        if (mime.startsWith('audio/'))
+          VoicePlayback(
+            load: () => widget.api
+                .downloadChatAttachment(url, attachment: widget.attachment),
+            mime: mime,
+            seconds: (widget.attachment['duration_seconds'] as num?)?.toInt(),
+          ),
         if ('${widget.attachment['content_type']}'.startsWith('image/'))
           PrivateImage(
               api: widget.api, url: url, attachment: widget.attachment),

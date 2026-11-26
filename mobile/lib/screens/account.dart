@@ -150,7 +150,7 @@ class _AccountState extends State<AccountPage> {
             if (api.canSaveEchoDrafts)
               link(Icons.edit_note, EchoWords.echoDrafts,
                   EchoDraftsPage(api: api)),
-            if (access['echo_search_and_saves'] == true)
+            if (obj(api.me['features'])['echo_search_and_saves'] == true)
               link(Icons.bookmark_outline, 'Saved Echoes',
                   EchoSearchPage(api: api, saved: true)),
             link(Icons.download_outlined, 'Chat downloads',

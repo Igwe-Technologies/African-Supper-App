@@ -176,7 +176,7 @@ class _CommunityState extends State<CommunityPage> {
                   icon: const Icon(Icons.add),
                   label: const Text('Create')),
               const Spacer(),
-              if (obj(widget.api.me['capabilities'])['echo_search_and_saves'] ==
+              if (obj(widget.api.me['features'])['echo_search_and_saves'] ==
                   true)
                 IconButton(
                     tooltip: 'Search Echoes',
@@ -196,8 +196,7 @@ class _CommunityState extends State<CommunityPage> {
                       value: 'insights', child: Text('My Insights')),
                   const PopupMenuItem(
                       value: 'reports', child: Text('My reports')),
-                  if (obj(widget.api.me['capabilities'])[
-                          'echo_search_and_saves'] ==
+                  if (obj(widget.api.me['features'])['echo_search_and_saves'] ==
                       true)
                     const PopupMenuItem(
                         value: 'saved', child: Text('Saved Echoes')),
@@ -373,7 +372,7 @@ class PostCard extends StatefulWidget {
       {super.key,
       required this.api,
       required this.post,
-      required this.story,
+      this.story = false,
       required this.reload,
       this.detail = false,
       this.savedFeed = false,
@@ -990,7 +989,7 @@ class _ProfilePostsState extends State<ProfilePostsPage> {
   @override
   Widget build(BuildContext context) {
     final supported =
-        obj(widget.api.me['capabilities'])['echo_search_and_saves'] == true;
+        obj(widget.api.me['features'])['echo_search_and_saves'] == true;
     return Frame(
       title: 'Profile Echoes',
       child: Column(children: [

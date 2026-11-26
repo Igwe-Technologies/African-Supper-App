@@ -171,7 +171,7 @@ class _InboxState extends State<NotificationsPage> {
   bool markingAll = false;
   String category = 'all';
   bool get filters =>
-      obj(widget.api.me['capabilities'])['organizer_filters'] == true;
+      obj(widget.api.me['features'])['organizer_filters'] == true;
   SankofaApi get api => widget.api;
   Future<void> refresh() async {
     await list.currentState?.reload(preserveHistory: true);
@@ -399,7 +399,7 @@ class _RemindersState extends State<RemindersPage> {
           api: widget.api,
           path: filter == 'all' ? 'reminders/' : 'reminders/?state=$filter',
           header: Column(children: [
-            if (obj(widget.api.me['capabilities'])['organizer_filters'] == true)
+            if (obj(widget.api.me['features'])['organizer_filters'] == true)
               Wrap(spacing: EchoSpace.sm, children: [
                 for (final (key, label) in [
                   ('all', 'All'),

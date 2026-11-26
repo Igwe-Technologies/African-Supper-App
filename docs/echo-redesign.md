@@ -23,3 +23,42 @@ The redesign builds on build 113 (3403868cf09d23304f563f9688b978e6c74f0909 on th
 ## Verification gates
 
 Run target tests after each related change, then run the complete Flutter suite, Django checks, web compilation and Android CI. On physical devices verify upgrade/session retention, interruption during signup and uploads, two-phone chat, notification delivery, actual microphone permissions, video/zoom controls, and foreground/background behavior. Record measured cold-start/frame timings on representative low-end hardware when available.
+
+## Navigation and shared components
+
+- **Chats** is the root tab. Open a conversation or start a new one. Direct conversations retain the existing socket subscription, history, search, and read status. Groups keep their existing server refresh behavior.
+- **Community** opens Feed, Following, and Status. Create opens the existing Echo/Status chooser. On a compatible API, Search Echoes and Saved Echoes are available without opening another app.
+- **Market** and **Groups** retain their respective tab destinations. Their nested listing, order, business, invitation, and membership flows continue to use the original API.
+- **You** groups account security, privacy, appearance, storage, notifications, community and creator tools, and help. Public profile and profile content remain their own nested routes.
+- **Reminders** and the **notification inbox** remain available from the top bar. Saved links keep the existing Echo and group-invitation route handlers.
+- Previously visited tabs remain mounted. Back from a secondary root tab goes to Chats. Back from a pushed screen follows the navigator stack.
+- See `mobile/lib/design_system.dart` for themes, semantic roles, spacing, motion, and typography. `ui.dart` provides shared notices, lazy lists, routes, and forms. `experience.dart` persists device appearance and onboarding. Platform fonts keep typography available offline and preserve Unicode fallback.
+
+## Build and deployment
+
+1. Start from the connected frontend stack. Use the repository-pinned Flutter 3.24.5 and Dart, Python 3.13, PostgreSQL 17, and the existing WebSocket server. Run `flutter pub get` from `mobile`.
+2. Run backend lint, migration drift and tests. Run `flutter analyze --no-fatal-infos`, `flutter test`, the web build and Android build from the same candidate.
+3. In staging, take a rollback snapshot and run the two additive migrations before distributing the redesigned client. The new UI checks server features separately from staff permissions. Existing clients can remain on the migrated API.
+4. Follow [the established native build and signing steps](echo-release.md). Pin the intended API origin, preserve the Android application ID, signing certificate and iOS bundle ID, and use a version code higher than 113 for distribution. No live payment, OTP, push, or provider setting is required to preview the UI.
+5. Before promotion, verify a signed in-place upgrade with existing data, sample dark and light themes, weak-network interruptions, permissions, and moderation. Do not infer device performance from a passing web or Android compile.
+
+## Comparisons and measurement
+
+The **Echo redesign comparison** pull-request workflow captures actual Flutter sign-in, Chats, Community and You views at 390 × 844 on the baseline and redesign, using identical synthetic Django fixtures. It marks screenshots by before/after and publishes image bytes to the private GitHub job log.
+
+The widget performance fixture constructs 100 list records and checks construction near the viewport. The old PageList eagerly constructed all 100 tile widgets before passing them to ListView. The new PageList builds only nearby rows and deduplicates page merges with a set. This fixture is a construction-count comparison. Startup latency, frame times, memory, battery, and weak-network throughput require measurements on representative physical devices.
+
+## Limits of this release candidate
+
+- Video speed and the existing burned-in caption tools are supported. The current API exposes one encoded video rendition and no selectable caption tracks. Adaptive quality, separate subtitle tracks, and resumable downloads are not claimed.
+- Profile photos and permission-gated counts are shown. A cover-photo asset, verified-social badge, or separate browsing route requires a supported backend field. Username sharing uses the existing discovery flow.
+- Automatic background sending is not enabled. Drafts and pending inputs remain visible. Direct and group retries use request identifiers where supported. Arbitrary document uploads and legacy APIs cannot always establish that a response lost in transit committed a send.
+- OTP auto-entry depends on device autofill and a configured server provider. Financial availability, scheduled delivery, and payment or payout logic remain controlled by the existing backend. Platform fonts preserve English, Krio and Unicode input/rendering. Existing UI copy is in English.
+- iOS signing, physical Android upgrades, accessibility with a device screen reader, and representative network/performance checks remain to be recorded prior to production distribution.
+
+## File groups
+
+- **New Flutter components:** `mobile/lib/design_system.dart`, `experience.dart`, `screens/welcome.dart`, `test/redesign_test.dart`, `preview/redesign_comparison.dart`.
+- **Updated Flutter screens:** `main.dart`, `branding.dart`, `ui.dart`, `api.dart`, plus `screens/{account,auth,chat,community,organizer,people,voice}.dart` and `community/{clip,composer,echo_cards,gallery,video_feed}.dart`.
+- **Backend:** authentication handshake, core list/filter/notification API, messaging model and send path, profile-detail visibility and social bookmarks. See the PR file list for exact paths and the two additive migrations.
+- **Delivery and checks:** this guide, README, the browser-width comparison workflow, and focused backend contract tests.

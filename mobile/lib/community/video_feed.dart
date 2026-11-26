@@ -64,6 +64,7 @@ class _VideoFeedState extends State<VideoFeedPage> {
   final followingChanges = <String>{};
   final followStatus = <String, ({bool following, bool allowed})>{};
   bool actionOpen = false, changingReEcho = false;
+  double? downloadProgress;
   late final updates = EchoUpdates(widget.api, refreshEcho);
 
   Future<void> refreshEcho(String id) async {
@@ -216,15 +217,20 @@ class _VideoFeedState extends State<VideoFeedPage> {
 
   Future<void> openAction(Future<void> Function() action) async {
     if (actionOpen) return;
-    setState(() => actionOpen = true);
+    setState(() {
+      actionOpen = true;
+      downloadProgress = null;
+    });
     await attempt(context, action);
     if (mounted) setState(() => actionOpen = false);
   }
 
   Future<void> saveCopy(Json post, String path, {bool share = false}) async {
     try {
-      final bytes = await widget.api
-          .download(path, timeout: const Duration(seconds: 150));
+      final bytes = await widget.api.download(path,
+          timeout: const Duration(seconds: 150), onProgress: (value) {
+        if (mounted && actionOpen) setState(() => downloadProgress = value);
+      });
       if (!mounted) return;
       final filename = 'echo-${post['id']}.mp4';
       if (share) {
@@ -390,8 +396,12 @@ class _VideoFeedState extends State<VideoFeedPage> {
   void move(int step) {
     final target = index + step;
     if (target < 0 || target >= videos.length) return;
-    controller.animateToPage(target,
-        duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+    if (EchoMotion.reduced(context)) {
+      controller.jumpToPage(target);
+    } else {
+      controller.animateToPage(target,
+          duration: EchoMotion.standard, curve: Curves.easeOut);
+    }
   }
 
   @override
@@ -415,6 +425,10 @@ class _VideoFeedState extends State<VideoFeedPage> {
               icon: const Icon(Icons.keyboard_arrow_down)),
         ],
         child: Column(children: [
+          if (actionOpen)
+            LinearProgressIndicator(
+                value: downloadProgress,
+                semanticsLabel: 'Preparing video action'),
           if (videos.isEmpty)
             const Expanded(child: Center(child: Text('No videos available.')))
           else

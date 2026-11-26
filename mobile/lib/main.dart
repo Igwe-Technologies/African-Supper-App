@@ -323,6 +323,10 @@ class _HomeState extends State<HomePage> {
                 bottomNavigationBar: s.maxWidth >= 800
                     ? null
                     : NavigationBar(
+                        labelBehavior: MediaQuery.textScalerOf(c).scale(12) > 17
+                            ? NavigationDestinationLabelBehavior
+                                .onlyShowSelected
+                            : NavigationDestinationLabelBehavior.alwaysShow,
                         selectedIndex: tab,
                         onDestinationSelected: select,
                         destinations: [
