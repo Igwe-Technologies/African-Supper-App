@@ -49,6 +49,7 @@ def session_user_data(user):
     data = dict(UserPublicSerializer(user).data)
     data["features"] = {
         "echo_search_and_saves": True,
+        "socket_auth_header": True,
         "direct_send_replay": True,
         "organizer_filters": True,
     }

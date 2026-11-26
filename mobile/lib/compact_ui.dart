@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'language.dart';
 import 'ui.dart';
 
 class EchoAction {
@@ -40,7 +41,7 @@ class EchoEngagementRow extends StatelessWidget {
       );
       var labelWidth = 0.0;
       for (final action in actions) {
-        painter.text = TextSpan(text: action.label, style: style);
+        painter.text = TextSpan(text: tr(context, action.label), style: style);
         painter.layout();
         if (painter.width > labelWidth) labelWidth = painter.width;
       }
@@ -52,14 +53,14 @@ class EchoEngagementRow extends StatelessWidget {
         for (final action in actions)
           Expanded(
             child: Semantics(
-              label: action.tooltip ?? action.label,
+              label: tr(context, action.tooltip ?? action.label),
               button: true,
               selected: action.selected,
               enabled: action.onPressed != null,
               onTap: action.onPressed,
               excludeSemantics: true,
               child: Tooltip(
-                message: action.tooltip ?? action.label,
+                message: tr(context, action.tooltip ?? action.label),
                 child: InkWell(
                   onTap: action.onPressed,
                   borderRadius: BorderRadius.circular(EchoSpace.sm),
@@ -89,7 +90,7 @@ class EchoEngagementRow extends StatelessWidget {
                             SizedBox(
                                 width: inline ? 3 : 0, height: inline ? 0 : 3),
                             Text(
-                              action.label,
+                              tr(context, action.label),
                               maxLines: 1,
                               softWrap: false,
                               style: style.copyWith(
@@ -140,7 +141,7 @@ class EchoConversationRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Material(
-      color: theme.colorScheme.surface,
+      color: AppTheme.warmCanvas(context),
       child: InkWell(
         onTap: onOpen,
         onLongPress: onOptions,
@@ -242,7 +243,7 @@ class EchoCompactSearch extends StatelessWidget {
         textInputAction: TextInputAction.search,
         maxLength: 60,
         decoration: InputDecoration(
-          hintText: label,
+          hintText: tr(context, label),
           counterText: '',
           isDense: true,
           contentPadding: const EdgeInsets.symmetric(
@@ -251,7 +252,7 @@ class EchoCompactSearch extends StatelessWidget {
           suffixIcon: controller.text.isEmpty
               ? null
               : IconButton(
-                  tooltip: 'Clear search',
+                  tooltip: tr(context, 'Clear search'),
                   onPressed: () {
                     controller.clear();
                     onChanged('');

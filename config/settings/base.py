@@ -347,6 +347,9 @@ LOGGING = {
 
 # Financial transfers stay disabled until settlement, KYC and provider testing are complete.
 WALLET_TRANSFERS_ENABLED = env.bool("WALLET_TRANSFERS_ENABLED", default=False)
+BIRTHDAY_GIFTS_ENABLED = env.bool("BIRTHDAY_GIFTS_ENABLED", default=False)
+BIRTHDAY_GIFT_PLATFORM_WALLET_ID = env.str("BIRTHDAY_GIFT_PLATFORM_WALLET_ID", default="")
+BIRTHDAY_GIFT_CREATOR_POOL_WALLET_ID = env.str("BIRTHDAY_GIFT_CREATOR_POOL_WALLET_ID", default="")
 EMAIL_TIMEOUT = 15
 DATA_UPLOAD_MAX_MEMORY_SIZE = 2 * 1024 * 1024
 

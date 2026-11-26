@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:app_links/app_links.dart';
 import 'api.dart';
 import 'session_store.dart';
@@ -12,6 +13,7 @@ import 'screens/community.dart';
 import 'screens/market.dart';
 import 'screens/groups.dart';
 import 'screens/account.dart';
+import 'language.dart';
 import 'screens/organizer.dart';
 
 void main() => runApp(const SankofaApp());
@@ -186,6 +188,9 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: experience.theme,
+      locale: experience.locale,
+      supportedLocales: const [Locale("en"), Locale("fr")],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       home: openingSurface());
 
   Widget openingSurface() {
@@ -268,16 +273,19 @@ class _HomeState extends State<HomePage> {
             },
             child: Scaffold(
                 appBar: AppBar(
+                    backgroundColor: tab == 0 || tab == 1 || tab == 3
+                        ? AppTheme.warmCanvas(c)
+                        : null,
                     title: Row(children: [
                       const EchoLogo(size: 34),
                       const SizedBox(width: EchoSpace.sm),
                       Flexible(
-                          child: Text(names[tab],
+                          child: Text(tr(c, names[tab]),
                               maxLines: 1, overflow: TextOverflow.ellipsis))
                     ]),
                     actions: [
                       IconButton(
-                          tooltip: 'Reminders',
+                          tooltip: tr(c, 'Reminders'),
                           onPressed: () =>
                               go(c, RemindersPage(api: widget.api)),
                           icon: const Icon(Icons.alarm_outlined)),
@@ -305,7 +313,7 @@ class _HomeState extends State<HomePage> {
                             for (var i = 0; i < 5; i++)
                               NavigationRailDestination(
                                   icon: destination(icons[i], i),
-                                  label: Text(names[i]))
+                                  label: Text(tr(c, names[i])))
                           ]),
                     Expanded(
                         child: Center(
@@ -337,7 +345,7 @@ class _HomeState extends State<HomePage> {
                             for (var i = 0; i < 5; i++)
                               NavigationDestination(
                                   icon: destination(icons[i], i),
-                                  label: names[i])
+                                  label: tr(c, names[i]))
                           ]))));
   }
 }

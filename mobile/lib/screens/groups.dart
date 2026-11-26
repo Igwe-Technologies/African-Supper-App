@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 import '../api.dart';
+import '../language.dart';
 import '../compact_ui.dart';
 import '../ui.dart';
 import 'chat.dart';
@@ -144,11 +145,11 @@ class _GroupsState extends State<GroupsPage> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
         ListTile(
             leading: const Icon(Icons.info_outline),
-            title: const Text('Group details'),
+            title: const EchoLabel('Group details'),
             onTap: () => Navigator.pop(context, 'details')),
         ListTile(
             leading: const Icon(Icons.alarm_outlined),
-            title: const Text('Set a reminder'),
+            title: const EchoLabel('Set a reminder'),
             onTap: () => Navigator.pop(context, 'reminder')),
       ])),
     );

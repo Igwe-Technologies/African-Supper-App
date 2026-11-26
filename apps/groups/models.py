@@ -34,6 +34,9 @@ class GroupMessage(BaseModel):
     voice_content_type = models.CharField(max_length=100, default="audio/wav")
     is_forwarded = models.BooleanField(default=False)
     client_id = models.UUIDField(null=True, editable=False)
+    birthday_for = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, related_name="+", null=True, editable=False
+    )
 
     class Meta:
         constraints = [

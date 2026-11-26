@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'api.dart';
+import 'language.dart';
 import 'auth/password_requirements.dart';
 
 export 'branding.dart';
@@ -58,7 +59,7 @@ Future<bool> confirm(BuildContext c, String title, String message,
                 actions: [
                   TextButton(
                       onPressed: () => Navigator.pop(d, false),
-                      child: const Text('Cancel')),
+                      child: const EchoLabel('Cancel')),
                   FilledButton(
                       onPressed: () => Navigator.pop(d, true),
                       style: destructive
@@ -66,7 +67,7 @@ Future<bool> confirm(BuildContext c, String title, String message,
                               backgroundColor: Theme.of(d).colorScheme.error,
                               foregroundColor: Theme.of(d).colorScheme.onError)
                           : null,
-                      child: Text(action))
+                      child: Text(tr(d, action)))
                 ])) ??
     false;
 Future<void> attempt(BuildContext c, Future<void> Function() action) async {
@@ -83,16 +84,19 @@ class Frame extends StatelessWidget {
       required this.title,
       required this.child,
       this.titleWidget,
+      this.appBarColor,
       this.actions,
       this.fab});
   final String title;
   final Widget? titleWidget;
+  final Color? appBarColor;
   final Widget child;
   final List<Widget>? actions;
   final Widget? fab;
   @override
   Widget build(BuildContext c) => Scaffold(
       appBar: AppBar(
+        backgroundColor: appBarColor,
         title: titleWidget ??
             Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: actions,

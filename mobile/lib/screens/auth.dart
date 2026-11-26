@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 import '../api.dart';
+import '../language.dart';
 import '../auth/password_requirements.dart';
 import '../ui.dart';
 import 'about.dart';
@@ -472,7 +473,7 @@ class _LoginState extends State<LoginPage> {
                                 mode == 'password')
                               TextButton(
                                   onPressed: busy ? null : reset,
-                                  child: const Text('Forgot password?')),
+                                  child: const EchoLabel('Forgot password?')),
                             if (const bool.fromEnvironment('ENABLE_PHONE_AUTH'))
                               TextButton(
                                   onPressed: busy ? null : reactivate,

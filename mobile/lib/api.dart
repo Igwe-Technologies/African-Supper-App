@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'session_store.dart';
+import 'socket_transport.dart';
 import 'echo_brand.g.dart';
 import 'storage/local_files.dart';
 import 'dart:typed_data';
@@ -8,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:uuid/uuid.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 typedef Json = Map<String, dynamic>;
 Json obj(dynamic value) => value is Map ? Map<String, dynamic>.from(value) : {};
@@ -602,7 +604,14 @@ class SankofaApi extends ChangeNotifier {
 
   Future<Uri> messagingSocket() async => socketAddress('messaging');
 
-  Uri socketAddress(String service) {
+  WebSocketChannel openSocket(String service) =>
+      connectEchoSocket(_socketEndpoint(service), _access!,
+          allowHeader: obj(me['features'])['socket_auth_header'] == true);
+
+  Uri socketAddress(String service) =>
+      _socketEndpoint(service).replace(queryParameters: {'token': _access!});
+
+  Uri _socketEndpoint(String service) {
     if (!signedIn)
       throw ApiConnectionException('Connecting to ${EchoBrand.name}.');
 
@@ -610,8 +619,37 @@ class SankofaApi extends ChangeNotifier {
     return base.replace(
         scheme: base.scheme == 'https' ? 'wss' : 'ws',
         path: '/ws/$service/',
-        queryParameters: {'token': _access!},
+        query: '',
         fragment: '');
+  }
+
+  String _birthdayGiftKey(String intent) =>
+      '$_storageKey.birthday-gift.$userId.$intent';
+
+  /// Persist the request ID before charging. A lost reply can be retried after reopening.
+  Future<String> birthdayGiftRequestId(String intent) {
+    if (!signedIn) throw ApiConnectionException('Sign in to use your wallet.');
+    final generation = _sessionGeneration;
+    final storageKey = _birthdayGiftKey(intent);
+    final next = _storageQueue.then((_) async {
+      final saved = await _store.read(storageKey);
+      final id = saved ?? const Uuid().v4();
+      if (saved == null) await _store.write(storageKey, id);
+      if (generation != _sessionGeneration)
+        throw ApiConnectionException('Your session has changed.');
+      return id;
+    });
+    _storageQueue = next.then<void>((_) {}, onError: (Object _) {});
+    return next;
+  }
+
+  Future<void> clearBirthdayGiftRequest(String intent, String id) async {
+    final storageKey = _birthdayGiftKey(intent);
+    final next = _storageQueue.then((_) async {
+      if (await _store.read(storageKey) == id) await _store.delete(storageKey);
+    });
+    _storageQueue = next.catchError((Object _) {});
+    await _storageQueue;
   }
 
   Future<Uint8List> download(String path,

@@ -81,3 +81,18 @@ class ReminderInvitation(BaseModel):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["shared", "user"], name="unique_reminder_invitation")]
+
+
+class BirthdayPreference(BaseModel):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    month = models.PositiveSmallIntegerField()
+    day = models.PositiveSmallIntegerField()
+    remind_me = models.BooleanField(default=True)
+    share_in_groups = models.BooleanField(default=False)
+
+    class Meta:
+        indexes = [models.Index(fields=["month", "day"], name="birthday_calendar_idx")]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(month__range=(1, 12)), name="birthday_valid_month"),
+            models.CheckConstraint(condition=models.Q(day__range=(1, 31)), name="birthday_valid_day"),
+        ]

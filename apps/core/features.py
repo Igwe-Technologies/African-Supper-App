@@ -898,6 +898,14 @@ class GroupSerializer(OwnedSerializer):
         read_only_fields = ["id", "owner", "created_at"]
 
 
+class BirthdayGiftInput(serializers.Serializer):
+    recipient = serializers.UUIDField()
+    gift_id = serializers.UUIDField()
+    client_id = serializers.UUIDField()
+    expected_coins = serializers.IntegerField(min_value=1)
+    expected_price = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"))
+
+
 class GroupJoinThrottle(UserRateThrottle):
     scope = "group_link_join"
     rate = "20/hour"
@@ -942,7 +950,7 @@ class GroupViewSet(OwnedViewSet):
         latest = visible.order_by("-created_at", "-pk")
         notifications = Notification.objects.filter(
             user=self.request.user,
-            kind="group_chat",
+            kind__in=("group_chat", "mention"),
             target_type="group_message",
             target_id=OuterRef("pk"),
             read_at__isnull=True,
@@ -1255,6 +1263,8 @@ class GroupViewSet(OwnedViewSet):
             "created_at": message.created_at,
             "creator": creator_data(message.author, request),
         }
+        if message.birthday_for_id and message.birthday_for_id not in blocked_ids(request.user):
+            data["birthday_for"] = str(message.birthday_for_id)
         if message.voice_file:
             data.update(
                 message_type="voice_note",
@@ -1278,6 +1288,7 @@ class GroupViewSet(OwnedViewSet):
         voice_source=None,
         forwarded=False,
         voice_content_type="audio/wav",
+        birthday_for=None,
     ):
         client_id = serializers.UUIDField(allow_null=True).run_validation(request.data.get("client_id"))
         with transaction.atomic():
@@ -1293,6 +1304,7 @@ class GroupViewSet(OwnedViewSet):
                     if (
                         existing.body != body
                         or existing.is_forwarded != forwarded
+                        or existing.birthday_for_id != birthday_for
                         or bool(existing.voice_file) != bool(voice or voice_source)
                     ):
                         raise ValidationError("This message ID is already in use.")
@@ -1306,6 +1318,7 @@ class GroupViewSet(OwnedViewSet):
                 duration_seconds=duration,
                 is_forwarded=forwarded,
                 voice_content_type=voice_content_type,
+                birthday_for_id=birthday_for,
             )
             try:
                 if voice_source:
@@ -1317,6 +1330,90 @@ class GroupViewSet(OwnedViewSet):
                     delete_file(msg.voice_file)
                 raise
         return Response(self.message_data(msg, request), status=201)
+
+    @action(detail=True, methods=["get"])
+    def birthdays(self, request, pk=None):
+        from apps.gifts.birthdays import catalogue
+        from apps.notifications.birthdays import TEMPLATES, group_birthdays
+
+        group = self.get_object()
+        birthdays = (
+            group_birthdays(group, request.user).select_related("user__profile").order_by("user_id")[:30]
+        )
+        language = "fr" if request.query_params.get("language") == "fr" else "en"
+        return Response(
+            {
+                "results": [
+                    {
+                        "user_id": str(item.user_id),
+                        "display_name": item.user.profile.display_name,
+                        "username": item.user.profile.username,
+                        "templates": {
+                            key: variants[language].format(name=item.user.profile.username)
+                            for key, variants in TEMPLATES.items()
+                        },
+                    }
+                    for item in birthdays
+                ],
+                "gifts_available": bool(birthdays) and catalogue(request.user).exists(),
+                "can_post": not group.admins_only_posting
+                or group.viewer_is_admin
+                or group.owner_id == request.user.pk,
+            }
+        )
+
+    @action(detail=True, methods=["post"], url_path="birthday-wishes")
+    @transaction.atomic
+    def birthday_wishes(self, request, pk=None):
+        from apps.notifications.birthdays import TEMPLATES, group_birthdays
+
+        group = self.get_object()
+        serializers.UUIDField().run_validation(request.data.get("client_id"))
+        recipient = serializers.UUIDField().run_validation(request.data.get("recipient"))
+        template = serializers.ChoiceField(choices=list(TEMPLATES)).run_validation(
+            request.data.get("template")
+        )
+        language = serializers.ChoiceField(choices=["en", "fr"]).run_validation(request.data.get("language"))
+        item = get_object_or_404(
+            group_birthdays(group, request.user)
+            .select_related("user__profile")
+            .select_for_update(of=("self",)),
+            user_id=recipient,
+        )
+        if item.user_id == request.user.pk:
+            raise ValidationError("Choose another member's birthday to celebrate.")
+        body = TEMPLATES[template][language].format(name=item.user.profile.username)
+        return self.save_message(request, group, body=body, birthday_for=recipient)
+
+    @action(detail=True, methods=["get", "post"], url_path="birthday-gifts")
+    def birthday_gifts(self, request, pk=None):
+        from apps.gifts.birthdays import catalogue, receipt_total, send
+
+        group = self.get_object()
+        if request.method == "GET":
+            return self.get_paginated_response(
+                [
+                    {
+                        "id": gift.pk,
+                        "name": gift.name,
+                        "coin_cost": gift.coin_cost,
+                        "price": str(gift.price),
+                        "currency": gift.currency.code,
+                    }
+                    for gift in self.paginate_queryset(catalogue(request.user))
+                ]
+            )
+        data = BirthdayGiftInput(data=request.data)
+        data.is_valid(raise_exception=True)
+        receipt, created = send(user=request.user, group=group, **data.validated_data)
+        return Response(
+            {
+                "id": receipt.pk,
+                "total": str(receipt_total(receipt)),
+                "recipient_share": str(receipt.transfer.amount),
+            },
+            status=201 if created else 200,
+        )
 
     @action(detail=True, methods=["get", "post"])
     def messages(self, request, pk=None):
@@ -1378,7 +1475,7 @@ class NotificationSerializer(serializers.ModelSerializer):
         actor = item.actor
         if actor and actor.is_active and actor.pk not in self.context["blocked"]:
             profile = getattr(actor, "profile", None)
-            if profile and can_view_profile(user.pk, profile):
+            if profile and (item.kind == "group_birthday" or can_view_profile(user.pk, profile)):
                 return profile
         return None
 
@@ -1419,7 +1516,14 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
     }
 
     def get_queryset(self):
-        items = Notification.objects.filter(user=self.request.user).select_related("actor__profile")
+        from apps.notifications.birthdays import deliver_for, eligible_notifications
+
+        if self.action in {"list", "unread"}:
+            deliver_for(self.request.user)
+        items = eligible_notifications(
+            Notification.objects.filter(user=self.request.user).select_related("actor__profile"),
+            self.request.user,
+        )
         if self.action == "list":
             category = self.request.query_params.get("category")
             if category == "system":

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import '../api.dart';
+import '../language.dart';
 import '../ui.dart';
 import 'community.dart';
 import 'people.dart';
@@ -189,7 +190,7 @@ class _MarketState extends State<MarketPage> {
                         style: Theme.of(c).textTheme.titleLarge)),
                 TextButton(
                     onPressed: () => go(c, OrdersPage(api: widget.api)),
-                    child: const Text('Orders'))
+                    child: const EchoLabel('Orders'))
               ])
             ]),
             empty: 'Your local marketplace',

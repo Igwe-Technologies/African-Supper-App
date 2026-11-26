@@ -9,6 +9,7 @@ import '../community/echo_cards.dart';
 import '../community/echo_updates.dart';
 import '../community/gallery.dart';
 import '../api.dart';
+import '../language.dart';
 import '../compact_ui.dart';
 import '../ui.dart';
 import 'people.dart';
@@ -149,14 +150,14 @@ class _CommunityState extends State<CommunityPage> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
         ListTile(
             leading: const Icon(Icons.auto_awesome_outlined),
-            title: const Text('Add to Status'),
-            subtitle: const Text('Share for 24 hours'),
+            title: const EchoLabel('Add to Status'),
+            subtitle: const EchoLabel('Share for 24 hours'),
             onTap: () => Navigator.pop(c, true)),
         ListTile(
             leading: const Icon(Icons.add_photo_alternate_outlined),
             title: const Text(EchoWords.createEcho),
             subtitle:
-                const Text('Share writing, pictures or video in the feed'),
+                const EchoLabel('Share writing, pictures or video in the feed'),
             onTap: () => Navigator.pop(c, false)),
       ])),
     );
@@ -180,10 +181,11 @@ class _CommunityState extends State<CommunityPage> {
         textStyle: theme.textTheme.labelMedium,
       ),
       segments: const [
-        ButtonSegment(value: 'discover', label: Text('Feed', maxLines: 1)),
+        ButtonSegment(value: 'discover', label: EchoLabel('Feed', maxLines: 1)),
         ButtonSegment(
-            value: 'following', label: Text('Following', maxLines: 1)),
-        ButtonSegment(value: 'stories', label: Text('Status', maxLines: 1)),
+            value: 'following', label: EchoLabel('Following', maxLines: 1)),
+        ButtonSegment(
+            value: 'stories', label: EchoLabel('Status', maxLines: 1)),
       ],
       selected: {tab},
       onSelectionChanged: (v) {
@@ -193,18 +195,18 @@ class _CommunityState extends State<CommunityPage> {
     );
     final actions = [
       IconButton(
-        tooltip: 'Create an Echo or status',
+        tooltip: tr(c, 'Create an Echo or status'),
         icon: const Icon(Icons.add_circle_outline),
         onPressed: create,
       ),
       if (search)
         IconButton(
-          tooltip: 'Search Echoes',
+          tooltip: tr(c, 'Search Echoes'),
           icon: const Icon(Icons.search),
           onPressed: () => go(c, EchoSearchPage(api: widget.api)),
         ),
       PopupMenuButton<String>(
-        tooltip: 'Community options',
+        tooltip: tr(c, 'Community options'),
         onSelected: (v) => go(
             c,
             switch (v) {
@@ -213,17 +215,21 @@ class _CommunityState extends State<CommunityPage> {
               _ => MyInsightsPage(api: widget.api),
             }),
         itemBuilder: (_) => [
-          const PopupMenuItem(value: 'insights', child: Text('My Insights')),
-          const PopupMenuItem(value: 'reports', child: Text('My reports')),
+          const PopupMenuItem(
+              value: 'insights', child: EchoLabel('My Insights')),
+          const PopupMenuItem(value: 'reports', child: EchoLabel('My reports')),
           if (search)
-            const PopupMenuItem(value: 'saved', child: Text('Saved Echoes')),
+            const PopupMenuItem(
+                value: 'saved', child: EchoLabel('Saved Echoes')),
         ],
       ),
     ];
     return Column(children: [
       LayoutBuilder(builder: (context, constraints) {
         final painter = TextPainter(
-          text: TextSpan(text: 'Following', style: theme.textTheme.labelMedium),
+          text: TextSpan(
+              text: tr(context, 'Following'),
+              style: theme.textTheme.labelMedium),
           textDirection: Directionality.of(context),
           textScaler: MediaQuery.textScalerOf(context),
           maxLines: 1,
@@ -241,7 +247,7 @@ class _CommunityState extends State<CommunityPage> {
                   Row(children: [
                     const SizedBox(width: EchoSpace.sm),
                     Expanded(
-                        child: Text('Create an Echo',
+                        child: Text(tr(c, 'Create an Echo'),
                             style: theme.textTheme.labelLarge)),
                     ...actions,
                   ]),
@@ -570,7 +576,7 @@ class _PostState extends State<PostCard> {
     final bodyStyle = theme.textTheme.bodyLarge?.copyWith(height: 1.36);
     return Container(
         decoration: BoxDecoration(
-          color: theme.colorScheme.surface,
+          color: AppTheme.warmPanel(c),
           border: Border(
               bottom: BorderSide(color: theme.colorScheme.outlineVariant)),
         ),
@@ -873,7 +879,7 @@ class _CommentsState extends State<CommentsPage> {
             })) list.currentState?.reload();
           },
           icon: const Icon(Icons.add_comment_outlined),
-          label: const Text('Comment')),
+          label: const EchoLabel('Comment')),
       child: PageList(
           key: list,
           api: widget.api,

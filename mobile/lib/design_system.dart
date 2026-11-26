@@ -47,6 +47,16 @@ abstract final class AppTheme {
   static final light = _build(Brightness.light);
   static final dark = _build(Brightness.dark);
 
+  static Color warmCanvas(BuildContext context) =>
+      Theme.of(context).scaffoldBackgroundColor;
+
+  static Color warmPanel(BuildContext context) {
+    final theme = Theme.of(context);
+    return theme.brightness == Brightness.dark
+        ? theme.colorScheme.surfaceContainerLow
+        : const Color(0xfffffbf5);
+  }
+
   static ThemeData _build(Brightness brightness) {
     final dark = brightness == Brightness.dark;
     final scheme = ColorScheme.fromSeed(

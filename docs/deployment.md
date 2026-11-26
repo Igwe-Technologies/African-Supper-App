@@ -23,3 +23,11 @@ Run only one scheduler initially; deletion and reminder rows are locked to preve
 ## Rollout
 
 Back up before migrations. Deploy to staging and validate before production. Roll back application code only with a migration compatibility plan; do not drop populated financial tables. No automatic production deployment or merge is part of this change.
+
+## Birthday notices and wallet gifts
+
+Run `python manage.py deliver_birthdays` periodically in the same environment as the API. The command deduplicates birthday notices by recipient, group and calendar year. The in-app inbox also delivers the current day’s notices when it refreshes. Birthdays use Freetown time and this release only provides in-app delivery.
+
+Keep cash-backed birthday gifts disabled until the market wallet is ready. Configure active gifts with an explicit coin count, currency and cash price that can be split exactly at two-decimal precision. The **recipient receives 70%**, **Echo receives 20%** and **the creator pool receives 10%**. Set `BIRTHDAY_GIFT_PLATFORM_WALLET_ID` and `BIRTHDAY_GIFT_CREATOR_POOL_WALLET_ID` to two distinct, verified wallets in the gift currency. The existing wallet market flags, wallet verification, spending limits and freeze controls apply. Enable `BIRTHDAY_GIFTS_ENABLED` alongside the existing `WALLET_TRANSFERS_ENABLED` only after testing the configured wallets. Deposits, withdrawals and distribution from the creator pool use their separate settlement workflows.
+
+The Android and iOS clients can authenticate realtime connections through the Authorization header. Older clients and the web continue to use the existing short-lived session token in the WebSocket URL. Avoid logging authorization data or URL query strings. The chat security changes in this release do not add end-to-end encryption.

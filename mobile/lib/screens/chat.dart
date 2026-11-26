@@ -9,6 +9,9 @@ import 'package:file_selector/file_selector.dart';
 import 'package:mime/mime.dart';
 import 'package:share_plus/share_plus.dart';
 import '../api.dart';
+import '../language.dart';
+import 'birthdays.dart';
+import 'message_translation.dart';
 import '../compact_ui.dart';
 import 'groups.dart' show GroupDetails;
 import '../ui.dart';
@@ -87,7 +90,7 @@ class _ChatsState extends State<ChatsPage> with WidgetsBindingObserver {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
         ListTile(
             leading: const Icon(Icons.add_alarm),
-            title: const Text('Set a reminder'),
+            title: const EchoLabel('Set a reminder'),
             onTap: () => Navigator.pop(context, 'reminder')),
         ListTile(
             leading: const Icon(Icons.delete_outline),
@@ -122,16 +125,16 @@ class _ChatsState extends State<ChatsPage> with WidgetsBindingObserver {
             Expanded(
                 child: Wrap(spacing: EchoSpace.xs, children: [
               FilterChip(
-                  label: const Text('All'),
+                  label: const EchoLabel('All'),
                   selected: !unreadOnly,
                   onSelected: (_) => setState(() => unreadOnly = false)),
               FilterChip(
-                  label: const Text('Unread'),
+                  label: const EchoLabel('Unread'),
                   selected: unreadOnly,
                   onSelected: (_) => setState(() => unreadOnly = true)),
             ])),
             IconButton(
-              tooltip: showSearch ? 'Close chat search' : 'Search chats',
+              tooltip: tr(c, showSearch ? 'Close chat search' : 'Search chats'),
               onPressed: () => setState(() {
                 showSearch = !showSearch;
                 if (!showSearch) search.clear();
@@ -139,7 +142,7 @@ class _ChatsState extends State<ChatsPage> with WidgetsBindingObserver {
               icon: Icon(showSearch ? Icons.close : Icons.search),
             ),
             IconButton.filledTonal(
-              tooltip: 'New chat',
+              tooltip: tr(c, 'New chat'),
               onPressed: () async {
                 await go(c, PeoplePage(api: widget.api));
                 list.currentState?.reload();
@@ -361,9 +364,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
         !widget.api.signedIn) return;
     connecting = true;
     try {
-      final uri = await widget.api.messagingSocket();
-      if (!mounted || !foreground) return;
-      final channel = WebSocketChannel.connect(uri);
+      final channel = widget.api.openSocket('messaging');
       socket = channel;
       socketSubscription = channel.stream.listen((raw) {
         if (!mounted || !foreground) return;
@@ -733,7 +734,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                         actions: [
                           TextButton(
                               onPressed: () => Navigator.pop(c, false),
-                              child: const Text('Cancel')),
+                              child: const EchoLabel('Cancel')),
                           FilledButton(
                               onPressed: () => Navigator.pop(c, true),
                               child: const Text('Send photo')),
@@ -769,6 +770,10 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
     if (v == 'reminder') {
       await remindAbout(context, widget.api,
           widget.group ? 'group_message' : 'message', m['id']);
+      return;
+    }
+    if (v == 'translate') {
+      await showMessageTranslation(context, m['body'] as String);
       return;
     }
     if (v == 'copy') {
@@ -822,8 +827,13 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
         if (m['is_deleted'] != true) ...[
           const PopupMenuItem(
               value: 'reminder', child: Text('Remind me about this')),
-          const PopupMenuItem(value: 'copy', child: Text('Copy text')),
-          const PopupMenuItem(value: 'forward', child: Text('Forward')),
+          const PopupMenuItem(value: 'copy', child: EchoLabel('Copy text')),
+          if (canTranslateMessages &&
+              m['body'] is String &&
+              (m['body'] as String).trim().isNotEmpty)
+            const PopupMenuItem(
+                value: 'translate', child: EchoLabel('Translate with Google')),
+          const PopupMenuItem(value: 'forward', child: EchoLabel('Forward')),
           if (widget.group &&
               (m['author'] == widget.api.userId ||
                   ['admin', 'owner'].contains(chatPerson['role'])))
@@ -834,11 +844,11 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
               const PopupMenuItem(
                   value: 'report', child: Text('Report message')),
             if (!sending && pendingUpload == null)
-              const PopupMenuItem(value: 'reply', child: Text('Reply')),
+              const PopupMenuItem(value: 'reply', child: EchoLabel('Reply')),
             const PopupMenuItem(value: '👍', child: Text('React 👍')),
             const PopupMenuItem(value: '❤️', child: Text('React ❤️')),
             if (m['is_mine'] == true && m['message_type'] == 'text')
-              const PopupMenuItem(value: 'edit', child: Text('Edit')),
+              const PopupMenuItem(value: 'edit', child: EchoLabel('Edit')),
             if (m['is_mine'] == true)
               const PopupMenuItem(
                   value: 'delete_all', child: Text('Delete for everyone')),
@@ -935,7 +945,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                           ? Theme.of(context).colorScheme.secondaryContainer
                           : mine
                               ? scheme.secondaryContainer
-                              : scheme.surface,
+                              : AppTheme.warmPanel(context),
                       borderRadius: BorderRadius.only(
                         topLeft: const Radius.circular(12),
                         topRight: const Radius.circular(12),
@@ -1081,6 +1091,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
 
   Widget _chatFrame(BuildContext c) => Frame(
       title: chatTitle,
+      appBarColor: AppTheme.warmCanvas(c),
       titleWidget: Row(children: [
         PhotoAvatar(
             api: widget.api,
@@ -1114,9 +1125,16 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
       ]),
       actions: [
         PopupMenuButton<String>(
-          tooltip: 'Conversation options',
+          tooltip: tr(c, 'Conversation options'),
           onSelected: (value) async {
             switch (value) {
+              case 'birthdays':
+                final posted = await go<bool>(
+                    c, GroupBirthdaysPage(api: widget.api, group: widget.id));
+                if (posted == true && c.mounted) {
+                  await list.currentState?.reload(preserveHistory: true);
+                  if (c.mounted) notice(c, tr(c, 'Birthday wish posted'));
+                }
               case 'reminder':
                 await remindAbout(
                     c, widget.api, widget.group ? 'group' : 'chat', widget.id);
@@ -1139,14 +1157,18 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
           itemBuilder: (_) => [
             const PopupMenuItem(
                 value: 'reminder', child: Text('Remind me to follow up')),
+            if (widget.group)
+              const PopupMenuItem(
+                  value: 'birthdays', child: EchoLabel('Birthdays')),
             if (widget.group && chatPerson['id'] != null)
-              const PopupMenuItem(value: 'group', child: Text('Group details')),
+              const PopupMenuItem(
+                  value: 'group', child: EchoLabel('Group details')),
             if (!widget.group && chatPerson['user_id'] is String)
               const PopupMenuItem(
-                  value: 'profile', child: Text('View profile')),
+                  value: 'profile', child: EchoLabel('View profile')),
             if (!widget.group)
               const PopupMenuItem(
-                  value: 'search', child: Text('Search messages')),
+                  value: 'search', child: EchoLabel('Search messages')),
           ],
         ),
       ],
@@ -1160,8 +1182,8 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                 olderFirst: true,
                 padding: const EdgeInsets.symmetric(
                     horizontal: EchoSpace.sm, vertical: EchoSpace.xs),
-                empty: 'Start with hello',
-                hint: 'Messages will appear here.',
+                empty: tr(c, 'Start with hello'),
+                hint: tr(c, 'Messages will appear here.'),
                 tile: bubble,
                 tileWithPrevious: (item, previous, reload) =>
                     bubble(item, reload, previous),
@@ -1277,8 +1299,8 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                 minLines: 1,
                 maxLines: 4,
                 maxLength: 4000,
-                decoration: const InputDecoration(
-                  hintText: 'Write a message',
+                decoration: InputDecoration(
+                  hintText: tr(context, 'Write a message'),
                   counterText: '',
                   isDense: true,
                   contentPadding: EdgeInsets.symmetric(
@@ -1291,7 +1313,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                 onPressed: enabled ? () => attempt(context, voice) : null,
                 icon: const Icon(Icons.mic_none, size: 20)),
             IconButton.filled(
-                tooltip: 'Send message',
+                tooltip: tr(context, 'Send message'),
                 onPressed: enabled ? send : null,
                 icon: const Icon(Icons.send, size: 20)),
           ],

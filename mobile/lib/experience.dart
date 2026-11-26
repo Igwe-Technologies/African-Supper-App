@@ -9,9 +9,12 @@ class EchoExperience extends ChangeNotifier {
   static const _key = 'echo.appearance.v1';
   static const _dataKey = 'echo.data-saver.v1';
   static const _autoplayKey = 'echo.autoplay.v1';
+  static const _languageKey = "echo.language.v1";
   static const _introKey = 'echo.introduction.v1';
 
   ThemeMode theme = ThemeMode.system;
+  String language = 'system';
+  Locale? get locale => language == 'system' ? null : Locale(language);
   bool introduced = true, dataSaver = false, autoplay = true;
   bool _disposed = false;
   Future<void> _writes = Future.value();
@@ -23,16 +26,25 @@ class EchoExperience extends ChangeNotifier {
         store.read(_introKey),
         store.read(_dataKey),
         store.read(_autoplayKey),
+        store.read(_languageKey),
       ]);
       if (_disposed) return;
       theme = ThemeMode.values.byName(values.first ?? ThemeMode.system.name);
       introduced = values[1] == 'done';
       dataSaver = values[2] == 'on';
       autoplay = values[3] != 'off';
+      language = const ["en", "fr"].contains(values[4]) ? values[4]! : "system";
       notifyListeners();
     } catch (_) {
       // The app can open even when device storage is unavailable.
     }
+  }
+
+  void chooseLanguage(String value) {
+    if (!const ['system', 'en', 'fr'].contains(value) || value == language)
+      return;
+    language = value;
+    _save(_languageKey, value);
   }
 
   void chooseTheme(ThemeMode value) {
