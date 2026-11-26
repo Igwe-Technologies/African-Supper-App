@@ -19,7 +19,7 @@ admin.site.register(GiftReceipt, ReadOnlyAdmin)
 
 @admin.register(Gift)
 class GiftAdmin(admin.ModelAdmin):
-    list_display = ("name", "price", "currency", "is_active")
+    list_display = ("name", "coin_cost", "price", "currency", "is_active")
 
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)

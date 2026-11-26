@@ -57,3 +57,13 @@ Use the same API base URL across upgrades to preserve session storage scope.
 CI runs Dart formatting, Flutter analysis, client/widget tests a release web compilation and an Android debug APK build. The downloadable CI artifacts have no server URL and are not deployments. The Android artifact is debug-signed for verification, not a store release. Backend contract tests cover privacy-masked identities, group member access and permission/capability flags. Native device behavior, file sharing, real OTP delivery, production WebSockets/proxies and accessibility still need staging/device verification. Native iOS signing and App Store/Play Store publication are not performed.
 
 See [Echo deployment and acceptance checks](../docs/echo-release.md) for the production rollout.
+
+## Language, birthdays and testing
+
+Go to **You → Language** to use English, French or the phone language. The choice is stored per device. Core navigation, Community, chat controls and the new screens have French labels. Older screens and server error messages fall back to English.
+
+Long-press a text message in direct or group chat to translate it locally with Google ML Kit. The first use downloads model files over Wi-Fi by default. The text itself stays on the device and the original remains visible. The native translation bridge is available on Android and iOS. For iOS, the generated native project needs the minimum target and architecture settings in the plugin setup guide. Physical devices are required to verify the first model download and actual translations.
+
+**You → Birthday** stores only a month and day. Echo can greet the user in their private inbox. Group sharing is off by default. Enabling it shares the occasion with accepted members of current and future groups on the birthday, subject to blocks and group permissions. A group’s **Birthdays** menu offers templates that @mention the recipient. The birthday day uses Freetown time. February 29 birthdays use February 28 in non-leap years.
+
+A birthday gift shows the coin tier and exact currency price before confirmation. The purchase is debited from the sender’s Echo Wallet, and the recipient, platform and creator pool receive the 70/20/10 split atomically. The client persists the request ID before charging and retains it when a response is lost.

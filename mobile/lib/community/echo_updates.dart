@@ -46,7 +46,7 @@ class EchoUpdates {
 
   Future<void> _connect() async {
     if (_closed || _ids.isEmpty || !api.signedIn || _socket != null) return;
-    final socket = WebSocketChannel.connect(api.socketAddress('notifications'));
+    final socket = api.openSocket('notifications');
     _socket = socket;
     void disconnect() {
       if (_socket == socket) _disconnect();

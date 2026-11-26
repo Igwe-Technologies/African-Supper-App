@@ -25,6 +25,18 @@ class EchoSocketTests(TransactionTestCase):
     def set_visibility(self, visibility):
         Post.objects.filter(pk=self.echo.pk).update(audience=visibility)
 
+    async def test_native_bearer_and_malformed_header(self):
+        token = await self.access()
+        native = WebsocketCommunicator(
+            application, "/ws/notifications/", headers=[(b"authorization", f"Bearer {token}".encode())]
+        )
+        self.assertTrue((await native.connect())[0])
+        await native.disconnect()
+        malformed = WebsocketCommunicator(
+            application, f"/ws/notifications/?token={token}", headers=[(b"authorization", b"Basic unknown")]
+        )
+        self.assertFalse((await malformed.connect())[0])
+
     async def test_watch_and_notifications_respect_current_audience(self):
         token = await self.access()
         socket = WebsocketCommunicator(application, f"/ws/notifications/?token={token}")

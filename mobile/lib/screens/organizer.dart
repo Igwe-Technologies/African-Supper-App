@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../api.dart';
+import '../language.dart';
 import '../ui.dart';
 import 'chat.dart';
 import 'community.dart' show PostDetailPage;
@@ -69,8 +70,7 @@ class _InboxBellState extends State<InboxBell> with WidgetsBindingObserver {
   Future<void> connect() async {
     if (socket != null || !active || !api.signedIn) return;
     try {
-      final channel =
-          WebSocketChannel.connect(api.socketAddress('notifications'));
+      final channel = api.openSocket('notifications');
       socket = channel;
       socketEvents = channel.stream.listen((_) => sync(), onError: (_) {
         if (socket == channel) disconnect();
@@ -276,6 +276,8 @@ class _InboxState extends State<NotificationsPage> {
         'chat' => Icons.chat_bubble_outline,
         'group_chat' => Icons.groups_outlined,
         'reminder' => Icons.alarm_outlined,
+        'birthday' || 'group_birthday' => Icons.cake_outlined,
+        'birthday_gift' => Icons.redeem_outlined,
         'story_reaction' => Icons.favorite_outline,
         'repost' || 'repost_milestone' => Icons.repeat_rounded,
         'order' ||
@@ -345,7 +347,7 @@ class _InboxState extends State<NotificationsPage> {
                                       person: obj(item['actor_profile']),
                                       size: 38)
                                   : Icon(iconFor(item))),
-                          title: Text('${item['text']}',
+                          title: Text(tr(c, '${item['text']}'),
                               style: TextStyle(
                                   fontWeight: unread
                                       ? FontWeight.w600

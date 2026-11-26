@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../language.dart';
 
 import '../ui.dart';
 
@@ -132,7 +133,7 @@ class _EchoIntroductionState extends State<EchoIntroduction> {
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleLarge)),
                   TextButton(
-                      onPressed: widget.finish, child: const Text('Skip')),
+                      onPressed: widget.finish, child: const EchoLabel('Skip')),
                 ]),
                 const SizedBox(height: EchoSpace.xxl),
                 AnimatedSwitcher(
@@ -180,7 +181,7 @@ class _EchoIntroductionState extends State<EchoIntroduction> {
                 if (page > 0)
                   TextButton(
                       onPressed: () => setState(() => page--),
-                      child: const Text('Back')),
+                      child: const EchoLabel('Back')),
               ],
             )),
       ))),

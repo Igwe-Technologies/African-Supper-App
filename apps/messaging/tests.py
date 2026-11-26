@@ -354,6 +354,25 @@ class AttachmentEndpointTests(MessagingTestCase):
         self.assertEqual(response.data["attachment"]["width"], 10)
         self.assertEqual(response.data["attachment"]["height"], 10)
 
+    def test_blocked_chat_cannot_download_old_photo_or_thumbnail(self):
+        image = SimpleUploadedFile("photo.png", _png_bytes().read(), content_type="image/png")
+        message = self.client.post(
+            reverse("messaging:message-attachment-upload", args=[self.conv.id]),
+            {"message_type": "image", "file": image},
+            format="multipart",
+        ).data
+        url = message["attachment"]["file_url"]
+        thumbnail = message["attachment"]["thumbnail_url"]
+        self.client.force_authenticate(self.u2)
+        before = self.client.get(url)
+        self.assertEqual(before.status_code, 200)
+        self.assertTrue(b"".join(before.streaming_content))
+        from apps.profiles.models import BlockedUser
+
+        BlockedUser.objects.create(blocker=self.u1, blocked=self.u2)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.get(thumbnail).status_code, 404)
+
     def test_upload_rejects_disallowed_content_type(self):
         bad_file = SimpleUploadedFile(
             "virus.exe", b"not-really-an-image", content_type="application/x-msdownload"

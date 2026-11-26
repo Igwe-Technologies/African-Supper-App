@@ -28,6 +28,7 @@ class ExportDataView(APIView):
         # Explicit allowlist; never include hashes, OTPs, tokens or other users' address books.
         from apps.contacts.models import Contact
         from apps.messaging.models import Message
+        from apps.notifications.models import BirthdayPreference
         from apps.social.models import Post
 
         resources = {
@@ -35,6 +36,10 @@ class ExportDataView(APIView):
             "sent_messages": (
                 Message.objects.filter(sender=request.user, is_deleted=False),
                 ["id", "conversation_id", "body", "created_at"],
+            ),
+            "birthday": (
+                BirthdayPreference.objects.filter(user=request.user),
+                ["month", "day", "remind_me", "share_in_groups"],
             ),
             "contacts": (
                 Contact.objects.filter(owner=request.user),

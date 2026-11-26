@@ -4,6 +4,7 @@ from pathlib import PurePosixPath
 from tempfile import SpooledTemporaryFile
 
 from django.core.files import File
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
@@ -98,7 +99,8 @@ def forward_to_person(request, original, recipient):
 
 def notify_group_members(message):
     recipients = list(
-        message.group.memberships.filter(accepted=True, muted=False, user__is_active=True)
+        message.group.memberships.filter(accepted=True, user__is_active=True)
+        .filter(Q(muted=False) | Q(user_id=message.birthday_for_id))
         .exclude(user_id=message.author_id)
         .exclude(user_id__in=blocked_ids(message.author))
         .values_list("user_id", flat=True)
@@ -106,10 +108,14 @@ def notify_group_members(message):
     Notification.objects.bulk_create(
         Notification(
             user_id=recipient,
-            kind="group_chat",
+            kind="mention" if recipient == message.birthday_for_id else "group_chat",
             target_type="group_message",
             target_id=message.pk,
-            text="You have a new group message.",
+            text=(
+                "You were mentioned in a birthday wish."
+                if recipient == message.birthday_for_id
+                else "You have a new group message."
+            ),
         )
         for recipient in recipients
     )

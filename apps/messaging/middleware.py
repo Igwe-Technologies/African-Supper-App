@@ -1,15 +1,7 @@
-"""ASGI middleware that authenticates WebSocket connections using the
-same JWT access tokens issued by apps.authentication over REST.
+"""Authenticate WebSocket handshakes with the existing revocable sessions.
 
-Browsers/Flutter web can't set custom headers on a WebSocket handshake
-easily, so the token is passed as a query string parameter:
-`wss://.../ws/messaging/?token=<access_token>`. This mirrors the common
-pattern used by Django Channels + SimpleJWT integrations (there is no
-official simplejwt Channels support, so this is a small first-party
-adapter) - see /docs/security.md for the rationale on why query-string
-tokens are acceptable here (short-lived access tokens, wss:// only in
-production, and the token is never logged since ASGI access logs are
-disabled for the ws:// path in daphne's default config).
+Native clients send an Authorization header. Browsers and older builds retain
+the query token fallback until their connection protocol can be upgraded.
 """
 
 from __future__ import annotations
@@ -34,8 +26,13 @@ def _get_user_from_token(token: str):
 
 class JWTAuthMiddleware(BaseMiddleware):
     async def __call__(self, scope, receive, send):
-        query_string = scope.get("query_string", b"").decode()
-        token = parse_qs(query_string).get("token", [None])[0]
+        header = dict(scope.get("headers", ())).get(b"authorization")
+        if header is not None:
+            parts = header.decode("ascii", errors="replace").split()
+            token = parts[1] if len(parts) == 2 and parts[0].lower() == "bearer" else None
+        else:
+            query_string = scope.get("query_string", b"").decode("ascii", errors="replace")
+            token = parse_qs(query_string).get("token", [None])[0]
         scope["access_token"] = token
         scope["user"] = await _get_user_from_token(token) if token else AnonymousUser()
         return await super().__call__(scope, receive, send)

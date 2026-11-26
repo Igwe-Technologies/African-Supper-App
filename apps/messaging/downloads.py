@@ -7,7 +7,7 @@ from rest_framework.views import APIView
 
 from .history import visible_messages
 from .models import Attachment, Message
-from .permissions import ensure_conversation_participant
+from .permissions import conversation_is_blocked, ensure_conversation_participant
 
 
 class AttachmentDownloadView(APIView):
@@ -18,7 +18,8 @@ class AttachmentDownloadView(APIView):
         message = attachment.message
         ensure_conversation_participant(message.conversation, request.user.id)
         if (
-            message.is_deleted
+            conversation_is_blocked(message.conversation)
+            or message.is_deleted
             or not visible_messages(Message.objects.filter(pk=message.pk), request.user.id).exists()
         ):
             raise NotFound()

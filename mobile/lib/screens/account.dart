@@ -5,6 +5,8 @@ import 'package:file_selector/file_selector.dart';
 import 'package:mime/mime.dart';
 import '../api.dart';
 import '../experience.dart';
+import '../language.dart';
+import 'birthdays.dart';
 import '../ui.dart';
 import 'chat.dart';
 import 'people.dart';
@@ -56,8 +58,9 @@ class _AccountState extends State<AccountPage> {
         horizontalTitleGap: EchoSpace.sm,
         leading: Icon(icon,
             size: 20, color: Theme.of(context).colorScheme.secondary),
-        title: Text(title, style: Theme.of(context).textTheme.bodyMedium),
-        subtitle: detail == null ? null : Text(detail),
+        title: Text(tr(context, title),
+            style: Theme.of(context).textTheme.bodyMedium),
+        subtitle: detail == null ? null : Text(tr(context, detail)),
         trailing: const Icon(Icons.chevron_right, size: 18),
         onTap: () => go(context, page),
       );
@@ -68,8 +71,8 @@ class _AccountState extends State<AccountPage> {
           padding: const EdgeInsets.fromLTRB(8, 12, 8, 4),
           child: Semantics(
               header: true,
-              child:
-                  Text(title, style: Theme.of(context).textTheme.titleSmall)),
+              child: Text(tr(context, title),
+                  style: Theme.of(context).textTheme.titleSmall)),
         ),
         for (var i = 0; i < children.length; i++) ...[
           if (i > 0) const Divider(height: 1, indent: 40, endIndent: 8),
@@ -129,7 +132,7 @@ class _AccountState extends State<AccountPage> {
                           TextButton(
                               onPressed: () =>
                                   go(c, PersonPage(api: api, id: api.userId)),
-                              child: const Text('View profile')),
+                              child: const EchoLabel('View profile')),
                         TextButton.icon(
                           icon: const Icon(Icons.edit_outlined, size: 17),
                           onPressed: () async {
@@ -137,7 +140,7 @@ class _AccountState extends State<AccountPage> {
                                 c, ProfileEditor(api: api, profile: viewer));
                             if (mounted) await load();
                           },
-                          label: const Text('Edit profile'),
+                          label: const EchoLabel('Edit profile'),
                         ),
                       ]),
                     ]),
@@ -145,7 +148,8 @@ class _AccountState extends State<AccountPage> {
             )
           else if (error != null) ...[
             Note(error!, tone: NoteTone.error),
-            TextButton(onPressed: load, child: const Text('Retry profile')),
+            TextButton(
+                onPressed: load, child: const EchoLabel('Retry profile')),
           ] else
             const LinearProgressIndicator(semanticsLabel: 'Loading profile'),
           Padding(
@@ -156,19 +160,19 @@ class _AccountState extends State<AccountPage> {
                     icon: const Icon(Icons.bookmark_outline, size: 18),
                     onPressed: () =>
                         go(c, EchoSearchPage(api: api, saved: true)),
-                    label: const Text('Saved Echoes')),
+                    label: const EchoLabel('Saved Echoes')),
               TextButton.icon(
                   icon: const Icon(Icons.receipt_long, size: 18),
                   onPressed: () => go(c, OrdersPage(api: api)),
-                  label: const Text('Orders')),
+                  label: const EchoLabel('Orders')),
               TextButton.icon(
                   icon: const Icon(Icons.business_outlined, size: 18),
                   onPressed: () => go(c, BusinessesPage(api: api)),
-                  label: const Text('Businesses')),
+                  label: const EchoLabel('Businesses')),
               TextButton.icon(
                   icon: const Icon(Icons.download_outlined, size: 18),
                   onPressed: () => go(c, DownloadedAttachmentsPage(api: api)),
-                  label: const Text('Downloads')),
+                  label: const EchoLabel('Downloads')),
             ]),
           ),
           section(c, 'Account and security', [
@@ -180,6 +184,10 @@ class _AccountState extends State<AccountPage> {
             link(Icons.family_restroom, 'Family safety', FamilyPage(api: api)),
           ]),
           section(c, 'Preferences', [
+            if (widget.experience case final experience?)
+              link(Icons.language, 'Language',
+                  LanguagePage(experience: experience)),
+            link(Icons.cake_outlined, 'Birthday', BirthdaySettings(api: api)),
             if (widget.experience != null)
               link(Icons.palette_outlined, 'Appearance',
                   AppearancePage(experience: widget.experience!)),
@@ -240,7 +248,7 @@ class _AccountState extends State<AccountPage> {
             style: OutlinedButton.styleFrom(
                 foregroundColor: theme.colorScheme.error),
             icon: const Icon(Icons.logout),
-            label: const Text('Sign out'),
+            label: const EchoLabel('Sign out'),
             onPressed: () async {
               if (!await confirm(c, 'Sign out of Echo?',
                   'You can sign in again on this device.')) return;
@@ -361,7 +369,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(dialog, false),
-                child: const Text('Cancel')),
+                child: const EchoLabel('Cancel')),
             FilledButton(
                 onPressed: () => Navigator.pop(dialog, true),
                 child: const Text('Save picture')),
@@ -897,7 +905,7 @@ class _ExportState extends State<ExportPage> {
               DropdownMenuItem(value: 'posts', child: Text('Your Echoes')),
               DropdownMenuItem(
                   value: 'sent_messages', child: Text('Sent message text')),
-              DropdownMenuItem(value: 'contacts', child: Text('Contacts'))
+              DropdownMenuItem(value: 'contacts', child: EchoLabel('Contacts'))
             ],
             onChanged: busy
                 ? null
@@ -1045,7 +1053,7 @@ class _LinkedIdentityState extends State<LinkedIdentityPage> {
             'Use your own phone number and email. No OTP is sent yet, so newly linked details are unverified. Sign in with either linked detail and your existing password. Accounts cannot be merged here.'),
         if (error != null) ...[
           Note(error!),
-          TextButton(onPressed: load, child: const Text('Retry'))
+          TextButton(onPressed: load, child: const EchoLabel('Retry'))
         ],
         if (identity == null && error == null)
           const Center(child: CircularProgressIndicator()),
@@ -1071,4 +1079,37 @@ class _LinkedIdentityState extends State<LinkedIdentityPage> {
               'To be found by your number, enable “Find me by phone number” in Privacy settings. Your phone number and email are not added to username search results.'),
         ],
       ]));
+}
+
+class LanguagePage extends StatelessWidget {
+  const LanguagePage({super.key, required this.experience});
+  final EchoExperience experience;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: experience,
+        builder: (context, _) => Frame(
+          title: tr(context, 'Language'),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              const EchoLabel(
+                  'Your choice is saved on this device. Some older screens and server messages are still in English.'),
+              for (final option in const {
+                'system': 'Follow phone language',
+                'en': 'English',
+                'fr': 'Français',
+              }.entries)
+                RadioListTile<String>(
+                  title: EchoLabel(option.value),
+                  value: option.key,
+                  groupValue: experience.language,
+                  onChanged: (value) {
+                    if (value != null) experience.chooseLanguage(value);
+                  },
+                ),
+            ],
+          ),
+        ),
+      );
 }

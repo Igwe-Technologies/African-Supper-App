@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 
 import '../api.dart';
+import '../language.dart';
 import '../ui.dart';
 import 'clip.dart';
 
@@ -593,7 +594,7 @@ class _ContactSelectionState extends State<ContactSelection> {
         fab: widget.multiple
             ? FloatingActionButton.extended(
                 onPressed: () => Navigator.pop(context, selected),
-                label: const Text('Done'),
+                label: const EchoLabel('Done'),
                 icon: const Icon(Icons.check),
               )
             : null,
