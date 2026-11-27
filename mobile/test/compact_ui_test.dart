@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -92,6 +94,44 @@ void main() {
     expect(find.byTooltip('ReEcho'), findsNothing);
     expect(find.byTooltip('Share'), findsNothing);
     expect(find.byTooltip('Save'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    api.dispose();
+  });
+
+  testWidgets(
+      'Community tabs remain readable and reachable in large French text',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = SankofaApi(
+      baseUrl: 'https://echo.test/api/v1/',
+      client: MockClient((_) async => http.Response('{"results":[]}', 200)),
+    );
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      locale: const Locale('fr'),
+      supportedLocales: const [Locale('en'), Locale('fr')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: const TextScaler.linear(1.8)),
+        child: child!,
+      ),
+      home: Scaffold(body: CommunityPage(api: api)),
+    ));
+    await tester.pumpAndSettle();
+    final following =
+        tester.renderObject<RenderParagraph>(find.text('Abonnements'));
+    expect(following.didExceedMaxLines, isFalse);
+    final tabs = find.byType(SingleChildScrollView).first;
+    await tester.drag(tabs, const Offset(-480, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Statuts'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ajouter au statut'), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     api.dispose();
   });
