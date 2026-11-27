@@ -273,9 +273,6 @@ class _HomeState extends State<HomePage> {
             },
             child: Scaffold(
                 appBar: AppBar(
-                    backgroundColor: tab == 0 || tab == 1 || tab == 3
-                        ? AppTheme.warmCanvas(c)
-                        : null,
                     title: Row(children: [
                       const EchoLogo(size: 34),
                       const SizedBox(width: EchoSpace.sm),
@@ -335,6 +332,8 @@ class _HomeState extends State<HomePage> {
                     ? null
                     : NavigationBar(
                         height: 64,
+                        animationDuration:
+                            EchoMotion.duration(c, EchoMotion.quick),
                         labelBehavior: MediaQuery.textScalerOf(c).scale(12) > 17
                             ? NavigationDestinationLabelBehavior
                                 .onlyShowSelected

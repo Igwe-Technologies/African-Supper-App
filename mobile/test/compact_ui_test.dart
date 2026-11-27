@@ -4,8 +4,12 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sankofa_connect/api.dart';
 import 'package:sankofa_connect/main.dart';
+import 'package:sankofa_connect/screens/account.dart';
 import 'package:sankofa_connect/screens/chat.dart';
 import 'package:sankofa_connect/screens/community.dart';
+import 'package:sankofa_connect/screens/family.dart';
+import 'package:sankofa_connect/screens/people.dart';
+import 'package:sankofa_connect/screens/wallet.dart';
 import 'package:sankofa_connect/ui.dart';
 
 void main() {
@@ -88,6 +92,83 @@ void main() {
     expect(find.byTooltip('ReEcho'), findsNothing);
     expect(find.byTooltip('Share'), findsNothing);
     expect(find.byTooltip('Save'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    api.dispose();
+  });
+
+  testWidgets('Chats searches the loaded list and opens the existing New chat',
+      (tester) async {
+    final api = SankofaApi(
+      baseUrl: 'https://echo.test/api/v1/',
+      client: MockClient((request) async => http.Response(
+          request.url.path.endsWith('/conversations/')
+              ? '{"results":[{"id":"first","unread_count":1,"other_participant":{"display_name":"Aminata"}},{"id":"second","unread_count":0,"other_participant":{"display_name":"Mohamed"}}]}'
+              : '{"results":[]}',
+          200)),
+    );
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: Scaffold(body: ChatsPage(api: api)),
+    ));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Mohamed');
+    await tester.pumpAndSettle();
+    expect(find.text('Aminata'), findsNothing);
+    expect(find.text('Mohamed'), findsNWidgets(2));
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.tap(find.text('Unread'));
+    await tester.pumpAndSettle();
+    expect(find.text('Aminata'), findsOneWidget);
+    expect(find.text('Mohamed'), findsNothing);
+    await tester.tap(find.text('New chat'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PeoplePage), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    api.dispose();
+  });
+
+  testWidgets(
+      'You puts Family Link and Wallet first and keeps one download route',
+      (tester) async {
+    final api = SankofaApi(
+      baseUrl: 'https://echo.test/api/v1/',
+      client: MockClient((request) async => http.Response(
+          request.url.path.endsWith('/profiles/me/')
+              ? '{"display_name":"Aminata","username":"aminata"}'
+              : '{"results":[]}',
+          200)),
+    )..me = {'id': 'viewer'};
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: Scaffold(body: AccountPage(api: api)),
+    ));
+    await tester.pumpAndSettle();
+    final family = find.text('Family Link');
+    final wallet = find.text('Wallet');
+    final security = find.text('Account and security');
+    expect(
+        tester.getTopLeft(family).dy, lessThan(tester.getTopLeft(wallet).dy));
+    expect(
+        tester.getTopLeft(wallet).dy, lessThan(tester.getTopLeft(security).dy));
+    expect(find.text('Downloads'), findsNothing);
+    await tester.tap(family);
+    await tester.pumpAndSettle();
+    expect(find.byType(FamilyPage), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(wallet);
+    await tester.pumpAndSettle();
+    expect(find.byType(WalletPage), findsOneWidget);
+    expect(find.text('Send money'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    final downloads = find.text('Chat downloads');
+    await tester.scrollUntilVisible(downloads, 180);
+    expect(downloads, findsOneWidget);
+    await tester.tap(downloads);
+    await tester.pumpAndSettle();
+    expect(find.byType(DownloadedAttachmentsPage), findsOneWidget);
+    expect(find.text('No downloads yet'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     api.dispose();
   });

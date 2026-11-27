@@ -238,47 +238,66 @@ class _PersonState extends State<PersonPage> {
               child: error == null
                   ? const CircularProgressIndicator()
                   : TextButton(onPressed: load, child: Text(error!)))
-          : ListView(padding: const EdgeInsets.all(24), children: [
+          : ListView(padding: const EdgeInsets.all(EchoSpace.md), children: [
               Card(
                 color: Theme.of(c).colorScheme.secondaryContainer,
                 child: Padding(
-                    padding: const EdgeInsets.all(EchoSpace.xl),
-                    child: Column(children: [
-                      PhotoAvatar(api: widget.api, person: person!, size: 76),
-                      const SizedBox(height: EchoSpace.md),
-                      Text(personName(person!),
-                          textAlign: TextAlign.center,
-                          style: Theme.of(c).textTheme.headlineSmall),
-                      Text('@${person!['username']}',
-                          textAlign: TextAlign.center),
-                      if (person!['bio'] case final String bio)
-                        if (bio.isNotEmpty)
-                          Padding(
-                              padding: const EdgeInsets.only(top: EchoSpace.sm),
-                              child: Text(bio, textAlign: TextAlign.center)),
-                      if (person!['location_text'] case final String location)
-                        if (location.isNotEmpty) Text(location),
-                      if (person!['counts'] is Map)
-                        Padding(
-                            padding: const EdgeInsets.only(top: EchoSpace.md),
-                            child: Wrap(
-                                spacing: EchoSpace.lg,
-                                runSpacing: EchoSpace.sm,
-                                alignment: WrapAlignment.center,
-                                children: [
-                                  for (final (key, label) in [
-                                    ('echoes', 'Echoes'),
-                                    ('followers', 'Followers'),
-                                    ('following', 'Following')
-                                  ])
-                                    Text(
-                                        '${obj(person!['counts'])[key]} $label',
-                                        style:
-                                            Theme.of(c).textTheme.labelLarge),
-                                ])),
-                    ])),
+                    padding: const EdgeInsets.all(EchoSpace.lg),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(children: [
+                            PhotoAvatar(
+                                api: widget.api, person: person!, size: 56),
+                            const SizedBox(width: EchoSpace.md),
+                            Expanded(
+                                child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(personName(person!),
+                                    style: Theme.of(c)
+                                        .textTheme
+                                        .titleLarge
+                                        ?.copyWith(
+                                          color: Theme.of(c)
+                                              .colorScheme
+                                              .onSecondaryContainer,
+                                        )),
+                                Text('@${person!['username']}'),
+                              ],
+                            )),
+                          ]),
+                          if (person!['bio'] case final String bio)
+                            if (bio.isNotEmpty)
+                              Padding(
+                                  padding:
+                                      const EdgeInsets.only(top: EchoSpace.sm),
+                                  child: Text(bio)),
+                          if (person!['location_text']
+                              case final String location)
+                            if (location.isNotEmpty) Text(location),
+                          if (person!['counts'] is Map)
+                            Padding(
+                                padding:
+                                    const EdgeInsets.only(top: EchoSpace.md),
+                                child: Wrap(
+                                    spacing: EchoSpace.lg,
+                                    runSpacing: EchoSpace.sm,
+                                    children: [
+                                      for (final (key, label) in [
+                                        ('echoes', 'Echoes'),
+                                        ('followers', 'Followers'),
+                                        ('following', 'Following')
+                                      ])
+                                        Text(
+                                            '${obj(person!['counts'])[key]} $label',
+                                            style: Theme.of(c)
+                                                .textTheme
+                                                .labelLarge),
+                                    ])),
+                        ])),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: EchoSpace.md),
               FilledButton.icon(
                   onPressed: person!['can_message'] == true
                       ? () => startChat(c, widget.api, person!)

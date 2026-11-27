@@ -30,10 +30,16 @@ class DraftAttachment {
   String? uploaded;
 }
 
+enum EchoComposerMedia { photos, video }
+
 Future<bool> composeCommunity(BuildContext context, SankofaApi api,
-        {Json? item, required bool story}) async =>
+        {Json? item,
+        required bool story,
+        EchoComposerMedia? initialMedia}) async =>
     await go<bool>(
-        context, CommunityComposer(api: api, item: item, story: story)) ??
+        context,
+        CommunityComposer(
+            api: api, item: item, story: story, initialMedia: initialMedia)) ??
     false;
 
 class CommunityComposer extends StatefulWidget {
@@ -42,10 +48,12 @@ class CommunityComposer extends StatefulWidget {
       required this.api,
       required this.story,
       this.item,
-      this.draft});
+      this.draft,
+      this.initialMedia});
   final SankofaApi api;
   final bool story;
   final Json? item, draft;
+  final EchoComposerMedia? initialMedia;
 
   @override
   State<CommunityComposer> createState() => _ComposerState();
@@ -100,6 +108,21 @@ class _ComposerState extends State<CommunityComposer> {
   String? error;
   String progress = '';
   double? uploadProgress;
+
+  @override
+  void initState() {
+    super.initState();
+    final media = widget.initialMedia;
+    if (media == null || widget.item != null || widget.draft != null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || choosing || ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      choose(media == EchoComposerMedia.photos
+          ? 'photo_gallery'
+          : 'video_gallery');
+    });
+  }
 
   @override
   void dispose() {

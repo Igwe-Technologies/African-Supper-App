@@ -292,7 +292,7 @@ class _LoginState extends State<LoginPage> {
                                     EchoSpace.sheetRadius),
                               ),
                               child: Column(children: [
-                                const EchoLogo(size: 138, wordmark: true),
+                                const EchoLogo(size: 118, wordmark: true),
                                 Padding(
                                   padding: const EdgeInsets.fromLTRB(
                                       EchoSpace.lg,
@@ -337,7 +337,12 @@ class _LoginState extends State<LoginPage> {
                                             ? 'Enter your code'
                                             : 'Sign in with a code')
                                         : 'Welcome back',
-                                style: Theme.of(c).textTheme.headlineSmall),
+                                style: Theme.of(c)
+                                    .textTheme
+                                    .headlineSmall
+                                    ?.copyWith(
+                                        color:
+                                            Theme.of(c).colorScheme.primary)),
                             const SizedBox(height: 20),
                             TextField(
                                 controller: phone,

@@ -107,8 +107,6 @@ void main() {
     await settle();
     expect(find.textContaining('Small businesses, big ideas.'), findsOneWidget);
     await capture('04-community');
-    await tester.tap(find.byTooltip('Create an Echo or status'));
-    await settle();
     await tester.tap(find.text('Create an Echo'));
     await settle();
     await tester.enterText(

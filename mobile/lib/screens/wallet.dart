@@ -96,7 +96,11 @@ class _WalletState extends State<WalletPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('Wallet overview',
-                          style: Theme.of(c).textTheme.titleLarge),
+                          style: Theme.of(c).textTheme.titleLarge?.copyWith(
+                                color: Theme.of(c)
+                                    .colorScheme
+                                    .onSecondaryContainer,
+                              )),
                       const SizedBox(height: EchoSpace.sm),
                       Text(capabilities['transfers_enabled'] == true
                           ? 'Transfers require verified, unfrozen wallets in enabled markets.'
@@ -130,14 +134,17 @@ class _WalletState extends State<WalletPage> {
           hint: 'Wallets must be provisioned and verified before use.',
           tile: (w, _) => Card(
               child: Padding(
-                  padding: const EdgeInsets.all(24),
+                  padding: const EdgeInsets.all(EchoSpace.lg),
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(widget.api.currency(w['currency']),
                             style: Theme.of(c).textTheme.titleMedium),
                         Text('${w['balance']}',
-                            style: Theme.of(c).textTheme.displaySmall),
+                            style:
+                                Theme.of(c).textTheme.headlineLarge?.copyWith(
+                                      color: Theme.of(c).colorScheme.primary,
+                                    )),
                         Chip(
                             label: Text(w['is_frozen'] == true
                                 ? 'Frozen'

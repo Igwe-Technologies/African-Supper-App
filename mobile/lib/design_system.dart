@@ -44,39 +44,42 @@ class EchoFeedback extends ThemeExtension<EchoFeedback> {
 }
 
 abstract final class AppTheme {
+  static const _ivory = Color(0xfffffbf5);
   static final light = _build(Brightness.light);
   static final dark = _build(Brightness.dark);
 
   static Color warmCanvas(BuildContext context) =>
       Theme.of(context).scaffoldBackgroundColor;
 
-  static Color warmPanel(BuildContext context) {
-    final theme = Theme.of(context);
-    return theme.brightness == Brightness.dark
-        ? theme.colorScheme.surfaceContainerLow
-        : const Color(0xfffffbf5);
-  }
+  static Color warmPanel(BuildContext context) =>
+      Theme.of(context).colorScheme.surface;
 
   static ThemeData _build(Brightness brightness) {
     final dark = brightness == Brightness.dark;
+    final canvas =
+        dark ? const Color(0xff141b17) : const Color(EchoPalette.background);
     final scheme = ColorScheme.fromSeed(
       brightness: brightness,
       seedColor: const Color(EchoPalette.secondary),
-      primary: dark ? const Color(0xffffaf87) : const Color(0xffa63d17),
-      onPrimary: dark ? const Color(0xff381505) : Colors.white,
+      primary: dark ? const Color(0xffa6e5c7) : const Color(0xff126345),
+      onPrimary: dark ? const Color(0xff0a3021) : Colors.white,
       primaryContainer:
-          dark ? const Color(0xff653320) : const Color(0xffffe2d3),
+          dark ? const Color(0xff244a38) : const Color(0xffd3ebdd),
       onPrimaryContainer:
-          dark ? const Color(0xffffdacc) : const Color(0xff60240b),
+          dark ? const Color(0xffd2f7e3) : const Color(0xff0a402c),
       secondary: dark ? const Color(0xff8cdbb9) : const Color(0xff126345),
       onSecondary: dark ? const Color(0xff092b1d) : Colors.white,
       secondaryContainer:
           dark ? const Color(0xff224638) : const Color(0xffdfefe6),
       onSecondaryContainer:
           dark ? const Color(0xffc7f3db) : const Color(0xff124632),
-      tertiary: dark ? const Color(0xfff2c46e) : const Color(0xff7b5009),
-      surface:
-          dark ? const Color(0xff1b211e) : const Color(EchoPalette.surface),
+      tertiary: dark ? const Color(0xffffaf87) : const Color(0xffa63d17),
+      onTertiary: dark ? const Color(0xff381505) : Colors.white,
+      tertiaryContainer:
+          dark ? const Color(0xff653320) : const Color(0xffffe2d3),
+      onTertiaryContainer:
+          dark ? const Color(0xffffdacc) : const Color(0xff60240b),
+      surface: dark ? const Color(0xff1b211e) : _ivory,
       surfaceContainerLow:
           dark ? const Color(0xff202823) : const Color(0xfff8f4ee),
       surfaceContainerHighest:
@@ -97,8 +100,8 @@ abstract final class AppTheme {
           fontWeight: FontWeight.w800, height: 1.12, letterSpacing: -.8),
       headlineMedium: text.headlineMedium?.copyWith(
           fontWeight: FontWeight.w700, height: 1.16, letterSpacing: -.6),
-      headlineSmall: text.headlineSmall
-          ?.copyWith(fontWeight: FontWeight.w700, height: 1.22),
+      headlineSmall: text.headlineSmall?.copyWith(
+          fontWeight: FontWeight.w800, height: 1.2, letterSpacing: -.4),
       titleLarge: text.titleLarge?.copyWith(
           fontWeight: FontWeight.w700, height: 1.23, letterSpacing: -.3),
       titleMedium:
@@ -111,8 +114,8 @@ abstract final class AppTheme {
       labelMedium: text.labelMedium?.copyWith(fontWeight: FontWeight.w600),
     );
     final fieldShape = BorderRadius.circular(EchoSpace.radius);
-    final controlShape = RoundedRectangleBorder(borderRadius: fieldShape);
-    final min = const Size(0, EchoSpace.touch);
+    const controlShape = StadiumBorder();
+    const min = Size(0, EchoSpace.touch);
     return base.copyWith(
       extensions: [
         EchoFeedback(
@@ -120,24 +123,34 @@ abstract final class AppTheme {
           warning: dark ? const Color(0xfff5ca81) : const Color(0xff815208),
         ),
       ],
-      scaffoldBackgroundColor:
-          dark ? const Color(0xff141b17) : const Color(EchoPalette.background),
+      scaffoldBackgroundColor: canvas,
       textTheme: typography,
       iconTheme:
           IconThemeData(size: EchoSpace.icon, color: scheme.onSurfaceVariant),
       appBarTheme: AppBarTheme(
         toolbarHeight: 54,
-        backgroundColor: scheme.surface,
+        backgroundColor: canvas,
         foregroundColor: scheme.onSurface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
-        titleTextStyle: typography.titleLarge?.copyWith(fontSize: 20),
+        titleTextStyle: typography.titleLarge?.copyWith(
+          color: scheme.primary,
+          fontSize: 22,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -.45,
+        ),
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: scheme.primary,
         foregroundColor: scheme.onPrimary,
-        elevation: 1,
+        elevation: 0,
+        focusElevation: 0,
+        hoverElevation: 0,
+        highlightElevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(EchoSpace.panelRadius),
+        ),
       ),
       textButtonTheme: TextButtonThemeData(
           style: TextButton.styleFrom(
@@ -170,22 +183,74 @@ abstract final class AppTheme {
               top: Radius.circular(EchoSpace.sheetRadius)),
         ),
       ),
+      chipTheme: ChipThemeData(
+        backgroundColor: scheme.surface,
+        selectedColor: scheme.secondaryContainer,
+        checkmarkColor: scheme.onSecondaryContainer,
+        labelStyle: typography.labelLarge?.copyWith(color: scheme.onSurface),
+        side: BorderSide(color: scheme.outline),
+        shape: const StadiumBorder(),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: SegmentedButton.styleFrom(
+          selectedBackgroundColor: scheme.primary,
+          selectedForegroundColor: scheme.onPrimary,
+          foregroundColor: scheme.onSurface,
+          backgroundColor: scheme.surface,
+          textStyle: typography.labelLarge,
+          side: BorderSide(color: scheme.outline),
+          shape: controlShape,
+        ),
+      ),
+      badgeTheme: BadgeThemeData(
+        backgroundColor: scheme.tertiary,
+        textColor: scheme.onTertiary,
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: scheme.primary,
+        linearTrackColor: scheme.secondaryContainer,
+      ),
+      listTileTheme: const ListTileThemeData(
+        horizontalTitleGap: EchoSpace.md,
+        minVerticalPadding: EchoSpace.xs,
+      ),
       dialogTheme: DialogTheme(
         shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(EchoSpace.panelRadius)),
+            borderRadius: BorderRadius.circular(EchoSpace.sheetRadius)),
         backgroundColor: scheme.surface,
+        surfaceTintColor: Colors.transparent,
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: scheme.surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(EchoSpace.radius),
+        ),
       ),
       snackBarTheme:
           const SnackBarThemeData(behavior: SnackBarBehavior.floating),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: scheme.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
         indicatorColor: scheme.secondaryContainer,
+        indicatorShape: const RoundedRectangleBorder(
+          borderRadius: BorderRadiusDirectional.only(
+            topStart: Radius.circular(18),
+            topEnd: Radius.circular(18),
+            bottomStart: Radius.circular(12),
+            bottomEnd: Radius.circular(18),
+          ),
+        ),
         labelTextStyle: WidgetStateProperty.resolveWith(
             (states) => typography.labelMedium?.copyWith(
                   fontSize: 11,
                   color: states.contains(WidgetState.selected)
-                      ? scheme.onSurface
+                      ? scheme.primary
                       : scheme.onSurfaceVariant,
+                  fontWeight: states.contains(WidgetState.selected)
+                      ? FontWeight.w800
+                      : FontWeight.w600,
                 )),
         iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
               color: states.contains(WidgetState.selected)
