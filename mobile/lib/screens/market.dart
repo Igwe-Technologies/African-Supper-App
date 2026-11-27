@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import '../api.dart';
+import '../compact_ui.dart';
 import '../language.dart';
 import '../ui.dart';
 import 'community.dart';
@@ -118,115 +119,131 @@ class _MarketState extends State<MarketPage> {
             key: list,
             api: widget.api,
             path: searchPath,
-            header: Column(children: [
-              TextButton.icon(
-                  icon: const Icon(Icons.fact_check_outlined),
-                  label: const Text('Marketplace appeals'),
-                  onPressed: () =>
-                      go(c, MarketplaceAppealsPage(api: widget.api))),
-              TextField(
-                  controller: search,
-                  textInputAction: TextInputAction.search,
-                  decoration: InputDecoration(
-                      labelText: 'Search items',
-                      suffixIcon: IconButton(
-                          tooltip: 'Search marketplace',
-                          icon: const Icon(Icons.search),
-                          onPressed: () =>
-                              setState(() => query = search.text.trim()))),
-                  onSubmitted: (v) => setState(() => query = v.trim())),
-              Align(
-                  alignment: Alignment.centerLeft,
-                  child: FilterChip(
-                    label: const Text('In stock only'),
-                    selected: inStock,
-                    onSelected: (v) => setState(() => inStock = v),
-                  )),
-              TextButton.icon(
-                  icon: const Icon(Icons.location_on_outlined),
-                  label: Text(lat.isNotEmpty
-                      ? 'Nearest first'
-                      : area.isNotEmpty
-                          ? area
-                          : 'Choose trading area'),
-                  onPressed: () async {
-                    await edit(c,
-                        title: 'Search location',
-                        description:
-                            'Enter a public area name to filter, or both approximate coordinates to sort by distance. No device location is collected. Clear all fields to show all listings.',
-                        fields: [
-                          Field('area', 'Area name',
-                              initial: area, required: false),
-                          Field('lat', 'Latitude (optional)',
-                              initial: lat, required: false),
-                          Field('lon', 'Longitude (optional)',
-                              initial: lon, required: false)
-                        ], save: (d) async {
-                      final a = '${d['lat']}'.trim(), b = '${d['lon']}'.trim();
-                      if (a.isNotEmpty || b.isNotEmpty) {
-                        final x = double.tryParse(a), y = double.tryParse(b);
-                        if (x == null ||
-                            y == null ||
-                            !x.isFinite ||
-                            !y.isFinite ||
-                            x.abs() > 90 ||
-                            y.abs() > 180)
-                          throw ApiException(
-                              'Enter valid coordinates together.');
-                      }
-                      setState(() {
-                        area = '${d['area']}'.trim();
-                        lat = a;
-                        lon = b;
-                      });
-                    });
-                  }),
-              if (lat.isNotEmpty)
-                const Text(
-                    'Distances are approximate. Listings without a location appear afterward.'),
-              Row(children: [
-                Expanded(
-                    child: Text('Discover something local',
-                        style: Theme.of(c).textTheme.titleLarge)),
-                TextButton(
-                    onPressed: () => go(c, OrdersPage(api: widget.api)),
-                    child: const EchoLabel('Orders'))
-              ])
-            ]),
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 76),
+            header: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                      controller: search,
+                      textInputAction: TextInputAction.search,
+                      decoration: InputDecoration(
+                          hintText: tr(c, 'Search items'),
+                          prefixIcon: const Icon(Icons.storefront_outlined),
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: EchoSpace.md),
+                          suffixIcon: IconButton(
+                              tooltip: tr(c, 'Search marketplace'),
+                              icon: const Icon(Icons.search),
+                              onPressed: () =>
+                                  setState(() => query = search.text.trim()))),
+                      onSubmitted: (v) => setState(() => query = v.trim())),
+                  Wrap(spacing: EchoSpace.sm, children: [
+                    FilterChip(
+                      label: const EchoLabel('In stock only'),
+                      selected: inStock,
+                      onSelected: (v) => setState(() => inStock = v),
+                    ),
+                    ActionChip(
+                        avatar:
+                            const Icon(Icons.location_on_outlined, size: 18),
+                        label: Text(
+                            lat.isNotEmpty
+                                ? tr(c, 'Nearest first')
+                                : area.isNotEmpty
+                                    ? area
+                                    : tr(c, 'Choose trading area'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis),
+                        onPressed: () async {
+                          await edit(c,
+                              title: 'Search location',
+                              description:
+                                  'Enter a public area name to filter, or both approximate coordinates to sort by distance. No device location is collected. Clear all fields to show all listings.',
+                              fields: [
+                                Field('area', 'Area name',
+                                    initial: area, required: false),
+                                Field('lat', 'Latitude (optional)',
+                                    initial: lat, required: false),
+                                Field('lon', 'Longitude (optional)',
+                                    initial: lon, required: false)
+                              ], save: (d) async {
+                            final a = '${d['lat']}'.trim(),
+                                b = '${d['lon']}'.trim();
+                            if (a.isNotEmpty || b.isNotEmpty) {
+                              final x = double.tryParse(a),
+                                  y = double.tryParse(b);
+                              if (x == null ||
+                                  y == null ||
+                                  !x.isFinite ||
+                                  !y.isFinite ||
+                                  x.abs() > 90 ||
+                                  y.abs() > 180)
+                                throw ApiException(
+                                    'Enter valid coordinates together.');
+                            }
+                            setState(() {
+                              area = '${d['area']}'.trim();
+                              lat = a;
+                              lon = b;
+                            });
+                          });
+                        }),
+                  ]),
+                  if (lat.isNotEmpty)
+                    const Text(
+                        'Distances are approximate. Listings without a location appear afterward.'),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Wrap(spacing: EchoSpace.sm, children: [
+                      TextButton.icon(
+                        onPressed: () => go(c, OrdersPage(api: widget.api)),
+                        icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                        label: const EchoLabel('Orders'),
+                      ),
+                      TextButton.icon(
+                        icon: const Icon(Icons.fact_check_outlined, size: 18),
+                        label: const EchoLabel('Marketplace appeals'),
+                        onPressed: () =>
+                            go(c, MarketplaceAppealsPage(api: widget.api)),
+                      ),
+                    ]),
+                  ),
+                ]),
             empty: 'Your local marketplace',
             hint: 'Create a listing to offer something to your community.',
             tile: (p, reload) => Card(
                 child: ListTile(
                     onLongPress: () =>
                         remindAbout(c, widget.api, 'listing', p['id']),
-                    contentPadding: const EdgeInsets.all(18),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: EchoSpace.md, vertical: EchoSpace.sm),
                     leading: Container(
-                        padding: const EdgeInsets.all(14),
+                        padding: const EdgeInsets.all(EchoSpace.sm),
                         decoration: BoxDecoration(
                             color: Theme.of(c).colorScheme.tertiaryContainer,
-                            borderRadius: BorderRadius.circular(12)),
+                            borderRadius: BorderRadius.circular(EchoSpace.md)),
                         child: Icon(Icons.shopping_bag_outlined,
                             color:
                                 Theme.of(c).colorScheme.onTertiaryContainer)),
                     title: Text('${p['title']}',
-                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                        style: Theme.of(c).textTheme.titleMedium),
                     subtitle: Text(
                         '${widget.api.currency(p['currency'])} ${p['price']}\n${p['stock']} available · ${p['trading_area'] ?? ''}${p['distance_km'] != null ? ' · ~${(p['distance_km'] as num).toStringAsFixed(1)} km' : ''}${p['is_published'] == true ? '' : ' · Draft'}'),
-                    isThreeLine: true,
                     onTap: () async {
                       await go(c, ListingPage(api: widget.api, id: p['id']));
                       reload();
                     }))),
-        Positioned(
-            right: 20,
-            bottom: 20,
-            child: FloatingActionButton.extended(
+        PositionedDirectional(
+            end: EchoSpace.lg,
+            bottom: EchoSpace.lg,
+            child: EchoPrimaryAction(
+                label: 'Sell something',
+                icon: Icons.add,
+                showLabel: MediaQuery.textScalerOf(c).scale(14) <= 21,
                 onPressed: () => attempt(c, () async {
                       if (await listingForm(c, widget.api))
                         list.currentState?.reload();
-                    }),
-                icon: const Icon(Icons.add),
-                label: const Text('Sell something')))
+                    })))
       ]);
 }
 

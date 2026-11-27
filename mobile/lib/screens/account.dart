@@ -51,40 +51,71 @@ class _AccountState extends State<AccountPage> {
     }
   }
 
-  Widget link(IconData icon, String title, Widget page, [String? detail]) =>
-      ListTile(
-        minVerticalPadding: EchoSpace.xs,
-        contentPadding: const EdgeInsets.symmetric(horizontal: EchoSpace.sm),
-        horizontalTitleGap: EchoSpace.sm,
-        leading: Icon(icon,
-            size: 20, color: Theme.of(context).colorScheme.secondary),
-        title: Text(tr(context, title),
-            style: Theme.of(context).textTheme.bodyMedium),
-        subtitle: detail == null ? null : Text(tr(context, detail)),
-        trailing: const Icon(Icons.chevron_right, size: 18),
-        onTap: () => go(context, page),
-      );
+  Widget link(IconData icon, String title, Widget page,
+      {String? detail, bool featured = false}) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: EchoSpace.md),
+      leading: featured
+          ? CircleAvatar(
+              radius: 18,
+              backgroundColor: scheme.secondaryContainer,
+              foregroundColor: scheme.onSecondaryContainer,
+              child: Icon(icon, size: 20),
+            )
+          : Icon(icon, size: 20, color: scheme.primary),
+      title: Text(tr(context, title),
+          style: featured
+              ? theme.textTheme.titleMedium
+              : theme.textTheme.bodyMedium),
+      subtitle: detail == null ? null : Text(tr(context, detail)),
+      trailing: const Icon(Icons.chevron_right, size: 18),
+      onTap: () => go(context, page),
+    );
+  }
 
-  Widget section(BuildContext context, String title, List<Widget> children) =>
-      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 12, 8, 4),
-          child: Semantics(
+  Widget section(BuildContext context, List<Widget> children, {String? title}) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: EchoSpace.md),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (title != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+            child: Semantics(
               header: true,
               child: Text(tr(context, title),
-                  style: Theme.of(context).textTheme.titleSmall)),
+                  style: theme.textTheme.titleSmall
+                      ?.copyWith(color: scheme.primary)),
+            ),
+          ),
+        Material(
+          color: scheme.surface,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(EchoSpace.panelRadius),
+            side: BorderSide(color: scheme.outlineVariant),
+          ),
+          child: Column(children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0) const Divider(height: 1, indent: 44, endIndent: 12),
+              children[i],
+            ],
+          ]),
         ),
-        for (var i = 0; i < children.length; i++) ...[
-          if (i > 0) const Divider(height: 1, indent: 40, endIndent: 8),
-          children[i],
-        ],
-      ]);
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext c) {
     final api = widget.api;
     final viewer = profile;
     final theme = Theme.of(c);
     final access = obj(api.me['capabilities']);
+    final experience = widget.experience;
     return RefreshIndicator(
       onRefresh: load,
       child: ListView(
@@ -95,7 +126,7 @@ class _AccountState extends State<AccountPage> {
             DecoratedBox(
               decoration: BoxDecoration(
                 color: theme.colorScheme.secondaryContainer,
-                borderRadius: BorderRadius.circular(EchoSpace.radius),
+                borderRadius: BorderRadius.circular(EchoSpace.panelRadius),
               ),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
@@ -112,7 +143,9 @@ class _AccountState extends State<AccountPage> {
                               Text(personName(viewer),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleMedium),
+                                  style: theme.textTheme.titleLarge?.copyWith(
+                                      color: theme
+                                          .colorScheme.onSecondaryContainer)),
                               if (viewer['username'] is String)
                                 Text('@${viewer['username']}',
                                     maxLines: 1,
@@ -152,76 +185,62 @@ class _AccountState extends State<AccountPage> {
                 onPressed: load, child: const EchoLabel('Retry profile')),
           ] else
             const LinearProgressIndicator(semanticsLabel: 'Loading profile'),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: EchoSpace.xs),
-            child: Wrap(spacing: EchoSpace.xs, children: [
-              if (obj(api.me['features'])['echo_search_and_saves'] == true)
-                TextButton.icon(
-                    icon: const Icon(Icons.bookmark_outline, size: 18),
-                    onPressed: () =>
-                        go(c, EchoSearchPage(api: api, saved: true)),
-                    label: const EchoLabel('Saved Echoes')),
-              TextButton.icon(
-                  icon: const Icon(Icons.receipt_long, size: 18),
-                  onPressed: () => go(c, OrdersPage(api: api)),
-                  label: const EchoLabel('Orders')),
-              TextButton.icon(
-                  icon: const Icon(Icons.business_outlined, size: 18),
-                  onPressed: () => go(c, BusinessesPage(api: api)),
-                  label: const EchoLabel('Businesses')),
-              TextButton.icon(
-                  icon: const Icon(Icons.download_outlined, size: 18),
-                  onPressed: () => go(c, DownloadedAttachmentsPage(api: api)),
-                  label: const EchoLabel('Downloads')),
-            ]),
-          ),
-          section(c, 'Account and security', [
+          section(c, [
+            link(Icons.family_restroom, 'Family Link', FamilyPage(api: api),
+                featured: true),
+            link(Icons.account_balance_wallet_outlined, 'Wallet',
+                WalletPage(api: api),
+                featured: true),
+          ]),
+          section(c, title: 'Account and security', [
             link(Icons.shield_outlined, 'Account and data',
                 SecurityPage(api: api)),
             link(Icons.devices, 'Signed-in devices', DevicesPage(api: api)),
             link(Icons.lock_outline, 'Privacy', PrivacyPage(api: api),
-                'Who can see or contact you'),
-            link(Icons.family_restroom, 'Family safety', FamilyPage(api: api)),
+                detail: 'Who can see or contact you'),
           ]),
-          section(c, 'Preferences', [
-            if (widget.experience case final experience?)
+          section(c, title: 'Preferences', [
+            if (experience != null)
               link(Icons.language, 'Language',
                   LanguagePage(experience: experience)),
             link(Icons.cake_outlined, 'Birthday', BirthdaySettings(api: api)),
-            if (widget.experience != null)
+            if (experience != null)
               link(Icons.palette_outlined, 'Appearance',
-                  AppearancePage(experience: widget.experience!)),
+                  AppearancePage(experience: experience)),
             link(Icons.notifications_outlined, 'Notifications',
                 NotificationsPage(api: api)),
             link(Icons.alarm_outlined, 'Reminders', RemindersPage(api: api)),
           ]),
-          section(c, 'Data and storage', [
-            if (widget.experience != null)
-              link(
-                  Icons.data_saver_on,
-                  'Data saver and autoplay',
-                  AppearancePage(
-                      experience: widget.experience!, playback: true)),
+          section(c, title: 'Data and storage', [
+            if (experience != null)
+              link(Icons.data_saver_on, 'Data saver and autoplay',
+                  AppearancePage(experience: experience, playback: true)),
             if (api.canSaveEchoDrafts)
               link(Icons.edit_note, EchoWords.echoDrafts,
                   EchoDraftsPage(api: api)),
             link(Icons.download_outlined, 'Chat downloads',
                 DownloadedAttachmentsPage(api: api)),
           ]),
-          section(c, 'Connections', [
+          section(c, title: 'Connections', [
             link(Icons.contacts_outlined, 'Contacts', ContactsPage(api: api)),
             link(Icons.group_add_outlined, 'Group invitations',
                 InvitationsPage(api: api)),
             link(
                 Icons.call_outlined, 'Call history', CallHistoryPage(api: api)),
           ]),
-          section(c, 'Creator tools', [
+          section(c, title: 'Echo activity', [
+            if (obj(api.me['features'])['echo_search_and_saves'] == true)
+              link(Icons.bookmark_outline, 'Saved Echoes',
+                  EchoSearchPage(api: api, saved: true)),
             link(Icons.insights_outlined, 'My Insights',
                 MyInsightsPage(api: api)),
-            link(Icons.account_balance_wallet_outlined, 'Wallet',
-                WalletPage(api: api)),
           ]),
-          section(c, 'Support and information', [
+          section(c, title: 'Marketplace', [
+            link(Icons.receipt_long, 'Orders', OrdersPage(api: api)),
+            link(Icons.business_outlined, 'Businesses',
+                BusinessesPage(api: api)),
+          ]),
+          section(c, title: 'Support and information', [
             link(Icons.flag_outlined, 'Your reports', ReportsPage(api: api)),
             link(Icons.info_outline, 'About ${EchoBrand.name}',
                 const AboutEchoPage()),

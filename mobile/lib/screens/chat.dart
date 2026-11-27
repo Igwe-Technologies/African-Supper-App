@@ -35,7 +35,7 @@ class ChatsPage extends StatefulWidget {
 class _ChatsState extends State<ChatsPage> with WidgetsBindingObserver {
   Timer? timer;
   bool active = true;
-  bool syncing = false, showSearch = false, unreadOnly = false;
+  bool syncing = false, unreadOnly = false;
   final search = TextEditingController();
   String get query => search.text.trim().toLowerCase();
   @override
@@ -120,52 +120,56 @@ class _ChatsState extends State<ChatsPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext c) => Column(children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: EchoSpace.sm),
-          child: Row(children: [
-            Expanded(
-                child: Wrap(spacing: EchoSpace.xs, children: [
-              FilterChip(
-                  label: const EchoLabel('All'),
-                  selected: !unreadOnly,
-                  onSelected: (_) => setState(() => unreadOnly = false)),
-              FilterChip(
-                  label: const EchoLabel('Unread'),
-                  selected: unreadOnly,
-                  onSelected: (_) => setState(() => unreadOnly = true)),
-            ])),
-            IconButton(
-              tooltip: tr(c, showSearch ? 'Close chat search' : 'Search chats'),
-              onPressed: () => setState(() {
-                showSearch = !showSearch;
-                if (!showSearch) search.clear();
-              }),
-              icon: Icon(showSearch ? Icons.close : Icons.search),
-            ),
-            IconButton.filledTonal(
-              tooltip: tr(c, 'New chat'),
-              onPressed: () async {
-                await go(c, PeoplePage(api: widget.api));
-                list.currentState?.reload();
-              },
-              icon: const Icon(Icons.edit_outlined),
-            ),
-          ]),
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+          child: LayoutBuilder(builder: (context, constraints) {
+            final labelWidth = singleLineTextWidth(
+                context, 'New chat', Theme.of(context).textTheme.labelLarge);
+            return Row(children: [
+              Expanded(
+                child: EchoCompactSearch(
+                  controller: search,
+                  label: 'Search chats',
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              const SizedBox(width: EchoSpace.sm),
+              EchoPrimaryAction(
+                label: 'New chat',
+                icon: Icons.chat_bubble_outline,
+                showLabel: constraints.maxWidth >= labelWidth + 204,
+                onPressed: () async {
+                  await go(c, PeoplePage(api: widget.api));
+                  list.currentState?.reload();
+                },
+              ),
+            ]);
+          }),
         ),
-        if (showSearch)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-            child: EchoCompactSearch(
-                controller: search,
-                label: 'Search loaded chats',
-                onChanged: (_) => setState(() {})),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: EchoSpace.md),
+            child: Wrap(spacing: EchoSpace.sm, children: [
+              ChoiceChip(
+                label: const EchoLabel('All'),
+                selected: !unreadOnly,
+                onSelected: (_) => setState(() => unreadOnly = false),
+              ),
+              ChoiceChip(
+                label: const EchoLabel('Unread'),
+                selected: unreadOnly,
+                onSelected: (_) => setState(() => unreadOnly = true),
+              ),
+            ]),
           ),
+        ),
         Expanded(
             child: PageList(
           key: list,
           api: widget.api,
           path: 'messaging/conversations/?compact=true',
           cacheOnPhone: true,
-          padding: EdgeInsets.zero,
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
           onItemsLoaded: (conversations) {
             final count = conversations.fold(
                 0,
@@ -947,10 +951,10 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                               ? scheme.secondaryContainer
                               : AppTheme.warmPanel(context),
                       borderRadius: BorderRadius.only(
-                        topLeft: const Radius.circular(12),
-                        topRight: const Radius.circular(12),
-                        bottomLeft: Radius.circular(mine ? 12 : 4),
-                        bottomRight: Radius.circular(mine ? 4 : 12),
+                        topLeft: Radius.circular(grouped && !mine ? 7 : 17),
+                        topRight: Radius.circular(grouped && mine ? 7 : 17),
+                        bottomLeft: Radius.circular(mine ? 17 : 6),
+                        bottomRight: Radius.circular(mine ? 6 : 17),
                       )),
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

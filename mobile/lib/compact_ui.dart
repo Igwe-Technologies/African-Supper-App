@@ -4,6 +4,63 @@ import 'api.dart';
 import 'language.dart';
 import 'ui.dart';
 
+double singleLineTextWidth(
+    BuildContext context, String label, TextStyle? style) {
+  final painter = TextPainter(
+    text: TextSpan(text: tr(context, label), style: style),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
+}
+
+class EchoPrimaryAction extends StatelessWidget {
+  const EchoPrimaryAction({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.onPressed,
+    required this.showLabel,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback onPressed;
+  final bool showLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = const RoundedRectangleBorder(
+      borderRadius: BorderRadiusDirectional.only(
+        topStart: Radius.circular(24),
+        topEnd: Radius.circular(16),
+        bottomStart: Radius.circular(16),
+        bottomEnd: Radius.circular(24),
+      ),
+    );
+    if (!showLabel) {
+      return IconButton.filled(
+        tooltip: tr(context, label),
+        style: IconButton.styleFrom(shape: shape),
+        icon: Icon(icon, size: 20),
+        onPressed: onPressed,
+      );
+    }
+    return FilledButton.icon(
+      onPressed: onPressed,
+      style: FilledButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: EchoSpace.md),
+        shape: shape,
+      ),
+      icon: Icon(icon, size: 20),
+      label: EchoLabel(label),
+    );
+  }
+}
+
 class EchoAction {
   const EchoAction(
     this.label,
@@ -11,12 +68,14 @@ class EchoAction {
     this.onPressed, {
     this.selected = false,
     this.tooltip,
+    this.warmHighlight = false,
   });
 
   final String label;
   final IconData icon;
   final VoidCallback? onPressed;
   final bool selected;
+  final bool warmHighlight;
   final String? tooltip;
 }
 
@@ -63,46 +122,17 @@ class EchoEngagementRow extends StatelessWidget {
                 message: tr(context, action.tooltip ?? action.label),
                 child: InkWell(
                   onTap: action.onPressed,
-                  borderRadius: BorderRadius.circular(EchoSpace.sm),
+                  customBorder: const StadiumBorder(),
                   child: ConstrainedBox(
                     constraints:
                         const BoxConstraints(minHeight: EchoSpace.touch),
                     child: Center(
-                      child: Flex(
-                        direction: inline ? Axis.horizontal : Axis.vertical,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          AnimatedSwitcher(
-                            duration:
-                                EchoMotion.duration(context, EchoMotion.quick),
-                            child: Icon(
-                              action.icon,
-                              key: ValueKey((action.icon, action.selected)),
-                              size: 19,
-                              color: action.onPressed == null
-                                  ? scheme.onSurface.withOpacity(.38)
-                                  : action.selected
-                                      ? scheme.primary
-                                      : scheme.onSurfaceVariant,
-                            ),
-                          ),
-                          if (showLabel) ...[
-                            SizedBox(
-                                width: inline ? 3 : 0, height: inline ? 0 : 3),
-                            Text(
-                              tr(context, action.label),
-                              maxLines: 1,
-                              softWrap: false,
-                              style: style.copyWith(
-                                color: action.onPressed == null
-                                    ? scheme.onSurface.withOpacity(.38)
-                                    : action.selected
-                                        ? scheme.primary
-                                        : scheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ],
+                      child: _EchoActionLabel(
+                        action: action,
+                        style: style,
+                        inline: inline,
+                        showLabel: showLabel,
+                        scheme: scheme,
                       ),
                     ),
                   ),
@@ -112,6 +142,64 @@ class EchoEngagementRow extends StatelessWidget {
           ),
       ]);
     });
+  }
+}
+
+class _EchoActionLabel extends StatelessWidget {
+  const _EchoActionLabel({
+    required this.action,
+    required this.style,
+    required this.inline,
+    required this.showLabel,
+    required this.scheme,
+  });
+
+  final EchoAction action;
+  final TextStyle style;
+  final bool inline, showLabel;
+  final ColorScheme scheme;
+
+  @override
+  Widget build(BuildContext context) {
+    final selectedInk = action.warmHighlight
+        ? scheme.onTertiaryContainer
+        : scheme.onSecondaryContainer;
+    final color = action.selected
+        ? selectedInk
+        : action.onPressed == null
+            ? scheme.onSurface.withOpacity(.38)
+            : scheme.onSurfaceVariant;
+    final fill = action.warmHighlight
+        ? scheme.tertiaryContainer
+        : scheme.secondaryContainer;
+    return AnimatedContainer(
+      duration: EchoMotion.duration(context, EchoMotion.quick),
+      decoration: ShapeDecoration(
+        color: action.selected ? fill : Colors.transparent,
+        shape: const StadiumBorder(),
+      ),
+      padding: EdgeInsets.symmetric(horizontal: inline ? 2 : 0, vertical: 2),
+      child: Flex(
+        direction: inline ? Axis.horizontal : Axis.vertical,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedSwitcher(
+            duration: EchoMotion.duration(context, EchoMotion.quick),
+            child: Icon(action.icon,
+                key: ValueKey((action.icon, action.selected)),
+                size: 19,
+                color: color),
+          ),
+          if (showLabel) ...[
+            SizedBox(width: inline ? 3 : 0, height: inline ? 0 : 3),
+            Text(tr(context, action.label),
+                maxLines: 1,
+                softWrap: false,
+                style: style.copyWith(color: color)),
+          ],
+        ],
+      ),
+    );
   }
 }
 
@@ -140,84 +228,94 @@ class EchoConversationRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Material(
-      color: AppTheme.warmCanvas(context),
-      child: InkWell(
-        onTap: onOpen,
-        onLongPress: onOptions,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 64),
-          padding: const EdgeInsets.symmetric(
-              horizontal: EchoSpace.md, vertical: EchoSpace.sm),
-          decoration: BoxDecoration(
-            border: Border(
-                bottom: BorderSide(color: theme.colorScheme.outlineVariant)),
-          ),
-          child: Row(children: [
-            PhotoAvatar(api: api, person: person, size: 46),
-            const SizedBox(width: EchoSpace.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight:
-                          unread > 0 ? FontWeight.w700 : FontWeight.w500,
-                    ),
+    final scheme = theme.colorScheme;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(EchoSpace.md),
+      side: BorderSide(color: scheme.outlineVariant),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: EchoSpace.xs),
+      child: Material(
+        shape: shape,
+        clipBehavior: Clip.antiAlias,
+        animationDuration: EchoMotion.duration(context, EchoMotion.quick),
+        color: unread > 0 ? scheme.secondaryContainer : scheme.surface,
+        child: InkWell(
+          onTap: onOpen,
+          onLongPress: onOptions,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 64),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: EchoSpace.md, vertical: EchoSpace.sm),
+              child: Row(children: [
+                PhotoAvatar(api: api, person: person, size: 46),
+                const SizedBox(width: EchoSpace.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight:
+                              unread > 0 ? FontWeight.w700 : FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        preview,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight:
+                              unread > 0 ? FontWeight.w600 : FontWeight.w400,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    preview,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontWeight:
-                          unread > 0 ? FontWeight.w600 : FontWeight.w400,
+                ),
+                if (timestamp.isNotEmpty || unread > 0 || muted) ...[
+                  const SizedBox(width: EchoSpace.sm),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 100),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        if (timestamp.isNotEmpty)
+                          Text(timestamp,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall),
+                        if (unread > 0 || muted)
+                          Row(mainAxisSize: MainAxisSize.min, children: [
+                            if (muted)
+                              Icon(Icons.notifications_off_outlined,
+                                  size: 15,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                  semanticLabel: 'Muted'),
+                            if (unread > 0)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                    left: EchoSpace.xs, top: 2),
+                                child: Semantics(
+                                  label: '$unread unread messages',
+                                  excludeSemantics: true,
+                                  child: Badge(
+                                      label: Text(
+                                          unread > 99 ? '99+' : '$unread')),
+                                ),
+                              ),
+                          ]),
+                      ],
                     ),
                   ),
                 ],
-              ),
+              ]),
             ),
-            if (timestamp.isNotEmpty || unread > 0 || muted) ...[
-              const SizedBox(width: EchoSpace.sm),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 100),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    if (timestamp.isNotEmpty)
-                      Text(timestamp,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall),
-                    if (unread > 0 || muted)
-                      Row(mainAxisSize: MainAxisSize.min, children: [
-                        if (muted)
-                          Icon(Icons.notifications_off_outlined,
-                              size: 15,
-                              color: theme.colorScheme.onSurfaceVariant,
-                              semanticLabel: 'Muted'),
-                        if (unread > 0)
-                          Padding(
-                            padding: const EdgeInsets.only(
-                                left: EchoSpace.xs, top: 2),
-                            child: Semantics(
-                              label: '$unread unread messages',
-                              excludeSemantics: true,
-                              child: Badge(
-                                  label: Text(unread > 99 ? '99+' : '$unread')),
-                            ),
-                          ),
-                      ]),
-                  ],
-                ),
-              ),
-            ],
-          ]),
+          ),
         ),
       ),
     );
@@ -246,8 +344,21 @@ class EchoCompactSearch extends StatelessWidget {
           hintText: tr(context, label),
           counterText: '',
           isDense: true,
+          constraints: const BoxConstraints(minHeight: EchoSpace.touch),
           contentPadding: const EdgeInsets.symmetric(
-              horizontal: EchoSpace.md, vertical: EchoSpace.sm),
+              horizontal: EchoSpace.md, vertical: EchoSpace.md),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(24),
+            borderSide:
+                BorderSide(color: Theme.of(context).colorScheme.outline),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(24),
+            borderSide: BorderSide(
+              color: Theme.of(context).colorScheme.primary,
+              width: 2,
+            ),
+          ),
           prefixIcon: const Icon(Icons.search_outlined, size: 20),
           suffixIcon: controller.text.isEmpty
               ? null

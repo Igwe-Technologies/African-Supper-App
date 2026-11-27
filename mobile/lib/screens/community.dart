@@ -110,6 +110,7 @@ class _CommunityState extends State<CommunityPage> {
   bool get stories => tab == 'stories';
   late final EchoUpdates updates = EchoUpdates(widget.api, updateEcho);
   final pending = <String>{};
+  bool composing = false;
 
   Future<void> updateEcho(String id) async {
     if (!widget.selected || stories || !pending.add(id)) return;
@@ -143,28 +144,22 @@ class _CommunityState extends State<CommunityPage> {
     super.dispose();
   }
 
-  Future<void> create() async {
-    final story = await showModalBottomSheet<bool>(
-      context: context,
-      builder: (c) => SafeArea(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-        ListTile(
-            leading: const Icon(Icons.auto_awesome_outlined),
-            title: const EchoLabel('Add to Status'),
-            subtitle: const EchoLabel('Share for 24 hours'),
-            onTap: () => Navigator.pop(c, true)),
-        ListTile(
-            leading: const Icon(Icons.add_photo_alternate_outlined),
-            title: const Text(EchoWords.createEcho),
-            subtitle:
-                const EchoLabel('Share writing, pictures or video in the feed'),
-            onTap: () => Navigator.pop(c, false)),
-      ])),
-    );
-    if (story == null || !mounted) return;
-    if (await composeCommunity(context, widget.api, story: story) && mounted) {
-      setState(() => tab = story ? 'stories' : 'discover');
-      await list.currentState?.reload();
+  Future<void> create({required bool story, EchoComposerMedia? media}) async {
+    if (composing) return;
+    composing = true;
+    try {
+      final posted = await composeCommunity(context, widget.api,
+          story: story, initialMedia: media);
+      if (!posted || !mounted) return;
+      final nextTab = story ? 'stories' : 'discover';
+      if (nextTab == tab) {
+        await list.currentState?.reload();
+      } else {
+        updates.watch([]);
+        setState(() => tab = nextTab);
+      }
+    } finally {
+      composing = false;
     }
   }
 
@@ -173,12 +168,14 @@ class _CommunityState extends State<CommunityPage> {
     final search =
         obj(widget.api.me['features'])['echo_search_and_saves'] == true;
     final theme = Theme.of(c);
+    final scheme = theme.colorScheme;
     final tabs = SegmentedButton<String>(
       showSelectedIcon: false,
-      style: SegmentedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: EchoSpace.xs),
-        visualDensity: VisualDensity.compact,
-        textStyle: theme.textTheme.labelMedium,
+      expandedInsets: EdgeInsets.zero,
+      style: ButtonStyle(
+        animationDuration: EchoMotion.duration(c, EchoMotion.quick),
+        padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: EchoSpace.xs)),
       ),
       segments: const [
         ButtonSegment(value: 'discover', label: EchoLabel('Feed', maxLines: 1)),
@@ -188,73 +185,122 @@ class _CommunityState extends State<CommunityPage> {
             value: 'stories', label: EchoLabel('Status', maxLines: 1)),
       ],
       selected: {tab},
-      onSelectionChanged: (v) {
+      onSelectionChanged: (selection) {
         updates.watch([]);
-        setState(() => tab = v.first);
+        setState(() => tab = selection.first);
       },
     );
-    final actions = [
-      IconButton(
-        tooltip: tr(c, 'Create an Echo or status'),
-        icon: const Icon(Icons.add_circle_outline),
-        onPressed: create,
-      ),
-      if (search)
-        IconButton(
-          tooltip: tr(c, 'Search Echoes'),
-          icon: const Icon(Icons.search),
-          onPressed: () => go(c, EchoSearchPage(api: widget.api)),
-        ),
-      PopupMenuButton<String>(
-        tooltip: tr(c, 'Community options'),
-        onSelected: (v) => go(
-            c,
-            switch (v) {
-              'reports' => MyReportsPage(api: widget.api),
-              'saved' => EchoSearchPage(api: widget.api, saved: true),
-              _ => MyInsightsPage(api: widget.api),
-            }),
-        itemBuilder: (_) => [
-          const PopupMenuItem(
-              value: 'insights', child: EchoLabel('My Insights')),
-          const PopupMenuItem(value: 'reports', child: EchoLabel('My reports')),
-          if (search)
-            const PopupMenuItem(
-                value: 'saved', child: EchoLabel('Saved Echoes')),
-        ],
-      ),
-    ];
+    final composerShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(EchoSpace.panelRadius),
+      side: BorderSide(color: scheme.outlineVariant),
+    );
+    final createLabel = stories ? 'Add to Status' : EchoWords.createEcho;
     return Column(children: [
-      LayoutBuilder(builder: (context, constraints) {
-        final painter = TextPainter(
-          text: TextSpan(
-              text: tr(context, 'Following'),
-              style: theme.textTheme.labelMedium),
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-          maxLines: 1,
-        )..layout();
-        final tabsWidth = (painter.width + EchoSpace.lg) * 3;
-        painter.dispose();
-        final combined = constraints.maxWidth >= 350 &&
-            constraints.maxWidth >=
-                tabsWidth + actions.length * EchoSpace.touch + EchoSpace.lg;
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: EchoSpace.sm),
-          child: combined
-              ? Row(children: [Expanded(child: tabs), ...actions])
-              : Column(children: [
-                  Row(children: [
-                    const SizedBox(width: EchoSpace.sm),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 2, 8, 2),
+        child: LayoutBuilder(builder: (context, constraints) {
+          final longestLabel = ['Feed', 'Following', 'Status']
+              .map((label) =>
+                  singleLineTextWidth(c, label, theme.textTheme.labelLarge))
+              .reduce((a, b) => a > b ? a : b);
+          final tabWidth = (longestLabel + EchoSpace.md) * 3;
+          final inlineMenu = constraints.maxWidth >= tabWidth + EchoSpace.touch;
+          final inlineSearch =
+              search && constraints.maxWidth >= tabWidth + EchoSpace.touch * 2;
+          final menu = PopupMenuButton<String>(
+            tooltip: tr(c, 'Community options'),
+            icon: const Icon(Icons.more_vert),
+            onSelected: (value) async {
+              if (value == 'status') {
+                await create(story: true);
+                return;
+              }
+              await go<void>(
+                c,
+                switch (value) {
+                  'search' => EchoSearchPage(api: widget.api),
+                  'reports' => MyReportsPage(api: widget.api),
+                  'saved' => EchoSearchPage(api: widget.api, saved: true),
+                  _ => MyInsightsPage(api: widget.api),
+                },
+              );
+            },
+            itemBuilder: (_) => [
+              if (!stories)
+                const PopupMenuItem(
+                    value: 'status', child: EchoLabel('Add to Status')),
+              if (search && !inlineSearch)
+                const PopupMenuItem(
+                    value: 'search', child: EchoLabel('Search Echoes')),
+              if (search)
+                const PopupMenuItem(
+                    value: 'saved', child: EchoLabel('Saved Echoes')),
+              const PopupMenuItem(
+                  value: 'insights', child: EchoLabel('My Insights')),
+              const PopupMenuItem(
+                  value: 'reports', child: EchoLabel('My reports')),
+            ],
+          );
+          return Column(children: [
+            Row(children: [
+              Expanded(child: tabs),
+              if (inlineSearch)
+                IconButton(
+                  tooltip: tr(c, 'Search Echoes'),
+                  icon: const Icon(Icons.search),
+                  onPressed: () => go(c, EchoSearchPage(api: widget.api)),
+                ),
+              if (inlineMenu) menu,
+            ]),
+            const SizedBox(height: EchoSpace.xs),
+            Row(children: [
+              Expanded(
+                child: Material(
+                  color: scheme.surface,
+                  shape: composerShape,
+                  clipBehavior: Clip.antiAlias,
+                  child: Row(children: [
                     Expanded(
-                        child: Text(tr(c, 'Create an Echo'),
-                            style: theme.textTheme.labelLarge)),
-                    ...actions,
+                      child: InkWell(
+                        onTap: () => create(story: stories),
+                        child: ConstrainedBox(
+                          constraints:
+                              const BoxConstraints(minHeight: EchoSpace.touch),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: EchoSpace.md,
+                                vertical: EchoSpace.xs),
+                            child: Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Text(tr(c, createLabel),
+                                  style: theme.textTheme.titleSmall),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: tr(c, 'Add photos'),
+                      icon: Icon(Icons.image_outlined, color: scheme.primary),
+                      onPressed: () => create(
+                          story: stories, media: EchoComposerMedia.photos),
+                    ),
+                    IconButton(
+                      tooltip: tr(c, 'Add video'),
+                      icon:
+                          Icon(Icons.videocam_outlined, color: scheme.primary),
+                      onPressed: () => create(
+                          story: stories, media: EchoComposerMedia.video),
+                    ),
                   ]),
-                  SizedBox(width: double.infinity, child: tabs),
-                ]),
-        );
-      }),
+                ),
+              ),
+              if (!inlineMenu) menu,
+            ]),
+          ]);
+        }),
+      ),
+      const SizedBox(height: EchoSpace.xs),
       Expanded(
           child: PageList(
         key: list,
@@ -823,6 +869,7 @@ class _PostState extends State<PostCard> {
                       : Icons.favorite_border,
                   busy ? null : () => act('like', p['liked_by_me'] == true),
                   selected: p['liked_by_me'] == true,
+                  warmHighlight: true,
                   tooltip: p['liked_by_me'] == true ? 'Unlike' : null),
               EchoAction('Comment', Icons.chat_bubble_outline, () async {
                 unawaited(recordPostActivity(widget.api, id, 'view'));

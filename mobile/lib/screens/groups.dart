@@ -168,44 +168,49 @@ class _GroupsState extends State<GroupsPage> {
     return Column(children: [
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: EchoSpace.sm),
-        child: Row(children: [
-          IconButton(
-              tooltip: 'Join with link',
-              icon: const Icon(Icons.link),
-              onPressed: () async {
-                await go(c, JoinGroupPage(api: widget.api));
-                await list.currentState?.reload();
-              }),
-          IconButton(
-              tooltip: 'Group invitations',
-              icon: const Icon(Icons.mail_outline),
-              onPressed: () async {
-                await go(c, InvitationsPage(api: widget.api));
-                await list.currentState?.reload();
-              }),
-          const Spacer(),
-          IconButton(
-              tooltip: showSearch ? 'Close group search' : 'Search groups',
-              icon: Icon(showSearch ? Icons.close : Icons.search),
-              onPressed: () => setState(() {
-                    showSearch = !showSearch;
-                    if (!showSearch) search.clear();
-                  })),
-          IconButton.filledTonal(
-              tooltip: 'Create group',
-              onPressed: () async {
-                if (await edit(c,
-                    title: 'Create group',
-                    fields: const [Field('name', 'Group name', max: 100)],
-                    description:
-                        'People join only after accepting your invitation.',
-                    save: (data) async {
-                  await widget.api
-                      .request('groups/', method: 'POST', data: data);
-                })) list.currentState?.reload();
-              },
-              icon: const Icon(Icons.group_add_outlined)),
-        ]),
+        child: LayoutBuilder(builder: (context, constraints) {
+          final labelWidth = singleLineTextWidth(
+              context, 'Create group', Theme.of(context).textTheme.labelLarge);
+          return Row(children: [
+            IconButton(
+                tooltip: 'Join with link',
+                icon: const Icon(Icons.link),
+                onPressed: () async {
+                  await go(c, JoinGroupPage(api: widget.api));
+                  await list.currentState?.reload();
+                }),
+            IconButton(
+                tooltip: 'Group invitations',
+                icon: const Icon(Icons.mail_outline),
+                onPressed: () async {
+                  await go(c, InvitationsPage(api: widget.api));
+                  await list.currentState?.reload();
+                }),
+            const Spacer(),
+            IconButton(
+                tooltip: showSearch ? 'Close group search' : 'Search groups',
+                icon: Icon(showSearch ? Icons.close : Icons.search),
+                onPressed: () => setState(() {
+                      showSearch = !showSearch;
+                      if (!showSearch) search.clear();
+                    })),
+            EchoPrimaryAction(
+                label: 'Create group',
+                showLabel: constraints.maxWidth >= labelWidth + 200,
+                icon: Icons.group_add_outlined,
+                onPressed: () async {
+                  if (await edit(c,
+                      title: 'Create group',
+                      fields: const [Field('name', 'Group name', max: 100)],
+                      description:
+                          'People join only after accepting your invitation.',
+                      save: (data) async {
+                    await widget.api
+                        .request('groups/', method: 'POST', data: data);
+                  })) list.currentState?.reload();
+                }),
+          ]);
+        }),
       ),
       if (showSearch)
         Padding(
@@ -221,7 +226,7 @@ class _GroupsState extends State<GroupsPage> {
         api: widget.api,
         path: 'groups/',
         cacheOnPhone: true,
-        padding: EdgeInsets.zero,
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
         itemFilter: query.isEmpty
             ? null
             : (group) => '${group['name']}'.toLowerCase().contains(query),

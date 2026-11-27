@@ -145,8 +145,12 @@ class _EchoIntroductionState extends State<EchoIntroduction> {
                         DecoratedBox(
                           decoration: BoxDecoration(
                               color: theme.colorScheme.secondaryContainer,
-                              borderRadius:
-                                  BorderRadius.circular(EchoSpace.sheetRadius)),
+                              borderRadius: const BorderRadiusDirectional.only(
+                                topStart: Radius.circular(36),
+                                topEnd: Radius.circular(20),
+                                bottomStart: Radius.circular(20),
+                                bottomEnd: Radius.circular(36),
+                              )),
                           child: SizedBox(
                             width: double.infinity,
                             height: 148,
@@ -157,7 +161,8 @@ class _EchoIntroductionState extends State<EchoIntroduction> {
                         ),
                         const SizedBox(height: EchoSpace.xl),
                         Text(lesson.title,
-                            style: theme.textTheme.headlineLarge),
+                            style: theme.textTheme.headlineLarge
+                                ?.copyWith(color: theme.colorScheme.primary)),
                         const SizedBox(height: EchoSpace.sm),
                         Text(lesson.description,
                             style: theme.textTheme.bodyLarge),

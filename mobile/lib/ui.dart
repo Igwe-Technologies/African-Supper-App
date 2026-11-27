@@ -98,7 +98,7 @@ class Frame extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: appBarColor,
         title: titleWidget ??
-            Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text(tr(c, title), maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: actions,
       ),
       body: SafeArea(
