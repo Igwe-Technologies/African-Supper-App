@@ -203,7 +203,7 @@ class _CommunityState extends State<CommunityPage> {
               .map((label) =>
                   singleLineTextWidth(c, label, theme.textTheme.labelLarge))
               .reduce((a, b) => a > b ? a : b);
-          final tabWidth = (longestLabel + EchoSpace.md) * 3;
+          final tabWidth = (longestLabel + EchoSpace.lg) * 3;
           final inlineMenu = constraints.maxWidth >= tabWidth + EchoSpace.touch;
           final inlineSearch =
               search && constraints.maxWidth >= tabWidth + EchoSpace.touch * 2;
@@ -243,7 +243,14 @@ class _CommunityState extends State<CommunityPage> {
           );
           return Column(children: [
             Row(children: [
-              Expanded(child: tabs),
+              Expanded(
+                child: constraints.maxWidth < tabWidth
+                    ? SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: SizedBox(width: tabWidth, child: tabs),
+                      )
+                    : tabs,
+              ),
               if (inlineSearch)
                 IconButton(
                   tooltip: tr(c, 'Search Echoes'),
