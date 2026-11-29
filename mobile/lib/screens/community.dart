@@ -360,7 +360,7 @@ Future<void> shareCommunityPost(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
                   child: Text(EchoWords.shareEcho,
                       style: Theme.of(c).textTheme.titleLarge)),
               if (canShareWriting) ...[
@@ -635,13 +635,13 @@ class _PostState extends State<PostCard> {
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 4, 4),
+              padding: const EdgeInsets.fromLTRB(12, 8, 4, 6),
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (reposter.isNotEmpty)
                       Padding(
-                          padding: const EdgeInsets.only(bottom: 3),
+                          padding: const EdgeInsets.only(bottom: 5),
                           child: Text(
                               '$redistributor ${EchoWords.reEchoed} this $label.',
                               style: Theme.of(c).textTheme.labelMedium)),
@@ -665,6 +665,7 @@ class _PostState extends State<PostCard> {
                                         overflow: TextOverflow.ellipsis,
                                         style:
                                             Theme.of(c).textTheme.titleMedium),
+                                    const SizedBox(height: 2),
                                     Row(children: [
                                       if (creator['username'] is String) ...[
                                         Flexible(
@@ -860,7 +861,7 @@ class _PostState extends State<PostCard> {
                     ])),
           if (!widget.story) ...[
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
               child: Text(
                 '${countLabel(p['like_count'], 'Like', 'Likes')} · '
                 '${countLabel(p['comment_count'], 'Comment', 'Comments')} · '
@@ -943,6 +944,7 @@ class _CommentsState extends State<CommentsPage> {
           hint: 'Be the first to leave a comment.',
           tile: (p, reload) => Card(
               child: ListTile(
+                  minVerticalPadding: EchoSpace.sm,
                   title: Text('${p['body']}'),
                   subtitle: Text(p['author'] == widget.api.userId
                       ? 'You'

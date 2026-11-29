@@ -185,7 +185,7 @@ class _EchoGalleryState extends State<EchoGallery> {
     super.dispose();
   }
 
-  Future<void> export({required bool share}) async {
+  Future<void> export({required bool share, bool offline = false}) async {
     final media = widget.media[index];
     final path = media['download_path'];
     if (path is! String) return;
@@ -194,11 +194,25 @@ class _EchoGalleryState extends State<EchoGallery> {
       exportProgress = null;
     });
     await attempt(context, () async {
-      final bytes = await widget.api.download(path, onProgress: (fraction) {
+      void progress(double? fraction) {
         if (mounted && exporting) setState(() => exportProgress = fraction);
-      });
-      if (!mounted) return;
+      }
+
       final filename = 'echo-${media['id']}.jpg';
+      if (offline) {
+        await widget.api.keepEchoMedia(
+            path,
+            {
+              'file_name': filename,
+              'content_type': 'image/jpeg',
+            },
+            onProgress: progress);
+        if (mounted)
+          notice(context, 'Picture available offline in Chat downloads.');
+        return;
+      }
+      final bytes = await widget.api.download(path, onProgress: progress);
+      if (!mounted) return;
       if (share) {
         final box = context.findRenderObject() as RenderBox?;
         await Share.shareXFiles(
@@ -222,6 +236,14 @@ class _EchoGalleryState extends State<EchoGallery> {
           title: Text('${index + 1} of ${widget.media.length}'),
           actions: [
             if (widget.media[index]['download_path'] is String) ...[
+              if (widget.api.canOpenOffline)
+                IconButton(
+                  tooltip: 'Keep picture offline',
+                  icon: const Icon(Icons.offline_pin_outlined),
+                  onPressed: exporting
+                      ? null
+                      : () => export(share: false, offline: true),
+                ),
               IconButton(
                   tooltip: 'Download picture',
                   icon: const Icon(Icons.download_outlined),

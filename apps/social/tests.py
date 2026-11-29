@@ -61,14 +61,33 @@ class CommunityTests(APITestCase):
     def post(self, route, data=None):
         return self.client.post("/api/v1/" + route, data or {}, format="json")
 
-    def photo(self):
+    def photo(self, **fields):
         f = io.BytesIO()
         Image.new("RGB", (20, 20), "#006558").save(f, "JPEG")
         return self.client.post(
             "/api/v1/social/media/",
-            {"kind": "photo", "file": SimpleUploadedFile("private-name.jpg", f.getvalue(), "image/jpeg")},
+            {
+                "kind": "photo",
+                "file": SimpleUploadedFile("private-name.jpg", f.getvalue(), "image/jpeg"),
+                **fields,
+            },
             format="multipart",
         )
+
+    def test_reusing_upload_key_recovers_staged_media_of_the_same_owner(self):
+        key = str(uuid4())
+        with tempfile.TemporaryDirectory() as directory, override_settings(MEDIA_ROOT=directory):
+            self.client.force_authenticate(self.owner)
+            first = self.photo(upload_key=key)
+            retry = self.photo(upload_key=key)
+            self.assertEqual(first.status_code, 201)
+            self.assertEqual(retry.status_code, 200)
+            self.assertEqual(first.data["id"], retry.data["id"])
+            self.assertEqual(ContentMedia.objects.filter(owner=self.owner).count(), 1)
+            self.client.force_authenticate(self.friend)
+            different = self.photo(upload_key=key)
+            self.assertEqual(different.status_code, 201)
+            self.assertNotEqual(first.data["id"], different.data["id"])
 
     def test_album_retry_blocks_foreign_uploads_and_respects_audience_changes(self):
         with tempfile.TemporaryDirectory() as directory, override_settings(MEDIA_ROOT=directory):

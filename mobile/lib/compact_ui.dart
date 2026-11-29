@@ -33,7 +33,10 @@ class EchoPrimaryAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final shape = const RoundedRectangleBorder(
+    final scheme = Theme.of(context).colorScheme;
+    final background = AppTheme.navigationAccent(scheme);
+    final foreground = AppTheme.onNavigationAccent(scheme);
+    const shape = RoundedRectangleBorder(
       borderRadius: BorderRadiusDirectional.only(
         topStart: Radius.circular(24),
         topEnd: Radius.circular(16),
@@ -44,7 +47,11 @@ class EchoPrimaryAction extends StatelessWidget {
     if (!showLabel) {
       return IconButton.filled(
         tooltip: tr(context, label),
-        style: IconButton.styleFrom(shape: shape),
+        style: IconButton.styleFrom(
+          shape: shape,
+          backgroundColor: background,
+          foregroundColor: foreground,
+        ),
         icon: Icon(icon, size: 20),
         onPressed: onPressed,
       );
@@ -54,6 +61,8 @@ class EchoPrimaryAction extends StatelessWidget {
       style: FilledButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: EchoSpace.md),
         shape: shape,
+        backgroundColor: background,
+        foregroundColor: foreground,
       ),
       icon: Icon(icon, size: 20),
       label: EchoLabel(label),
@@ -244,7 +253,8 @@ class EchoConversationRow extends StatelessWidget {
           onTap: onOpen,
           onLongPress: onOptions,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 64),
+            constraints:
+                const BoxConstraints(minHeight: EchoSpace.conversationHeight),
             child: Padding(
               padding: const EdgeInsets.symmetric(
                   horizontal: EchoSpace.md, vertical: EchoSpace.sm),
@@ -264,7 +274,7 @@ class EchoConversationRow extends StatelessWidget {
                               unread > 0 ? FontWeight.w700 : FontWeight.w500,
                         ),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: EchoSpace.xs),
                       Text(
                         preview,
                         maxLines: 1,

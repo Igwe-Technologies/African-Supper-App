@@ -9,6 +9,9 @@ import 'package:file_selector/file_selector.dart';
 import 'package:mime/mime.dart';
 import 'package:share_plus/share_plus.dart';
 import '../api.dart';
+import 'package:echo_device/echo_device.dart';
+import '../storage/offline_media.dart';
+import '../community/gallery.dart' show ZoomPicture;
 import '../language.dart';
 import 'birthdays.dart';
 import 'message_translation.dart';
@@ -905,7 +908,15 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
       'delivered' => 'Delivered',
       _ => 'Sent',
     };
-    final attachment = obj(m['attachment']);
+    final sourceAttachment = obj(m['attachment']);
+    final attachment = sourceAttachment.isEmpty
+        ? sourceAttachment
+        : {
+            ...sourceAttachment,
+            'conversation_id': widget.id,
+            'conversation_title': widget.title,
+            if (m['message_type'] == 'voice_note') 'media_kind': 'voice',
+          };
     final link = Uri.tryParse('${m['body'] ?? ''}'.trim());
     final postId = link != null && !deleted && link.hasAuthority
         ? sharedPostId(link, widget.api)
@@ -942,8 +953,8 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                     actions.isEmpty ? null : () => showMessageActions(m),
                 child: Container(
                   margin: EdgeInsets.only(
-                      top: grouped ? 1 : EchoSpace.xs, bottom: 1),
-                  padding: const EdgeInsets.fromLTRB(10, 5, 10, 5),
+                      top: grouped ? 2 : EchoSpace.xs, bottom: 1),
+                  padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
                   decoration: BoxDecoration(
                       color: m['id'] == widget.focusedMessage
                           ? Theme.of(context).colorScheme.secondaryContainer
@@ -989,7 +1000,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                         if (!deleted && m['reply_to'] != null)
                           Container(
                             margin: const EdgeInsets.only(
-                                top: 2, bottom: EchoSpace.xs),
+                                top: EchoSpace.xs, bottom: EchoSpace.xs),
                             padding: const EdgeInsets.all(EchoSpace.xs),
                             decoration: BoxDecoration(
                               border: Border(
@@ -1027,6 +1038,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                                   fontStyle: deleted
                                       ? FontStyle.italic
                                       : FontStyle.normal)),
+                        const SizedBox(height: 2),
                         Wrap(
                             spacing: EchoSpace.sm,
                             crossAxisAlignment: WrapCrossAlignment.center,
@@ -1192,7 +1204,15 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                 tileWithPrevious: (item, previous, reload) =>
                     bubble(item, reload, previous),
                 latestAtBottom: true,
-                onItemsLoaded: (_) => queueReceipts())),
+                onItemsLoaded: (items) {
+                  queueReceipts();
+                  if (widget.focusedMessage == null) {
+                    unawaited(widget.api
+                        .autoDownloadChat(items, widget.id, automaticallyTried,
+                            () => isActiveChat)
+                        .catchError((Object _) {}));
+                  }
+                })),
         if (widget.focusedMessage != null)
           TextButton.icon(
               icon: const Icon(Icons.chat_outlined),
@@ -1255,10 +1275,12 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
         if (widget.focusedMessage == null && canSend) _composer(c),
       ]));
 
+  final automaticallyTried = <String>{};
+
   Widget _composer(BuildContext context) {
     final enabled = !sending && pendingUpload == null;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
+      padding: const EdgeInsets.fromLTRB(4, 5, 4, 8),
       child: LayoutBuilder(builder: (context, constraints) {
         final useMenu = constraints.maxWidth < 305 ||
             MediaQuery.textScalerOf(context).scale(14) > 21;
@@ -1389,9 +1411,42 @@ class AttachmentPage extends StatefulWidget {
 }
 
 class _AttachmentState extends State<AttachmentPage> {
-  bool busy = false;
+  bool busy = false, available = false;
+  double? progress;
+  String? downloadIssue;
+  DownloadControl? transfer;
   String get url => widget.attachment['file_url'] as String;
   String get mime => widget.attachment['content_type'] as String;
+
+  Future<Uint8List> retained() async {
+    final bytes = await widget.api.downloadChatAttachment(url,
+        attachment: widget.attachment, control: transfer, onProgress: (value) {
+      if (mounted && busy) setState(() => progress = value);
+    });
+    if (mounted && widget.api.canOpenOffline) setState(() => available = true);
+    return bytes;
+  }
+
+  Future<void> keep() async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      progress = null;
+      downloadIssue = null;
+      transfer = DownloadControl();
+    });
+    try {
+      await retained();
+    } catch (error) {
+      if (mounted) setState(() => downloadIssue = '$error');
+    } finally {
+      if (mounted)
+        setState(() {
+          busy = false;
+          transfer = null;
+        });
+    }
+  }
 
   @override
   Widget build(BuildContext c) => Frame(
@@ -1404,33 +1459,65 @@ class _AttachmentState extends State<AttachmentPage> {
         const SizedBox(height: 24),
         if (mime.startsWith('audio/'))
           VoicePlayback(
-            load: () => widget.api
-                .downloadChatAttachment(url, attachment: widget.attachment),
+            load: retained,
             mime: mime,
             seconds: (widget.attachment['duration_seconds'] as num?)?.toInt(),
           ),
         if ('${widget.attachment['content_type']}'.startsWith('image/'))
-          PrivateImage(
-              api: widget.api, url: url, attachment: widget.attachment),
+          InkWell(
+            onTap: () => go(
+                c,
+                Frame(
+                    title: 'Picture',
+                    child: ZoomPicture(
+                        onZoom: (_) {},
+                        child: PrivateImage(
+                            api: widget.api,
+                            url: url,
+                            attachment: widget.attachment)))),
+            child: PrivateImage(
+                api: widget.api, url: url, attachment: widget.attachment),
+          ),
         if (mime.startsWith('video/'))
           OutlinedButton.icon(
               icon: const Icon(Icons.play_circle_outline),
               label: const Text('Play video'),
-              onPressed: () => go(
-                  c,
-                  ClipPage(
-                      load: () => widget.api.downloadChatAttachment(url,
-                          attachment: widget.attachment)))),
-        const Note(
-            'Opened attachments are kept in ${EchoBrand.name} for offline access on this phone.'),
+              onPressed: () => go(c, ClipPage(load: retained))),
+        if (widget.api.canOpenOffline) ...[
+          if (busy && transfer != null) ...[
+            LinearProgressIndicator(
+                value: progress, semanticsLabel: 'Downloading attachment'),
+            Text(progress == null
+                ? 'Preparing download…'
+                : 'Downloading ${(progress! * 100).round()}%'),
+            TextButton(
+                onPressed: transfer!.pause,
+                child: const Text('Pause download')),
+          ],
+          if (available) const Text('Available offline'),
+          if (downloadIssue != null)
+            Note(downloadIssue!, tone: NoteTone.warning),
+          if (!available && !busy)
+            OutlinedButton.icon(
+                onPressed: keep,
+                icon: const Icon(Icons.download_outlined),
+                label: Text(downloadIssue == null
+                    ? 'Keep offline'
+                    : 'Resume or retry download')),
+          const SizedBox(height: EchoSpace.sm),
+        ],
         FilledButton.icon(
-            onPressed: busy
+            onPressed: busy ||
+                    (widget.attachment['id'] as String? ?? '')
+                        .startsWith('card:')
                 ? null
                 : () async {
                     setState(() => busy = true);
                     await attempt(c, () async {
-                      final bytes = await widget.api.downloadChatAttachment(url,
-                          attachment: widget.attachment);
+                      final bytes = (widget.attachment['id'] as String? ?? '')
+                              .startsWith('echo:')
+                          ? await widget.api.download(url)
+                          : await retained();
                       if (c.mounted)
                         await shareBytes(
                             c,
@@ -1454,54 +1541,251 @@ class DownloadedAttachmentsPage extends StatefulWidget {
 }
 
 class _DownloadedAttachmentsState extends State<DownloadedAttachmentsPage> {
-  late Future<List<Json>> saved = widget.api.downloadedAttachments();
+  late var saved = load();
+  String type = 'All media';
+  String? conversation;
+  bool largestFirst = false;
 
-  Future<void> clear() async {
-    if (!await confirm(context, 'Clear downloads?',
-            'You can download attachments again from their chats.') ||
+  Future<
+      ({
+        List<Json> files,
+        int permanent,
+        int temporary,
+        int incomplete,
+        int? free
+      })> load() async {
+    final api = widget.api;
+    final files = await api.downloadedAttachments();
+    final sizes = await api.offlineStorageSizes();
+    final device = await EchoDeviceStatus.read();
+    return (
+      files: files,
+      permanent: sizes.permanent,
+      temporary: sizes.temporary,
+      incomplete: sizes.incomplete,
+      free: device.freeBytes
+    );
+  }
+
+  void refresh() => setState(() => saved = load());
+
+  String kind(Json item) {
+    final id = item['id'] as String;
+    final mime = '${item['content_type']}';
+    if (id.startsWith('card:')) return 'Echo Cards';
+    if (id.startsWith('group:') || item['media_kind'] == 'voice')
+      return 'Voice notes';
+    if (mime.startsWith('image/')) return 'Pictures';
+    if (mime.startsWith('video/')) return 'Videos';
+    if (mime.startsWith('audio/')) return 'Audio';
+    return 'Documents';
+  }
+
+  String size(num bytes) => bytes < 1024
+      ? '${bytes.toInt()} B'
+      : bytes < 1048576
+          ? '${(bytes / 1024).toStringAsFixed(1)} KB'
+          : '${(bytes / 1048576).toStringAsFixed(1)} MB';
+
+  Future<void> remove(Json item) async {
+    if (!await confirm(context, 'Remove this offline file?',
+            'The copy on this phone will be deleted.',
+            action: 'Remove', destructive: true) ||
         !mounted) return;
     await attempt(context, () async {
-      await widget.api.clearDownloadedMedia();
-      if (mounted) setState(() => saved = widget.api.downloadedAttachments());
+      await widget.api.removeDownloadedMedia(item['id'] as String);
+      if (mounted) refresh();
+    });
+  }
+
+  Future<void> clear({required bool permanent}) async {
+    if (permanent &&
+        !await confirm(context, 'Clear all downloads?',
+            'This removes the offline copies saved by this account on this phone.',
+            action: 'Clear downloads', destructive: true)) return;
+    if (!mounted) return;
+    await attempt(context, () async {
+      if (permanent) {
+        await widget.api.clearDownloadedMedia();
+      } else {
+        await widget.api.clearMediaCache();
+      }
+      if (mounted) refresh();
     });
   }
 
   @override
   Widget build(BuildContext context) => Frame(
         title: 'Chat downloads',
-        actions: [TextButton(onPressed: clear, child: const Text('Clear all'))],
-        child: FutureBuilder<List<Json>>(
-            future: saved,
-            builder: (c, snapshot) {
-              final files = snapshot.data;
-              if (files == null)
-                return const Center(child: CircularProgressIndicator());
-              if (files.isEmpty)
-                return const Empty('No downloads yet',
-                    'Open an attachment in a chat to keep it on this phone.');
-              return ListView.builder(
-                itemCount: files.length,
-                itemBuilder: (c, i) {
-                  final attachment = files[i];
-                  final type = '${attachment['content_type']}';
+        child: FutureBuilder(
+          future: saved,
+          builder: (c, snapshot) {
+            if (snapshot.hasError) {
+              return Center(
+                  child: TextButton(
+                      onPressed: refresh,
+                      child: const Text('Retry loading downloads')));
+            }
+            final state = snapshot.data;
+            if (state == null)
+              return const Center(child: CircularProgressIndicator());
+            final conversations = <String, String>{
+              for (final item in state.files)
+                if (item['conversation_id'] is String &&
+                    item['conversation_title'] is String)
+                  item['conversation_id'] as String:
+                      item['conversation_title'] as String,
+            };
+            final filtered = state.files
+                .where((item) =>
+                    (type == 'All media' || kind(item) == type) &&
+                    (conversation == null ||
+                        item['conversation_id'] == conversation))
+                .toList();
+            if (largestFirst)
+              filtered.sort((a, b) => ((b['file_size'] as num?) ?? 0)
+                  .compareTo((a['file_size'] as num?) ?? 0));
+            final duplicateCounts = <String, int>{};
+            for (final item in state.files) {
+              if (item['sha256'] case final String fingerprint) {
+                duplicateCounts.update(fingerprint, (count) => count + 1,
+                    ifAbsent: () => 1);
+              }
+            }
+            return RefreshIndicator(
+              onRefresh: () async {
+                refresh();
+                await saved;
+              },
+              child: ListView.builder(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: EchoSpace.md, vertical: EchoSpace.sm),
+                physics: const AlwaysScrollableScrollPhysics(),
+                itemCount: filtered.length + 1,
+                itemBuilder: (context, index) {
+                  if (index == 0) {
+                    return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('On this phone',
+                              style: Theme.of(c).textTheme.titleMedium),
+                          const SizedBox(height: EchoSpace.xs),
+                          Text(
+                              '${size(state.permanent)} downloads · ${size(state.temporary)} temporary · ${size(state.incomplete)} incomplete'),
+                          if (state.free case final bytes?)
+                            Text('${size(bytes)} free on this device'),
+                          Wrap(spacing: EchoSpace.sm, children: [
+                            TextButton(
+                                onPressed: () => clear(permanent: false),
+                                child: const Text('Clear temporary cache')),
+                            TextButton(
+                                onPressed: state.files.isEmpty
+                                    ? null
+                                    : () => clear(permanent: true),
+                                child: const Text('Clear downloads')),
+                          ]),
+                          const Note(
+                              'Downloads are kept in Echo. Clearing all app data or uninstalling Echo may remove them.'),
+                          if (state.files.isNotEmpty) ...[
+                            DropdownButtonFormField<String>(
+                              value: type,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                  labelText: 'Media type'),
+                              items: [
+                                for (final label in [
+                                  'All media',
+                                  'Pictures',
+                                  'Videos',
+                                  'Voice notes',
+                                  'Audio',
+                                  'Documents',
+                                  'Echo Cards'
+                                ])
+                                  DropdownMenuItem(
+                                      value: label, child: Text(label))
+                              ],
+                              onChanged: (label) =>
+                                  setState(() => type = label!),
+                            ),
+                            if (conversations.isNotEmpty) ...[
+                              const SizedBox(height: EchoSpace.sm),
+                              DropdownButtonFormField<String>(
+                                value: conversations.containsKey(conversation)
+                                    ? conversation
+                                    : '',
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                    labelText: 'Conversation'),
+                                items: [
+                                  const DropdownMenuItem(
+                                      value: '',
+                                      child: Text('All conversations')),
+                                  for (final entry in conversations.entries)
+                                    DropdownMenuItem(
+                                        value: entry.key,
+                                        child: Text(entry.value,
+                                            overflow: TextOverflow.ellipsis))
+                                ],
+                                onChanged: (id) => setState(
+                                    () => conversation = id == '' ? null : id),
+                              ),
+                            ],
+                            FilterChip(
+                                label: const Text('Largest first'),
+                                selected: largestFirst,
+                                onSelected: (value) =>
+                                    setState(() => largestFirst = value)),
+                          ],
+                          if (filtered.isEmpty)
+                            const Empty('No downloads yet',
+                                'Open an attachment or save authorized media to keep it here.'),
+                        ]);
+                  }
+                  final item = filtered[index - 1];
+                  final status = switch (item['status']) {
+                    'available' => 'Available offline',
+                    'revoked' => 'File unavailable',
+                    'paused' => 'Download paused',
+                    'waiting' => 'Waiting for connection',
+                    'failed' => 'Download failed',
+                    _ => 'Incomplete · tap to retry',
+                  };
                   return ListTile(
-                    leading: Icon(type.startsWith('audio/')
-                        ? Icons.mic_none
-                        : type.startsWith('video/')
-                            ? Icons.movie_outlined
-                            : type.startsWith('image/')
-                                ? Icons.image_outlined
-                                : Icons.attach_file),
-                    title: Text('${attachment['file_name']}'),
-                    subtitle: const Text('Saved on this phone'),
-                    onTap: () => go(
-                        c,
-                        AttachmentPage(
-                            api: widget.api, attachment: attachment)),
+                    leading: Icon(switch (kind(item)) {
+                      'Pictures' || 'Echo Cards' => Icons.image_outlined,
+                      'Videos' => Icons.videocam_outlined,
+                      'Voice notes' || 'Audio' => Icons.mic_none,
+                      _ => Icons.attach_file,
+                    }),
+                    title: Text('${item['file_name']}',
+                        maxLines: 2, overflow: TextOverflow.ellipsis),
+                    subtitle: Text([
+                      status,
+                      if (item['file_size'] is num)
+                        size(item['file_size'] as num),
+                      if ((duplicateCounts[item['sha256']] ?? 0) > 1)
+                        'Same bytes as another file',
+                    ].join(' · ')),
+                    trailing: IconButton(
+                        tooltip: 'Remove offline file',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () => remove(item)),
+                    onTap: item['status'] == 'revoked'
+                        ? null
+                        : () async {
+                            await go(
+                                c,
+                                AttachmentPage(
+                                    api: widget.api, attachment: item));
+                            if (mounted) refresh();
+                          },
                   );
                 },
-              );
-            }),
+              ),
+            );
+          },
+        ),
       );
 }
 

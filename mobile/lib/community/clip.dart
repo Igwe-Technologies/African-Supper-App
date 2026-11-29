@@ -413,6 +413,10 @@ class _ClipState extends State<ClipPage> with WidgetsBindingObserver {
                           : VideoPlayer(controller)),
                   controls,
                   if (widget.edit) ...[
+                    const SizedBox(height: EchoSpace.md),
+                    Text('Trim and cover',
+                        style: Theme.of(context).textTheme.titleMedium),
+                    const SizedBox(height: EchoSpace.sm),
                     Text(
                         'Clip ${start.toStringAsFixed(1)}–${end.toStringAsFixed(1)} s · cover ${cover.toStringAsFixed(1)} s'),
                     RangeSlider(
@@ -453,6 +457,10 @@ class _ClipState extends State<ClipPage> with WidgetsBindingObserver {
                               height: 86,
                               cacheHeight: 190,
                               fit: BoxFit.contain)),
+                    const SizedBox(height: EchoSpace.md),
+                    Text('Video appearance',
+                        style: Theme.of(context).textTheme.titleMedium),
+                    const SizedBox(height: EchoSpace.sm),
                     DropdownButtonFormField<String>(
                         value: look,
                         decoration:
@@ -465,6 +473,7 @@ class _ClipState extends State<ClipPage> with WidgetsBindingObserver {
                         onChanged: (value) {
                           if (value != null) setState(() => look = value);
                         }),
+                    const SizedBox(height: EchoSpace.sm),
                     DropdownButtonFormField<String>(
                         value: sticker,
                         decoration: const InputDecoration(labelText: 'Sticker'),
@@ -476,10 +485,12 @@ class _ClipState extends State<ClipPage> with WidgetsBindingObserver {
                         onChanged: (value) {
                           if (value != null) setState(() => sticker = value);
                         }),
+                    const SizedBox(height: EchoSpace.sm),
                     TextField(
                         controller: caption,
                         maxLength: 140,
-                        maxLines: 2,
+                        minLines: 2,
+                        maxLines: 4,
                         decoration: const InputDecoration(
                             labelText: 'On-video caption'),
                         onChanged: (_) => setState(() {})),

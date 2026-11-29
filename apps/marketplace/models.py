@@ -14,6 +14,7 @@ class Listing(BaseModel):
     stock = models.PositiveIntegerField(default=0)
     is_published = models.BooleanField(default=False)
     is_hidden = models.BooleanField(default=False)
+    submission_key = models.UUIDField(null=True, editable=False)
 
     trading_area = models.CharField(max_length=100, blank=True)
     latitude = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True)
@@ -21,7 +22,8 @@ class Listing(BaseModel):
 
     class Meta:
         constraints = [
-            models.CheckConstraint(condition=models.Q(price__gte=0), name="listing_price_nonnegative")
+            models.CheckConstraint(condition=models.Q(price__gte=0), name="listing_price_nonnegative"),
+            models.UniqueConstraint(fields=["owner", "submission_key"], name="unique_listing_submission"),
         ]
 
 

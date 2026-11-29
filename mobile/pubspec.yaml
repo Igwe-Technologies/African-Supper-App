@@ -22,6 +22,9 @@ dependencies:
   http: 1.2.2
   intl: 0.19.0
   crypto: 3.0.6
+  cryptography: 2.7.0
+  echo_device:
+    path: packages/echo_device
   path_provider: 2.1.5
   http_parser: 4.0.2
   image_picker: 1.1.2

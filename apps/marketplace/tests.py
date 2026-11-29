@@ -50,6 +50,19 @@ class MarketplaceReputationTests(APITestCase):
         self.client.force_authenticate(buyer)
         return self.client.post(f"/api/v1/orders/{order.id}/rate/", {"stars": stars})
 
+    def test_retrying_a_listing_submission_creates_one_listing_per_seller(self):
+        route = "/api/v1/marketplace/listings/"
+        key = uuid.uuid4()
+        payload = {**self.payload, "submission_key": key}
+        first = self.client.post(route, payload)
+        replay = self.client.post(route, payload)
+        self.assertEqual((first.status_code, replay.status_code), (201, 200))
+        self.assertEqual(first.data["id"], replay.data["id"])
+        self.assertEqual(Listing.objects.filter(owner=self.seller, submission_key=key).count(), 1)
+        self.client.force_authenticate(self.buyers[0])
+        self.assertEqual(self.client.post(route, payload).status_code, 400)
+        self.assertFalse(Listing.objects.filter(owner=self.buyers[0], submission_key=key).exists())
+
     def test_appeal_is_private_and_only_staff_can_restore_posting(self):
         from rest_framework.exceptions import PermissionDenied, ValidationError
 

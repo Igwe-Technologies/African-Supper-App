@@ -359,21 +359,27 @@ class _VideoFeedState extends State<VideoFeedPage> {
                   : () => openAction(() => widget.onShare!(context, post)),
               icon: const Icon(Icons.ios_share),
             ),
-          if (!widget.story &&
-              post['audience'] == 'public' &&
-              widget.api.canSaveEchoDrafts)
+          if (downloadPath is String && widget.api.canOpenOffline)
             IconButton(
-                tooltip: 'Keep video offline',
-                icon: const Icon(Icons.offline_pin_outlined),
-                onPressed: actionOpen
-                    ? null
-                    : () => openAction(() async {
-                          await widget.api
-                              .keepPublicVideoOffline(media['path'] as String);
-                          if (mounted)
-                            notice(context,
-                                'Video saved for temporary offline viewing.');
-                        })),
+              tooltip: 'Keep video offline',
+              icon: const Icon(Icons.offline_pin_outlined),
+              onPressed: actionOpen
+                  ? null
+                  : () => openAction(() async {
+                        await widget.api.keepEchoMedia(downloadPath, {
+                          'file_name': 'echo-${post['id']}.mp4',
+                          'content_type': 'video/mp4',
+                          'echo_id': post['id'],
+                          'duration_seconds': media['duration_seconds'],
+                        }, onProgress: (value) {
+                          if (mounted && actionOpen)
+                            setState(() => downloadProgress = value);
+                        });
+                        if (mounted)
+                          notice(context,
+                              'Video available offline in Chat downloads.');
+                      }),
+            ),
           if (downloadPath is String) ...[
             IconButton(
               tooltip: 'Download video',

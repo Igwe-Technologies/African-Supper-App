@@ -311,6 +311,7 @@ class PageList extends StatefulWidget {
       this.latestAtBottom = false,
       this.cacheOnPhone = false,
       this.publicCacheOnly = false,
+      this.cacheFilter,
       this.singleItem = false,
       this.empty = 'Nothing here yet',
       this.hint = 'New items will appear here.',
@@ -319,7 +320,7 @@ class PageList extends StatefulWidget {
   final String path, empty, hint;
   final Widget Function(Json, VoidCallback) tile;
   final Widget Function(Json, Json?, VoidCallback)? tileWithPrevious;
-  final bool Function(Json)? itemFilter;
+  final bool Function(Json)? itemFilter, cacheFilter;
   final Widget? header;
   final EdgeInsetsGeometry padding;
   final bool olderFirst,
@@ -396,8 +397,9 @@ class PageListState extends State<PageList> {
       }
       var d = await widget.api.request(widget.path);
       if (widget.cacheOnPhone && mounted && gen == generation) {
-        final results = rows(d).where(
-            (item) => !widget.publicCacheOnly || item['audience'] == 'public');
+        final results = rows(d).where((item) =>
+            widget.cacheFilter?.call(item) ??
+            (!widget.publicCacheOnly || item['audience'] == 'public'));
         unawaited(widget.api.saveLocalList(
             widget.path, {'results': results.take(50).toList()},
             publicOnly: widget.publicCacheOnly));
@@ -654,7 +656,9 @@ Future<bool> edit(BuildContext c,
         required List<Field> fields,
         required Future<void> Function(Json) save,
         String? description,
-        String action = 'Save'}) async =>
+        String action = 'Save',
+        Future<void> Function(Json)? saveDraft,
+        double fieldGap = 8}) async =>
     await go<bool>(
         c,
         EditPage(
@@ -662,6 +666,8 @@ Future<bool> edit(BuildContext c,
             fields: fields,
             save: save,
             description: description,
+            saveDraft: saveDraft,
+            fieldGap: fieldGap,
             action: action)) ??
     false;
 
@@ -672,16 +678,20 @@ class EditPage extends StatefulWidget {
       required this.fields,
       required this.save,
       this.description,
+      this.saveDraft,
+      this.fieldGap = 8,
       this.action = 'Save'});
   final String title, action;
   final String? description;
   final List<Field> fields;
   final Future<void> Function(Json) save;
+  final Future<void> Function(Json)? saveDraft;
+  final double fieldGap;
   @override
   State<EditPage> createState() => _EditState();
 }
 
-class _EditState extends State<EditPage> {
+class _EditState extends State<EditPage> with WidgetsBindingObserver {
   final form = GlobalKey<FormState>();
   late final inputs = {
     for (final f in widget.fields) f.key: TextEditingController(text: f.initial)
@@ -689,8 +699,49 @@ class _EditState extends State<EditPage> {
   bool busy = false;
   final visibleSecrets = <String>{};
   String? error;
+  Timer? autosave;
+  bool draftChanged = false, saved = false;
+  Json get draft => {
+        for (final f in widget.fields)
+          if (!f.secret && !f.otp) f.key: inputs[f.key]!.text
+      };
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.saveDraft != null) {
+      WidgetsBinding.instance.addObserver(this);
+      for (final input in inputs.values) {
+        input.addListener(scheduleDraft);
+      }
+    }
+  }
+
+  void scheduleDraft() {
+    draftChanged = true;
+    autosave?.cancel();
+    autosave = Timer(const Duration(milliseconds: 400), flushDraft);
+  }
+
+  void flushDraft() {
+    if (widget.saveDraft == null || !draftChanged || saved || busy) return;
+    draftChanged = false;
+    unawaited(widget.saveDraft!(draft).catchError((Object _) {
+      if (mounted)
+        setState(() => error = 'Could not save the draft on this phone.');
+    }));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) flushDraft();
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    autosave?.cancel();
+    flushDraft();
     for (final c in inputs.values) {
       c.dispose();
     }
@@ -699,15 +750,19 @@ class _EditState extends State<EditPage> {
 
   Future<void> save() async {
     if (busy || !form.currentState!.validate()) return;
+    final persist = widget.saveDraft;
+    autosave?.cancel();
     setState(() {
       busy = true;
       error = null;
     });
     try {
+      if (persist != null) await persist(draft);
       await widget.save({
         for (final f in widget.fields)
           f.key: f.secret ? inputs[f.key]!.text : inputs[f.key]!.text.trim()
       });
+      saved = true;
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (mounted) setState(() => error = '$e');
@@ -725,7 +780,7 @@ class _EditState extends State<EditPage> {
             if (widget.description != null) Note(widget.description!),
             for (final f in widget.fields) ...[
               Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  padding: EdgeInsets.symmetric(vertical: widget.fieldGap),
                   child: f.options != null
                       ? DropdownButtonFormField<String>(
                           value: f.options!.containsKey(inputs[f.key]!.text)

@@ -4,6 +4,7 @@ from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
 
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Count, DateTimeField, Exists, OuterRef, Q, Subquery, UUIDField
 from django.db.models.functions import Coalesce, Substr
@@ -44,6 +45,7 @@ from apps.profiles.permissions import can_call, can_message, can_view_profile, i
 from apps.profiles.serializers import PublicProfileSerializer
 from apps.social.engagement import post_metrics, record_active, record_engagement
 from apps.social.models import Bookmark, Comment, ContentMedia, Follow, Like, Post, Repost
+from apps.social.playback import private_media_response
 from apps.social.publishing import PublishSerializer, PublishViewMixin, validate_selected_contacts
 from apps.social.realtime import publish_repost_change
 from apps.social.visibility import visible_comments, visible_posts, visible_stories
@@ -646,10 +648,28 @@ class ListingViewSet(OwnedViewSet):
         )
 
     @transaction.atomic
-    def perform_create(self, serializer):
+    def create(self, request, *args, **kwargs):
+        key = request.data.get("submission_key")
+        if key is None:
+            return super().create(request, *args, **kwargs)
+        key = serializers.UUIDField().run_validation(key)
+        # Serialize submissions by this seller. Other sellers remain independent.
+        get_user_model().objects.select_for_update().get(pk=request.user.pk)
+        existing = Listing.objects.filter(owner=request.user, submission_key=key).first()
+        if existing:
+            if existing.is_hidden:
+                raise ValidationError("This listing request is closed. Start a new listing.")
+            return Response(self.get_serializer(existing).data, status=200)
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer, submission_key=key)
+        return Response(serializer.data, status=201)
+
+    @transaction.atomic
+    def perform_create(self, serializer, **options):
         business = serializer.validated_data.get("business")
         check_posting(self.request.user, business.pk if business else None)
-        super().perform_create(serializer)
+        serializer.save(owner=self.request.user, **options)
 
     @transaction.atomic
     def update(self, request, *args, **kwargs):
@@ -1269,6 +1289,8 @@ class GroupViewSet(OwnedViewSet):
             data.update(
                 message_type="voice_note",
                 attachment={
+                    "id": str(message.id),
+                    "conversation_id": str(message.group_id),
                     "file_url": reverse("groups-voice-file", args=[message.group_id, message.id]),
                     "file_name": "Voice message",
                     "content_type": message.voice_content_type,
@@ -1460,7 +1482,9 @@ class GroupViewSet(OwnedViewSet):
             visible_group_messages(group, request.user),
             pk=message_id,
         )
-        return private_group_file(message.voice_file, message.voice_content_type, "voice-message")
+        return private_media_response(
+            request, message.voice_file, message.voice_content_type, "voice-message"
+        )
 
 
 class NotificationSerializer(serializers.ModelSerializer):

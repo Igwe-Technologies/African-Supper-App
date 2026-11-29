@@ -1,20 +1,22 @@
 """Staged community uploads and access-controlled playback."""
 
+import json
 import logging
 import math
 import os
 import subprocess
 import tempfile
 from datetime import timedelta
+from hashlib import sha256
 from pathlib import Path
 from threading import BoundedSemaphore
 
 from django.core.files import File
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
@@ -221,6 +223,7 @@ class UploadThrottle(UserRateThrottle):
 class UploadSerializer(serializers.Serializer):
     file = serializers.FileField()
     kind = serializers.ChoiceField(choices=["photo", "video"])
+    upload_key = serializers.UUIDField(required=False)
     start = serializers.FloatField(default=0, min_value=0, max_value=600)
     end = serializers.FloatField(required=False, min_value=0.1, max_value=690)
     cover_time = serializers.FloatField(default=0, min_value=0, max_value=90)
@@ -250,6 +253,19 @@ class UploadSerializer(serializers.Serializer):
         return data
 
 
+def upload_fingerprint(data):
+    digest = sha256()
+    properties = {name: value for name, value in data.items() if name not in {"file", "cover", "upload_key"}}
+    digest.update(json.dumps(properties, sort_keys=True).encode())
+    for field in ("file", "cover"):
+        if data.get(field):
+            digest.update(str(data[field].size).encode() + b":")
+            for chunk in data[field].chunks():
+                digest.update(chunk)
+            data[field].seek(0)
+    return digest.hexdigest()
+
+
 class ContentMediaUploadView(APIView):
     parser_classes = [MultiPartParser]
     throttle_classes = [UploadThrottle]
@@ -260,9 +276,18 @@ class ContentMediaUploadView(APIView):
         data = serializer.validated_data
         drafts = staged(request.user)
         drafts.filter(created_at__lt=timezone.now() - STAGING_AGE).delete()
+        key = data.get("upload_key")
+        fingerprint = upload_fingerprint(data) if key else ""
+        previous = ContentMedia.objects.filter(owner=request.user, upload_key=key) if key else None
+        if previous is not None and (existing := previous.first()) is not None:
+            if existing.upload_fingerprint != fingerprint:
+                raise ValidationError({"upload_key": "This upload key belongs to a different file."})
+            return Response(media_data(existing), status=200)
         if drafts.count() >= 24:
             raise ValidationError("Remove an unused upload before adding more media.")
-        media = ContentMedia(owner=request.user, kind=data["kind"])
+        media = ContentMedia(
+            owner=request.user, kind=data["kind"], upload_key=key, upload_fingerprint=fingerprint
+        )
         try:
             if media.kind == "photo":
                 try:
@@ -284,7 +309,14 @@ class ContentMediaUploadView(APIView):
                     caption=data["video_caption"],
                     custom_cover=data.get("cover"),
                 )
-            media.save()
+            with transaction.atomic():
+                media.save()
+        except IntegrityError:
+            discard_media_files(media)
+            existing = previous.first() if previous is not None else None
+            if existing is None or existing.upload_fingerprint != fingerprint:
+                raise
+            return Response(media_data(existing), status=200)
         except Exception:
             discard_media_files(media)
             raise
@@ -315,10 +347,7 @@ class ContentMediaView(APIView):
 
 
 class ContentMediaDownloadView(APIView):
-    def get(self, request, media_id):
-        # Evaluate the latest permission and audience together on each save.
-        from apps.social.exports import export_response
-
+    def authorized_media(self, request):
         posts = visible_posts(request.user)
         stories = visible_stories(request.user)
         access = Q(kind="video") & (
@@ -329,11 +358,20 @@ class ContentMediaDownloadView(APIView):
             Q(post__in=posts.filter(allow_photo_downloads=True))
             | Q(story__in=stories.filter(allow_photo_downloads=True))
         )
-        media = get_object_or_404(
-            ContentMedia.objects.select_related("owner__profile").filter(access), pk=media_id
-        )
+        return ContentMedia.objects.filter(access)
+
+    def head(self, request, media_id):
+        get_object_or_404(self.authorized_media(request), pk=media_id)
+        return HttpResponse(headers={"Cache-Control": "private, no-store"})
+
+    def get(self, request, media_id):
+        # Evaluate current permissions both before and after rendering the export.
+        from apps.social.exports import export_response
+
+        allowed = self.authorized_media(request)
+        media = get_object_or_404(allowed.select_related("owner__profile"), pk=media_id)
         response = export_response(media)
-        if not ContentMedia.objects.filter(access, pk=media.pk).exists():
+        if not allowed.filter(pk=media.pk).exists():
             response.close()
             raise Http404
         return response

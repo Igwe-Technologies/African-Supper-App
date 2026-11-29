@@ -9,6 +9,7 @@ send_message, mark_read) via channels.testing.WebsocketCommunicator.
 
 import io
 
+from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -353,6 +354,36 @@ class AttachmentEndpointTests(MessagingTestCase):
         self.assertIsNotNone(response.data["attachment"]["thumbnail_url"])
         self.assertEqual(response.data["attachment"]["width"], 10)
         self.assertEqual(response.data["attachment"]["height"], 10)
+
+    def test_resume_headers_are_available_only_to_authorized_participants(self):
+        image = SimpleUploadedFile("photo.png", _png_bytes().read(), content_type="image/png")
+        message = self.client.post(
+            reverse("messaging:message-attachment-upload", args=[self.conv.id]),
+            {"message_type": "image", "file": image},
+            format="multipart",
+        ).data
+        url = message["attachment"]["file_url"]
+        self.client.force_authenticate(self.u2)
+        metadata = self.client.head(url)
+        self.assertEqual(metadata.status_code, 200)
+        self.assertEqual(metadata["Accept-Ranges"], "bytes")
+        self.assertEqual(int(metadata["Content-Length"]), message["attachment"]["file_size"])
+
+        response = self.client.get(url, headers={"Range": "bytes=0-3", "If-Range": metadata["ETag"]})
+        self.assertEqual(response.status_code, 206)
+        self.assertEqual(response["Content-Length"], "4")
+        self.assertTrue(response["Content-Range"].startswith("bytes 0-3/"))
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+
+        async def downloaded_part():
+            return b"".join([chunk async for chunk in response.streaming_content])
+
+        self.assertEqual(len(async_to_sync(downloaded_part)()), 4)
+        invalid = self.client.get(url, headers={"Range": "bytes=999999999-"})
+        self.assertEqual(invalid.status_code, 416)
+        self.client.force_authenticate(_make_user("+23276300039"))
+        self.assertGreaterEqual(self.client.head(url).status_code, 400)
+        self.assertGreaterEqual(self.client.get(url, headers={"Range": "bytes=0-3"}).status_code, 400)
 
     def test_blocked_chat_cannot_download_old_photo_or_thumbnail(self):
         image = SimpleUploadedFile("photo.png", _png_bytes().read(), content_type="image/png")
