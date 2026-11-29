@@ -4,6 +4,7 @@ import wave
 from datetime import timedelta
 from uuid import uuid4
 
+from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -60,8 +61,19 @@ class GroupUpgradesTests(APITestCase):
             audio = receiver.get(url)
             self.assertEqual(audio["Cache-Control"], "private, no-store")
             self.assertTrue(b"".join(audio.streaming_content).startswith(b"RIFF"))
+            info = receiver.head(url)
+            self.assertEqual(info.status_code, 200)
+            self.assertEqual(info["Accept-Ranges"], "bytes")
+            partial = receiver.get(url, headers={"Range": "bytes=0-3", "If-Range": info["ETag"]})
+            self.assertEqual(partial.status_code, 206)
+
+            async def downloaded_part():
+                return b"".join([chunk async for chunk in partial.streaming_content])
+
+            self.assertEqual(async_to_sync(downloaded_part)(), b"RIFF")
             receiver.force_authenticate(self.other)
             self.assertEqual(receiver.get(url).status_code, 404)
+            self.assertEqual(receiver.head(url).status_code, 404)
             receiver.force_authenticate(self.owner)
             self.assertEqual(receiver.delete(self.group + f"members/{self.member.id}/").status_code, 204)
             receiver.force_authenticate(self.member)

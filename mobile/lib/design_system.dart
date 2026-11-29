@@ -5,6 +5,7 @@ import 'echo_brand.g.dart';
 abstract final class EchoSpace {
   static const xs = 4.0, sm = 8.0, md = 12.0, lg = 16.0, xl = 24.0, xxl = 32.0;
   static const radius = 14.0, panelRadius = 20.0, sheetRadius = 26.0;
+  static const conversationHeight = 72.0;
   static const touch = 48.0, icon = 22.0, contentWidth = 760.0;
 }
 
@@ -54,6 +55,16 @@ abstract final class AppTheme {
   static Color warmPanel(BuildContext context) =>
       Theme.of(context).colorScheme.surface;
 
+  static Color navigationAccent(ColorScheme scheme) =>
+      scheme.brightness == Brightness.dark
+          ? const Color(0xffffaf87)
+          : const Color(EchoPalette.primaryDark);
+
+  static Color onNavigationAccent(ColorScheme scheme) =>
+      scheme.brightness == Brightness.dark
+          ? const Color(0xff381505)
+          : Colors.white;
+
   static ThemeData _build(Brightness brightness) {
     final dark = brightness == Brightness.dark;
     final canvas =
@@ -93,6 +104,8 @@ abstract final class AppTheme {
       error: dark ? const Color(0xffffb4ab) : const Color(0xffa72824),
       onError: dark ? const Color(0xff530c08) : Colors.white,
     );
+    final nav = navigationAccent(scheme);
+    final navInk = onNavigationAccent(scheme);
     final base = ThemeData(useMaterial3: true, colorScheme: scheme);
     final text = base.textTheme;
     final typography = text.copyWith(
@@ -233,7 +246,7 @@ abstract final class AppTheme {
         backgroundColor: scheme.surface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        indicatorColor: scheme.secondaryContainer,
+        indicatorColor: nav,
         indicatorShape: const RoundedRectangleBorder(
           borderRadius: BorderRadiusDirectional.only(
             topStart: Radius.circular(18),
@@ -246,7 +259,7 @@ abstract final class AppTheme {
             (states) => typography.labelMedium?.copyWith(
                   fontSize: 11,
                   color: states.contains(WidgetState.selected)
-                      ? scheme.primary
+                      ? nav
                       : scheme.onSurfaceVariant,
                   fontWeight: states.contains(WidgetState.selected)
                       ? FontWeight.w800
@@ -254,14 +267,15 @@ abstract final class AppTheme {
                 )),
         iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
               color: states.contains(WidgetState.selected)
-                  ? scheme.onSecondaryContainer
+                  ? navInk
                   : scheme.onSurfaceVariant,
             )),
       ),
       navigationRailTheme: NavigationRailThemeData(
         backgroundColor: scheme.surface,
-        indicatorColor: scheme.secondaryContainer,
-        selectedIconTheme: IconThemeData(color: scheme.onSecondaryContainer),
+        indicatorColor: nav,
+        selectedIconTheme: IconThemeData(color: navInk),
+        selectedLabelTextStyle: typography.labelMedium?.copyWith(color: nav),
         unselectedIconTheme: IconThemeData(color: scheme.onSurfaceVariant),
       ),
       cardTheme: CardTheme(

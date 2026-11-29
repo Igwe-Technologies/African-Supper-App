@@ -317,7 +317,8 @@ class _CardState extends State<EchoCardPage> {
     if (mounted) setState(() => busy = false);
   }
 
-  Future<void> exportCard({required bool share}) => perform(() async {
+  Future<void> exportCard({required bool share, bool offline = false}) =>
+      perform(() async {
         final current = index;
         // Recheck permission and use the author's latest text when exporting.
         final cards = await load();
@@ -333,6 +334,20 @@ class _CardState extends State<EchoCardPage> {
               sharePositionOrigin: echoShareOrigin(context));
         } else {
           final page = current.clamp(0, cards.length - 1).toInt();
+          if (offline) {
+            await widget.api.keepEchoCard(
+                'social/posts/${widget.id}/card/',
+                {
+                  'file_name': filename(page),
+                  'content_type': 'image/png',
+                  'card_page':
+                      '${design.name}-${font.name}-${template.name}-$date-$page',
+                },
+                cards[page]);
+            if (mounted)
+              notice(context, 'Echo Card available offline in Chat downloads.');
+            return;
+          }
           final saved =
               await saveMedia(cards[page], filename(page), 'image/png');
           if (saved && mounted) notice(context, 'Echo Card saved.');
@@ -373,6 +388,13 @@ class _CardState extends State<EchoCardPage> {
     return Frame(
       title: 'Echo Card',
       actions: [
+        if (widget.api.canOpenOffline)
+          IconButton(
+            tooltip: 'Keep Echo Card offline',
+            icon: const Icon(Icons.offline_pin_outlined),
+            onPressed:
+                busy ? null : () => exportCard(share: false, offline: true),
+          ),
         PopupMenuButton<_CardAction>(
           tooltip: 'More options',
           enabled: !busy,
@@ -395,7 +417,7 @@ class _CardState extends State<EchoCardPage> {
       ],
       child: Column(children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
           child: Wrap(
             spacing: 10,
             runSpacing: 6,

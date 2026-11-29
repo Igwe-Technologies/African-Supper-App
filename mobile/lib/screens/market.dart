@@ -10,55 +10,78 @@ import 'organizer.dart';
 
 Future<bool> listingForm(BuildContext c, SankofaApi api,
     [Json? p, Json? business]) async {
-  final countries = await api.allCountries();
-  final currencies = <String, String>{
-    for (final c in countries)
-      if (c['default_currency'] != null)
-        '${c['default_currency']['id']}': '${c['default_currency']['code']}'
-  };
-  if (!c.mounted) return false;
-  if (currencies.isEmpty) {
-    notice(c, 'No active currencies are configured.');
-    return false;
+  final scope = business?['id'] as String? ?? 'individual';
+  final saved =
+      p == null ? await api.listingDraft(scope) : const <String, dynamic>{};
+  final submission = saved['submission_key'] as String? ?? const Uuid().v4();
+  final initial = p ?? obj(saved['fields']);
+  List<Json> countries;
+  try {
+    countries = await api.allCountries();
+  } on ApiException catch (error) {
+    if (!error.isConnectionIssue || p != null) rethrow;
+    countries = [];
   }
+  final currencies = <String, String>{
+    for (final country in countries)
+      if (country['default_currency'] != null)
+        '${country['default_currency']['id']}':
+            '${country['default_currency']['code']}'
+  };
+  final initialCurrency = initial['currency'] as String?;
+  if (initialCurrency != null && !currencies.containsKey(initialCurrency)) {
+    currencies[initialCurrency] = 'Saved currency';
+  }
+  if (!c.mounted) return false;
   return edit(c,
       title: business != null
           ? 'Post for ${business['name']}'
           : p == null
               ? 'Create listing'
               : 'Edit listing',
-      description:
-          'Listings start as drafts. Optional coordinates must be rounded to two decimals and describe a PUBLIC trading area, never your private home.',
+      description: currencies.isEmpty
+          ? 'Reconnect to choose a currency. You can prepare this listing on your phone.'
+          : 'Optional coordinates describe a public trading area and use two decimal places.',
+      fieldGap: 9,
+      saveDraft: p == null && api.canOpenOffline
+          ? (fields) => api.saveListingDraft(scope, {
+                'submission_key': submission,
+                'fields': fields,
+              })
+          : null,
       fields: [
-        Field('title', 'Item name', initial: '${p?['title'] ?? ''}'),
+        Field('title', 'Item name', initial: '${initial['title'] ?? ''}'),
         Field('description', 'Description',
-            initial: '${p?['description'] ?? ''}',
+            initial: '${initial['description'] ?? ''}',
             required: false,
             max: 4000,
             lines: 4),
         Field('trading_area', 'Public trading area (optional)',
-            initial: '${p?['trading_area'] ?? ''}', required: false, max: 100),
+            initial: '${initial['trading_area'] ?? ''}',
+            required: false,
+            max: 100),
         Field('latitude', 'Approximate trading latitude (optional)',
-            initial: '${p?['latitude'] ?? ''}', required: false),
+            initial: '${initial['latitude'] ?? ''}', required: false),
         Field('longitude', 'Approximate trading longitude (optional)',
-            initial: '${p?['longitude'] ?? ''}', required: false),
+            initial: '${initial['longitude'] ?? ''}', required: false),
         Field('price', 'Price per item',
-            initial: '${p?['price'] ?? ''}',
+            initial: '${initial['price'] ?? ''}',
             type: const TextInputType.numberWithOptions(decimal: true),
             validate: (v) => RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(v)
                 ? null
                 : 'Enter an amount with up to two decimals'),
         Field('currency', 'Currency',
-            initial: '${p?['currency'] ?? currencies.keys.first}',
+            initial: initialCurrency ??
+                (currencies.isEmpty ? '' : currencies.keys.first),
             options: currencies),
         Field('stock', 'Available quantity',
-            initial: '${p?['stock'] ?? 1}',
+            initial: '${initial['stock'] ?? 1}',
             type: TextInputType.number,
             validate: (v) => int.tryParse(v) != null && int.parse(v) >= 0
                 ? null
                 : 'Enter a whole number, 0 or more'),
         Field('is_published', 'Visibility',
-            initial: '${p?['is_published'] ?? false}',
+            initial: '${initial['is_published'] ?? false}',
             options: const {
               'false': 'Draft · only you',
               'true': 'Published · marketplace'
@@ -66,8 +89,10 @@ Future<bool> listingForm(BuildContext c, SankofaApi api,
       ], save: (d) async {
     await api.request('marketplace/listings/${p == null ? '' : '${p['id']}/'}',
         method: p == null ? 'POST' : 'PATCH',
+        replayable: p == null,
         data: {
           ...d,
+          if (p == null) 'submission_key': submission,
           if (business != null) 'business': business['id'],
           'latitude': '${d['latitude']}'.trim().isEmpty ? null : d['latitude'],
           'longitude':
@@ -75,6 +100,13 @@ Future<bool> listingForm(BuildContext c, SankofaApi api,
           'stock': int.parse(d['stock']),
           'is_published': d['is_published'] == 'true'
         });
+    if (p == null && api.canOpenOffline) {
+      try {
+        await api.removeListingDraft(scope);
+      } catch (_) {
+        // The same submission key will recover the listing after a retry.
+      }
+    }
   });
 }
 
@@ -119,6 +151,11 @@ class _MarketState extends State<MarketPage> {
             key: list,
             api: widget.api,
             path: searchPath,
+            cacheOnPhone: true,
+            publicCacheOnly: true,
+            cacheFilter: (item) =>
+                item['is_published'] == true &&
+                item['owner'] != widget.api.userId,
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 76),
             header: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -211,28 +248,34 @@ class _MarketState extends State<MarketPage> {
                 ]),
             empty: 'Your local marketplace',
             hint: 'Create a listing to offer something to your community.',
-            tile: (p, reload) => Card(
-                child: ListTile(
-                    onLongPress: () =>
-                        remindAbout(c, widget.api, 'listing', p['id']),
-                    contentPadding: const EdgeInsets.symmetric(
-                        horizontal: EchoSpace.md, vertical: EchoSpace.sm),
-                    leading: Container(
-                        padding: const EdgeInsets.all(EchoSpace.sm),
-                        decoration: BoxDecoration(
-                            color: Theme.of(c).colorScheme.tertiaryContainer,
-                            borderRadius: BorderRadius.circular(EchoSpace.md)),
-                        child: Icon(Icons.shopping_bag_outlined,
-                            color:
-                                Theme.of(c).colorScheme.onTertiaryContainer)),
-                    title: Text('${p['title']}',
-                        style: Theme.of(c).textTheme.titleMedium),
-                    subtitle: Text(
-                        '${widget.api.currency(p['currency'])} ${p['price']}\n${p['stock']} available · ${p['trading_area'] ?? ''}${p['distance_km'] != null ? ' · ~${(p['distance_km'] as num).toStringAsFixed(1)} km' : ''}${p['is_published'] == true ? '' : ' · Draft'}'),
-                    onTap: () async {
-                      await go(c, ListingPage(api: widget.api, id: p['id']));
-                      reload();
-                    }))),
+            tile: (p, reload) => Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Card(
+                    child: ListTile(
+                        onLongPress: () =>
+                            remindAbout(c, widget.api, 'listing', p['id']),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: EchoSpace.md, vertical: 10),
+                        leading: Container(
+                            padding: const EdgeInsets.all(EchoSpace.sm),
+                            decoration: BoxDecoration(
+                                color:
+                                    Theme.of(c).colorScheme.tertiaryContainer,
+                                borderRadius:
+                                    BorderRadius.circular(EchoSpace.md)),
+                            child: Icon(Icons.shopping_bag_outlined,
+                                color: Theme.of(c)
+                                    .colorScheme
+                                    .onTertiaryContainer)),
+                        title: Text('${p['title']}',
+                            style: Theme.of(c).textTheme.titleMedium),
+                        subtitle: Text(
+                            '${widget.api.currency(p['currency'])} ${p['price']}\n${p['stock']} available · ${p['trading_area'] ?? ''}${p['distance_km'] != null ? ' · ~${(p['distance_km'] as num).toStringAsFixed(1)} km' : ''}${p['is_published'] == true ? '' : ' · Draft'}'),
+                        onTap: () async {
+                          await go(
+                              c, ListingPage(api: widget.api, id: p['id']));
+                          reload();
+                        })))),
         PositionedDirectional(
             end: EchoSpace.lg,
             bottom: EchoSpace.lg,
@@ -331,12 +374,17 @@ class _ListingState extends State<ListingPage> {
                       color: Theme.of(c).colorScheme.onTertiaryContainer)),
               const SizedBox(height: 24),
               if (p!['business_name'] != null)
-                Text('Sold by ${p!['business_name']}'),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: EchoSpace.xs),
+                  child: Text('Sold by ${p!['business_name']}'),
+                ),
               if (p!['seller_rating']?['average'] != null)
                 Text(
                     'Seller rating: ${p!['seller_rating']['average']} / 5 · ${p!['seller_rating']['buyers']} buyers'),
+              const SizedBox(height: EchoSpace.sm),
               Text('${p!['title']}',
                   style: Theme.of(c).textTheme.headlineMedium),
+              const SizedBox(height: EchoSpace.xs),
               Text('${widget.api.currency(p!['currency'])} ${p!['price']}',
                   style: TextStyle(
                       fontSize: 24,
@@ -346,6 +394,10 @@ class _ListingState extends State<ListingPage> {
               Text('${p!['description']}', style: const TextStyle(height: 1.6)),
               const SizedBox(height: 16),
               Text('${p!['stock']} in stock'),
+              if ('${p!['trading_area'] ?? ''}'.isNotEmpty)
+                Padding(
+                    padding: const EdgeInsets.only(top: EchoSpace.xs),
+                    child: Text('${p!['trading_area']}')),
               const SizedBox(height: 24),
               if (p!['owner'] == widget.api.userId) ...[
                 FilledButton(
@@ -402,7 +454,8 @@ class OrdersPage extends StatelessWidget {
               'Order requests reserve stock. Payments are not processed in the app yet.'),
           tile: (o, reload) => Card(
               child: Padding(
-                  padding: const EdgeInsets.all(18),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -543,6 +596,7 @@ class _BusinessState extends State<BusinessesPage> {
                               label: const Text('Post to marketplace')),
                         if (b['is_verified'] == true)
                           const Chip(label: Text('Verified')),
+                        const SizedBox(height: EchoSpace.sm),
                         Text('${b['description']}'),
                         if (b['owner'] == widget.api.userId)
                           Wrap(children: [

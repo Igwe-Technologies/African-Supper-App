@@ -1,9 +1,10 @@
 from pathlib import PurePosixPath
 
-from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import NotFound
 from rest_framework.views import APIView
+
+from apps.social.playback import private_media_response
 
 from .history import visible_messages
 from .models import Attachment, Message
@@ -27,17 +28,10 @@ class AttachmentDownloadView(APIView):
         file = attachment.thumbnail if thumbnail else attachment.file
         if not file:
             raise NotFound()
-        try:
-            response = FileResponse(
-                file.open("rb"),
-                as_attachment=True,
-                filename=f"attachment{PurePosixPath(file.name).suffix}",
-                content_type=(
-                    "image/jpeg" if thumbnail else attachment.content_type or "application/octet-stream"
-                ),
-            )
-        except FileNotFoundError:
-            raise NotFound()
-        response["Cache-Control"] = "private, no-store"
-        response["X-Content-Type-Options"] = "nosniff"
-        return response
+        return private_media_response(
+            request,
+            file,
+            "image/jpeg" if thumbnail else attachment.content_type or "application/octet-stream",
+            f"attachment{PurePosixPath(file.name).suffix}",
+            as_attachment=True,
+        )

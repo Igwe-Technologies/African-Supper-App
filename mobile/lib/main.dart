@@ -43,6 +43,8 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
     foreground = state == AppLifecycleState.resumed;
     if (foreground && (restoreError != null || reconnecting) && !restoring) {
       unawaited(restore());
+    } else if (foreground) {
+      unawaited(api.recheckSavedMedia());
     }
     unawaited(presence());
   }
@@ -68,6 +70,7 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
     });
     try {
       await api.restoreSession();
+      unawaited(api.recheckSavedMedia());
     } catch (_) {
       restoreError = api.hasPendingSession
           ? '${EchoBrand.name} couldn’t reconnect yet. Your sign-in is saved. Try again when the connection improves.'

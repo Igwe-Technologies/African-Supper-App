@@ -411,7 +411,7 @@ class _GroupDetailsState extends State<GroupDetails> {
             const SizedBox(height: EchoSpace.md),
             const _GroupSectionTitle('Notifications'),
             SwitchListTile(
-              contentPadding: EdgeInsets.zero,
+              contentPadding: const EdgeInsets.symmetric(vertical: 2),
               title: const Text('Mute group notifications'),
               subtitle:
                   const Text('Messages remain available in the group chat.'),
@@ -458,7 +458,7 @@ class _GroupDetailsState extends State<GroupDetails> {
             if (admin) ...[
               const _GroupSectionTitle('Group permissions'),
               SwitchListTile(
-                contentPadding: EdgeInsets.zero,
+                contentPadding: const EdgeInsets.symmetric(vertical: 2),
                 title: const Text('Only admins can send messages'),
                 subtitle: const Text(
                     'Members can still read messages in this group.'),

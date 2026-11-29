@@ -62,10 +62,9 @@ Creators can share the text of their own Echoes directly or generate a card from
   access off and confirm the server denies new copies.
 - Reopen recently cached public material with connectivity disabled and test a
   newly opened video on a throttled connection. On native clients, `Keep video
-  offline` saves an eligible clip in the temporary public feed cache. The cache
-  can retain public material for up to 24 hours, with a 64 MiB media limit.
-  Permissions are rechecked for external exports. Once a file is exported,
-  Echo cannot revoke copies stored outside the app.
+  offline` saves a creator-authorized copy in protected download storage if it
+  fits the offline limit. See the [offline media guide](echo-balanced-offline.md)
+  for storage limits and the in-place update checklist.
 
 On rollback, keep the additive schema. Reverting the backend and client
 together restores the earlier flow while retaining existing records. Do not

@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:echo_device/echo_device.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 
@@ -23,11 +25,32 @@ const storyAudiences = {
 };
 
 class DraftAttachment {
-  DraftAttachment(this.bytes, this.video, [this.trim = const {}]);
+  DraftAttachment(this.bytes, this.video, [this.trim = const {}, String? asset])
+      : asset = asset ?? const Uuid().v4();
   final Uint8List bytes;
   final bool video;
+  final String asset;
   Json trim;
   String? uploaded;
+  String uploadKey = const Uuid().v4();
+  String? cover;
+
+  factory DraftAttachment.restore(Json item) {
+    Uint8List bytes(Object? value) =>
+        value is Uint8List ? value : base64Decode(value as String);
+    return DraftAttachment(
+        bytes(item['bytes']),
+        item['video'] == true,
+        {
+          ...obj(item['trim']),
+          if (obj(item['trim'])['cover_bytes'] case final value?)
+            'cover_bytes': bytes(value),
+        },
+        item['asset'] as String?)
+      ..uploaded = item['uploaded'] as String?
+      ..uploadKey = item['upload_key'] as String? ?? const Uuid().v4()
+      ..cover = item['cover'] as String?;
+  }
 }
 
 enum EchoComposerMedia { photos, video }
@@ -59,25 +82,20 @@ class CommunityComposer extends StatefulWidget {
   State<CommunityComposer> createState() => _ComposerState();
 }
 
-class _ComposerState extends State<CommunityComposer> {
+class _ComposerState extends State<CommunityComposer>
+    with WidgetsBindingObserver {
   Json get source => widget.item ?? widget.draft ?? const {};
   String get initialAudience =>
       source['audience'] as String? ?? (widget.story ? 'contacts' : 'private');
   late final body = TextEditingController(text: source['body'] as String?);
   late String audience = initialAudience;
   late final initialContacts = Set<String>.from(
-      widget.item?['selected_contacts_for_owner'] as List? ?? []);
+      (widget.item?['selected_contacts_for_owner'] ??
+              widget.draft?['selected_ids']) as List? ??
+          []);
   late final selected = {...initialContacts};
-  late final attachments = <DraftAttachment>[
-    for (final item in rows(widget.draft?['attachments']))
-      DraftAttachment(
-          base64Decode(item['bytes'] as String), item['video'] == true, {
-        ...obj(item['trim']),
-        if (obj(item['trim'])['cover_bytes'] is String)
-          'cover_bytes':
-              base64Decode(obj(item['trim'])['cover_bytes'] as String),
-      }),
-  ];
+  late final attachments =
+      rows(widget.draft?['attachments']).map(DraftAttachment.restore).toList();
   late bool allowDownloads = source['allow_video_downloads'] == true;
   late bool allowPhotosDownload = source['allow_photo_downloads'] == true;
   late bool allowCards = source['allow_card_exports'] == true;
@@ -105,6 +123,11 @@ class _ComposerState extends State<CommunityComposer> {
   final picker = ImagePicker();
   late final publishKey = widget.draft?['id'] as String? ?? const Uuid().v4();
   bool busy = false, choosing = false, askingToLeave = false;
+  bool stopAfterFile = false, sendingPublication = false, published = false;
+  late bool wifiOnly = (source['wifi_only'] as bool?) ?? widget.api.dataSaver;
+  late String draftStatus = source['status'] as String? ?? 'draft';
+  bool draftSaved = false;
+  Timer? autosave;
   String? error;
   String progress = '';
   double? uploadProgress;
@@ -112,6 +135,7 @@ class _ComposerState extends State<CommunityComposer> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final media = widget.initialMedia;
     if (media == null || widget.item != null || widget.draft != null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -126,8 +150,80 @@ class _ComposerState extends State<CommunityComposer> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    autosave?.cancel();
     body.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed && !published && !busy && hasDraft) {
+      autosave?.cancel();
+      unawaited(persist(showError: false));
+    }
+  }
+
+  void changed() {
+    setState(() {
+      draftSaved = false;
+      draftStatus = 'draft';
+    });
+    if (!hasDraft) return;
+    autosave?.cancel();
+    autosave = Timer(const Duration(milliseconds: 400), () {
+      unawaited(persist(showError: false));
+    });
+  }
+
+  Future<bool> persist({bool showError = true}) async {
+    if (!hasDraft || published) return false;
+    try {
+      if (!hasContent) {
+        await widget.api.deleteEchoDraft(publishKey);
+        return true;
+      }
+      final assets = <String, Uint8List>{};
+      final manifest = <Json>[];
+      for (final item in attachments) {
+        assets[item.asset] = item.bytes;
+        final cover = item.trim['cover_bytes'];
+        if (cover is Uint8List) {
+          item.cover ??= const Uuid().v4();
+          assets[item.cover!] = cover;
+        }
+        manifest.add({
+          'asset': item.asset,
+          'video': item.video,
+          'uploaded': item.uploaded,
+          'upload_key': item.uploadKey,
+          if (cover is Uint8List) 'cover': item.cover,
+          'trim': {...item.trim}..remove('cover_bytes'),
+        });
+      }
+      await widget.api.saveEchoDraft(
+          publishKey,
+          {
+            'body': body.text,
+            'audience': audience,
+            if (audience == 'selected') 'selected_ids': selected.toList(),
+            'allow_video_downloads': allowDownloads,
+            'allow_photo_downloads': allowPhotosDownload,
+            'allow_card_exports': allowCards,
+            'wifi_only': wifiOnly,
+            'status': draftStatus,
+            'attachments': manifest,
+          },
+          data: assets);
+      if (mounted) setState(() => draftSaved = true);
+      return true;
+    } catch (_) {
+      if (mounted && showError) {
+        setState(() => error =
+            'Could not save this draft on the phone. Check available storage and retry.');
+      }
+      return false;
+    }
   }
 
   Future<void> choose(String kind) async {
@@ -164,29 +260,28 @@ class _ComposerState extends State<CommunityComposer> {
             : 'Choose up to six Echo attachments.');
       }
       final added = <DraftAttachment>[];
-      for (final file in files) {
-        if (await file.length() > 24 * 1024 * 1024) {
-          throw ApiException('Choose a file smaller than 24 MB.');
-        }
-        final bytes = await file.readAsBytes();
-        if (!mounted) return;
-        if (video) {
-          final trim = await go<Json>(
-              context, ClipPage(load: () async => bytes, edit: true));
-          if (trim != null) added.add(DraftAttachment(bytes, true, trim));
-        } else {
-          added.add(DraftAttachment(bytes, false));
-        }
-      }
-      final size = [...attachments, ...added].fold<int>(
+      var size = attachments.fold<int>(
           0,
-          (count, item) =>
-              count +
+          (total, item) =>
+              total +
               item.bytes.length +
               ((item.trim['cover_bytes'] as Uint8List?)?.length ?? 0));
-      if (size > 40 * 1024 * 1024)
-        throw ApiException('Choose attachments under 40 MB in total.');
-      if (mounted) setState(() => attachments.addAll(added));
+      for (final file in files) {
+        final length = await file.length();
+        if (length > 24 * 1024 * 1024) {
+          throw ApiException('Choose a file smaller than 24 MB.');
+        }
+        size += length;
+        if (size > 40 * 1024 * 1024)
+          throw ApiException('Choose attachments under 40 MB in total.');
+        final bytes = await file.readAsBytes();
+        if (!mounted) return;
+        added.add(DraftAttachment(bytes, video));
+      }
+      if (!mounted) return;
+      setState(() => attachments.addAll(added));
+      if (hasDraft) await persist();
+      if (mounted && video && added.isNotEmpty) await editClip(added.first);
     } catch (e) {
       if (mounted) setState(() => error = '$e');
     } finally {
@@ -206,7 +301,10 @@ class _ComposerState extends State<CommunityComposer> {
     setState(() {
       attachment.trim = change;
       attachment.uploaded = null;
+      attachment.uploadKey = const Uuid().v4();
+      attachment.cover = null;
     });
+    if (hasDraft) await persist();
     if (old != null) {
       try {
         await widget.api.request('social/media/$old/', method: 'DELETE');
@@ -229,50 +327,28 @@ class _ComposerState extends State<CommunityComposer> {
     }
   }
 
-  Future<void> saveDraft({bool confirmed = false}) async {
-    if (busy || choosing) return;
-    final keep = confirmed ||
-        await confirm(context, EchoWords.saveDraft,
-            'This draft will be saved on this device.');
-    if (!keep || !mounted) return;
-    setState(() {
-      busy = true;
-      uploadProgress = null;
-      progress = 'Saving draft…';
-    });
-    await attempt(context, () async {
-      await widget.api.saveEchoDraft(publishKey, {
-        'body': body.text,
-        'audience': audience,
-        'allow_video_downloads': allowDownloads,
-        'allow_photo_downloads': allowPhotosDownload,
-        'allow_card_exports': allowCards,
-        'attachments': [
-          for (final file in attachments)
-            {
-              'bytes': base64Encode(file.bytes),
-              'video': file.video,
-              'trim': {
-                for (final field in file.trim.entries)
-                  field.key: field.value is Uint8List
-                      ? base64Encode(field.value as Uint8List)
-                      : field.value
-              },
-            }
-        ],
-      });
-      if (mounted) {
-        notice(context, 'Your Echo has been saved as a draft.');
-        Navigator.of(context).pop(false);
-      }
-    });
-    if (mounted) setState(() => busy = false);
+  Future<void> saveDraft() async {
+    autosave?.cancel();
+    if (await persist() && mounted) {
+      notice(context, 'Your Echo has been saved as a draft.');
+      Navigator.of(context).pop(false);
+    }
   }
 
   Future<void> leaveDraft() async {
     if (askingToLeave) return;
     askingToLeave = true;
     final canSave = hasDraft && hasContent;
+    if (canSave) {
+      autosave?.cancel();
+      final saved = await persist();
+      if (saved && mounted) {
+        askingToLeave = false;
+        Navigator.of(context).pop(false);
+        return;
+      }
+    }
+    if (!mounted) return;
     final action = await showDialog<String>(
         context: context,
         builder: (context) => AlertDialog(
@@ -300,8 +376,12 @@ class _ComposerState extends State<CommunityComposer> {
             ));
     askingToLeave = false;
     if (!mounted) return;
-    if (action == 'discard') Navigator.of(context).pop(false);
-    if (action == 'save') await saveDraft(confirmed: true);
+    if (action == 'discard') {
+      autosave?.cancel();
+      if (hasDraft) await widget.api.deleteEchoDraft(publishKey);
+      if (mounted) Navigator.of(context).pop(false);
+    }
+    if (action == 'save') await saveDraft();
   }
 
   void moveAttachment(DraftAttachment attachment, int delta) {
@@ -312,6 +392,7 @@ class _ComposerState extends State<CommunityComposer> {
       attachments.removeAt(from);
       attachments.insert(to, attachment);
     });
+    changed();
   }
 
   Future<void> publish() async {
@@ -326,18 +407,28 @@ class _ComposerState extends State<CommunityComposer> {
       setState(() => error = 'Choose at least one contact.');
       return;
     }
+    autosave?.cancel();
     setState(() {
       error = null;
       busy = true;
-      progress =
-          widget.story ? 'Publishing status…' : EchoWords.publishProgress;
+      stopAfterFile = false;
+      draftStatus = 'pending';
+      progress = hasVideo ? 'Preparing video…' : 'Preparing Echo…';
       uploadProgress = null;
     });
     final collection = widget.story ? 'stories' : 'social/posts';
     try {
+      if (hasDraft && !await persist()) return;
       for (var i = 0; i < attachments.length; i++) {
         final attachment = attachments[i];
         if (attachment.uploaded != null) continue;
+        if (stopAfterFile) break;
+        if (attachment.video &&
+            wifiOnly &&
+            (await EchoDeviceStatus.read()).connection != EchoConnection.wifi) {
+          throw ApiConnectionException(
+              'Waiting for Wi-Fi. Your video is saved on this phone.');
+        }
         if (mounted)
           setState(
               () => progress = 'Uploading ${i + 1} of ${attachments.length}…');
@@ -348,6 +439,7 @@ class _ComposerState extends State<CommunityComposer> {
           attachment.video ? 'video/mp4' : 'application/octet-stream',
           fields: {
             'kind': attachment.video ? 'video' : 'photo',
+            'upload_key': attachment.uploadKey,
             for (final entry in attachment.trim.entries)
               if (entry.key != 'cover_bytes') entry.key: entry.value
           },
@@ -357,15 +449,37 @@ class _ComposerState extends State<CommunityComposer> {
             if (!mounted || !busy) return;
             setState(() {
               uploadProgress = fraction == 1 ? null : fraction;
-              if (fraction == 1) progress = 'Processing attachment ${i + 1}…';
+              if (fraction == 1) {
+                progress = attachment.video
+                    ? 'Processing and compressing video…'
+                    : 'Processing picture…';
+              } else if (fraction != null) {
+                final sent = (attachment.bytes.length * fraction / 1048576)
+                    .toStringAsFixed(1);
+                final total =
+                    (attachment.bytes.length / 1048576).toStringAsFixed(1);
+                progress =
+                    'Uploading ${(fraction * 100).round()}% · $sent of $total MB';
+              }
             });
           },
         ));
         attachment.uploaded = result['id'] as String;
+        if (hasDraft) await persist(showError: false);
       }
-      if (mounted)
-        setState(() => progress =
-            widget.story ? 'Publishing status…' : EchoWords.publishProgress);
+      if (stopAfterFile) {
+        draftStatus = 'paused';
+        if (hasDraft) await persist();
+        if (mounted) setState(() => progress = 'Upload paused');
+        return;
+      }
+      if (mounted) {
+        setState(() {
+          sendingPublication = true;
+          progress =
+              widget.story ? 'Publishing status…' : EchoWords.publishProgress;
+        });
+      }
       final item = widget.item;
       await widget.api.request(
         item == null ? '$collection/' : '$collection/${item['id']}/',
@@ -384,7 +498,8 @@ class _ComposerState extends State<CommunityComposer> {
           }
         },
       );
-      if (widget.draft != null) {
+      published = true;
+      if (hasDraft) {
         try {
           await widget.api.deleteEchoDraft(publishKey);
         } catch (_) {}
@@ -405,12 +520,19 @@ class _ComposerState extends State<CommunityComposer> {
               attachment.uploaded = null;
             }
           }
-          error = e is ApiException && e.isConnectionIssue
-              ? 'Connection interrupted. Your draft is still here. Tap ${widget.story ? 'Publish status' : EchoWords.echo} to retry.'
-              : widget.story
-                  ? '$e'
-                  : '${EchoWords.publishFailure}\n$e';
+          final waiting = e is ApiException && e.isConnectionIssue;
+          draftStatus = waiting ? 'waiting' : 'failed';
+          error = waiting
+              ? '$e Your draft is here. Tap ${widget.story ? 'Publish status' : EchoWords.echo} to retry.'
+              : '${EchoWords.publishFailure}\n$e';
+        });
+      }
+      if (hasDraft) await persist(showError: false);
+    } finally {
+      if (mounted && !published) {
+        setState(() {
           busy = false;
+          sendingPublication = false;
         });
       }
     }
@@ -435,14 +557,16 @@ class _ComposerState extends State<CommunityComposer> {
         child: ListView(padding: const EdgeInsets.all(20), children: [
           TextField(
             controller: body,
-            maxLines: 5,
+            minLines: 4,
+            maxLines: 12,
             maxLength: widget.story ? 1000 : 4000,
             enabled: !disabled,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => changed(),
             decoration: InputDecoration(
                 labelText: widget.story ? 'Caption' : EchoWords.echo,
                 hintText: widget.story ? null : EchoWords.composePrompt),
           ),
+          const SizedBox(height: EchoSpace.md),
           if (!existing) ...[
             Wrap(spacing: 8, runSpacing: 8, children: [
               OutlinedButton.icon(
@@ -476,6 +600,7 @@ class _ComposerState extends State<CommunityComposer> {
             ]),
             for (final attachment in attachments)
               ListTile(
+                minVerticalPadding: EchoSpace.sm,
                 leading: attachment.video
                     ? const Icon(Icons.movie_outlined)
                     : Image.memory(attachment.bytes,
@@ -485,9 +610,9 @@ class _ComposerState extends State<CommunityComposer> {
                         fit: BoxFit.cover),
                 title: Text(attachment.video ? 'Edit video' : 'Photo'),
                 subtitle: attachment.video
-                    ? Text(attachment.trim['cover_bytes'] != null
-                        ? 'Custom cover photo'
-                        : 'Cover at ${attachment.trim['cover_time']} s into clip')
+                    ? Text(
+                        '${(attachment.bytes.length / 1048576).toStringAsFixed(1)} MB · '
+                        '${attachment.trim['cover_bytes'] != null ? 'Custom cover' : attachment.trim['end'] != null ? 'Trimmed clip' : 'Original clip'}')
                     : null,
                 onTap: disabled || !attachment.video
                     ? null
@@ -511,12 +636,16 @@ class _ComposerState extends State<CommunityComposer> {
                     tooltip: 'Remove media',
                     onPressed: disabled
                         ? null
-                        : () => setState(() => attachments.remove(attachment)),
+                        : () {
+                            setState(() => attachments.remove(attachment));
+                            changed();
+                          },
                     icon: const Icon(Icons.close),
                   ),
                 ]),
               ),
           ],
+          const SizedBox(height: EchoSpace.md),
           DropdownButtonFormField<String>(
             value: audience,
             decoration: InputDecoration(
@@ -529,7 +658,12 @@ class _ComposerState extends State<CommunityComposer> {
                       child: Text(entry.value),
                     ))
                 .toList(),
-            onChanged: disabled ? null : (v) => setState(() => audience = v!),
+            onChanged: disabled
+                ? null
+                : (v) {
+                    setState(() => audience = v!);
+                    changed();
+                  },
           ),
           if (audience == 'selected')
             TextButton.icon(
@@ -546,7 +680,10 @@ class _ComposerState extends State<CommunityComposer> {
               value: allowDownloads,
               onChanged: disabled
                   ? null
-                  : (value) => setState(() => allowDownloads = value),
+                  : (value) {
+                      setState(() => allowDownloads = value);
+                      changed();
+                    },
             ),
           if (hasPhoto)
             SwitchListTile(
@@ -556,7 +693,10 @@ class _ComposerState extends State<CommunityComposer> {
                 value: allowPhotosDownload,
                 onChanged: disabled
                     ? null
-                    : (value) => setState(() => allowPhotosDownload = value)),
+                    : (value) {
+                        setState(() => allowPhotosDownload = value);
+                        changed();
+                      }),
           if (!widget.story)
             SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -566,14 +706,44 @@ class _ComposerState extends State<CommunityComposer> {
                 value: allowCards,
                 onChanged: disabled
                     ? null
-                    : (value) => setState(() => allowCards = value)),
+                    : (value) {
+                        setState(() => allowCards = value);
+                        changed();
+                      }),
+          if (hasVideo && hasDraft)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Upload video over Wi-Fi only'),
+              value: wifiOnly,
+              onChanged: disabled
+                  ? null
+                  : (value) {
+                      setState(() => wifiOnly = value);
+                      changed();
+                    },
+            ),
           if (widget.story)
             const Note('Your status is visible to this audience for 24 hours.'),
+          if (hasDraft && draftSaved && !busy && error == null)
+            Text(
+                draftStatus == 'paused'
+                    ? 'Upload paused · saved on this phone'
+                    : draftStatus == 'pending' || draftStatus == 'waiting'
+                        ? 'Pending upload · saved on this phone'
+                        : 'Draft saved on this phone',
+                style: Theme.of(context).textTheme.bodySmall),
           if (error != null) Note(error!, tone: NoteTone.error),
           if (busy) ...[
             LinearProgressIndicator(
                 value: uploadProgress, semanticsLabel: progress),
-            Text(progress)
+            Text(progress),
+            if (hasDraft &&
+                !sendingPublication &&
+                !stopAfterFile &&
+                attachments.isNotEmpty)
+              TextButton(
+                  onPressed: () => setState(() => stopAfterFile = true),
+                  child: const Text('Pause after this file')),
           ],
           const SizedBox(height: 12),
           FilledButton(

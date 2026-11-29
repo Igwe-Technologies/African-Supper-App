@@ -74,14 +74,17 @@ class ContentMedia(BaseModel):
     kind = models.CharField(max_length=5, choices=[("photo", "Photo"), ("video", "Video")])
     duration_seconds = models.PositiveSmallIntegerField(default=0)
     position = models.PositiveSmallIntegerField(default=0)
+    upload_key = models.UUIDField(null=True, editable=False)
+    upload_fingerprint = models.CharField(max_length=64, blank=True, editable=False)
 
     class Meta:
         ordering = ["position", "id"]
         constraints = [
+            models.UniqueConstraint(fields=["owner", "upload_key"], name="unique_community_upload_key"),
             models.CheckConstraint(
                 condition=models.Q(post__isnull=True) | models.Q(story__isnull=True),
                 name="media_has_at_most_one_parent",
-            )
+            ),
         ]
 
 

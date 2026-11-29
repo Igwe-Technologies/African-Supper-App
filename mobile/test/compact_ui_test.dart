@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -170,6 +171,10 @@ void main() {
   testWidgets(
       'You puts Family Link and Wallet first and keeps one download route',
       (tester) async {
+    const device = MethodChannel('echo/device');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(device, (_) async => <String, dynamic>{});
+    addTearDown(() => messenger.setMockMethodCallHandler(device, null));
     final api = SankofaApi(
       baseUrl: 'https://echo.test/api/v1/',
       client: MockClient((request) async => http.Response(
@@ -205,7 +210,11 @@ void main() {
     final downloads = find.text('Chat downloads');
     await tester.scrollUntilVisible(downloads, 180);
     expect(downloads, findsOneWidget);
-    await tester.tap(downloads);
+    final downloadRow =
+        find.ancestor(of: downloads, matching: find.byType(ListTile));
+    await Scrollable.ensureVisible(tester.element(downloadRow), alignment: .5);
+    await tester.pumpAndSettle();
+    await tester.tap(downloadRow);
     await tester.pumpAndSettle();
     expect(find.byType(DownloadedAttachmentsPage), findsOneWidget);
     expect(find.text('No downloads yet'), findsOneWidget);

@@ -7,6 +7,7 @@ import '../api.dart';
 import '../experience.dart';
 import '../language.dart';
 import 'birthdays.dart';
+import 'media_download_settings.dart';
 import '../ui.dart';
 import 'chat.dart';
 import 'people.dart';
@@ -56,7 +57,8 @@ class _AccountState extends State<AccountPage> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: EchoSpace.md),
+      contentPadding:
+          const EdgeInsets.symmetric(horizontal: EchoSpace.md, vertical: 3),
       leading: featured
           ? CircleAvatar(
               radius: 18,
@@ -129,7 +131,7 @@ class _AccountState extends State<AccountPage> {
                 borderRadius: BorderRadius.circular(EchoSpace.panelRadius),
               ),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -218,6 +220,9 @@ class _AccountState extends State<AccountPage> {
             if (api.canSaveEchoDrafts)
               link(Icons.edit_note, EchoWords.echoDrafts,
                   EchoDraftsPage(api: api)),
+            if (api.canOpenOffline)
+              link(Icons.download_for_offline_outlined, 'Automatic downloads',
+                  MediaDownloadSettings(api: api)),
             link(Icons.download_outlined, 'Chat downloads',
                 DownloadedAttachmentsPage(api: api)),
           ]),
