@@ -121,14 +121,13 @@ def find_in_list(label):
 
 
 def foreground():
-    return next(
-        (
-            line.strip()
-            for line in adb("shell", "dumpsys", "window", "windows").splitlines()
-            if "mCurrentFocus=" in line
-        ),
-        "",
-    )
+    activities = adb("shell", "dumpsys", "activity", "activities", check=False)
+    focused = [
+        line.strip()
+        for line in activities.splitlines()
+        if re.search(r"(mResumedActivity|topResumedActivity|ResumedActivity)\s*[:=]", line)
+    ]
+    return " ".join(focused)
 
 
 def offline():
@@ -159,6 +158,7 @@ def offline():
 def launch():
     output = adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity", limit=45)
     assert "Status: ok" in output, "Echo did not open"
+    poll("Echo to be in the foreground", lambda: PACKAGE in foreground(), 20)
 
 
 def sign_in(account):
@@ -237,13 +237,11 @@ def choose_local_copy():
     tap("Save or open a copy")
     poll(
         "Android's chooser for the local file",
-        lambda: re.search(
-            r"(Chooser|Resolver)Activity",
-            foreground() or adb("shell", "dumpsys", "activity", "activities"),
-        ),
+        lambda: re.search(r"(Chooser|Resolver)Activity", foreground()),
         25,
     )
     back()
+    poll("returning to the attachment viewer", lambda: node_for("Attachment", True), 12)
 
 
 def play_attachment(kind):
@@ -253,10 +251,12 @@ def play_attachment(kind):
             lambda: contains_color(lambda r, g, b: r < 65 and 55 < g < 120 and b > 225),
         )
     elif kind == "voice_note":
-        voice = poll("the voice message row", lambda: node_for("Voice message"))
-        _, top, _, bottom = bounds(voice)
-        density = int(re.findall(r"[0-9]+", adb("shell", "wm", "density"))[-1])
-        adb("shell", "input", "tap", str(round(61 * density / 160)), str((top + bottom) // 2))
+        poll("the voice message row", lambda: node_for("Voice message"), 10)
+        start_media_control(
+            "Play voice message",
+            lambda node: matches(node, "Voice message", False),
+            36,
+        )
         poll("the native audio position advancing", voice_advanced, 25)
     elif kind == "video":
         tap("Play video", exact=True)
@@ -270,10 +270,8 @@ def play_attachment(kind):
             lambda: contains_color(lambda r, g, b: r < 65 and g > 170 and b < 105),
             14,
         )
-        back()
     elif kind == "document":
         choose_local_copy()
-    back()
     print(f"PASS {kind}", flush=True)
 
 
@@ -287,10 +285,34 @@ def downloads():
 
 
 def check_saved(files):
+    playback_failures = []
     for kind, name in files:
         find_in_list(name)
         poll("attachment viewer", lambda: node_for("Attachment", True))
-        play_attachment(kind)
+        ready = poll(
+            "offline availability or its download control",
+            lambda: node_for("Available offline", True) or node_for("Keep offline", True),
+            12,
+        )
+        if matches(ready, "Keep offline", True):
+            tap_node(ready)
+        poll(
+            "offline bytes verified by the attachment viewer",
+            lambda: node_for("Available offline", True),
+            35,
+        )
+        print(f"PASS offline copy {kind}", flush=True)
+        try:
+            play_attachment(kind)
+        except (AssertionError, RuntimeError) as error:
+            print(f"Playback check failed for {kind}: {error}", flush=True)
+            playback_failures.append(kind)
+        for _ in range(3):
+            if node_for("Chat downloads", True) is not None:
+                break
+            back()
+        poll("Chat downloads", lambda: node_for("Chat downloads", True), 18)
+    return playback_failures
 
 
 def cleanup(client, accounts, messages):
@@ -473,7 +495,6 @@ def verify(client, accounts, messages, directory):
     first_installed = install_time(116)
     launch()
     sign_in(accounts[0])
-    tap("Chats")
     tap(SENDER, seconds=90)
     for kind, name in files:
         find_in_list(name)
@@ -490,23 +511,25 @@ def verify(client, accounts, messages, directory):
     offline()
     launch()
     downloads()
-    check_saved(files)
+    playback_failures = check_saved(files)
     print(
         "Build 119 reopened all four downloads in airplane mode after install-over",
         flush=True,
     )
 
+    old_boot = adb("shell", "cat", "/proc/sys/kernel/random/boot_id").strip()
     adb("reboot")
     poll(
         "Android reboot",
-        lambda: adb("shell", "getprop", "sys.boot_completed", check=False).strip() == "1",
+        lambda: adb("shell", "getprop", "sys.boot_completed", check=False).strip() == "1"
+        and adb("shell", "cat", "/proc/sys/kernel/random/boot_id", check=False).strip() != old_boot,
         140,
     )
     adb("shell", "input", "keyevent", "82")
     offline()
     launch()
     downloads()
-    check_saved(files)
+    playback_failures.extend(check_saved(files))
     print("Build 119 reopened all four downloads after device reboot", flush=True)
 
     find_in_list("Clear temporary cache")
@@ -514,11 +537,12 @@ def verify(client, accounts, messages, directory):
         if node_for(label, True) is not None:
             tap("Clear", exact=True)
             break
-    check_saved(files)
+    playback_failures.extend(check_saved(files))
     print(
         "Build 119 reopened all four downloads after clearing temporary cache",
         flush=True,
     )
+    assert not playback_failures, f"Playback checks failed: {', '.join(playback_failures)}"
 
 
 def main():
@@ -531,13 +555,17 @@ def main():
             verify(client, accounts, messages, Path(temp))
         except Exception:
             print(f"Last focused Android window: {foreground()}", flush=True)
-            crash = adb("logcat", "-d", "-s", "AndroidRuntime", check=False)
+            crash = adb("logcat", "-b", "crash", "-d", check=False)
             for line in crash.splitlines():
                 if any(
                     word in line
-                    for word in ("FATAL EXCEPTION", "UnsatisfiedLinkError", "Process: org.sankofa")
+                    for word in ("FATAL EXCEPTION", "UnsatisfiedLinkError", "org.sankofa", "SIGSEGV")
                 ):
                     print(line[:225], flush=True)
+            exits = adb("shell", "dumpsys", "activity", "exit-info", PACKAGE, check=False)
+            for line in exits.splitlines():
+                if "reason=" in line and "org.sankofa" in line:
+                    print(line[:325], flush=True)
             print("Visible controls:", flush=True)
             for node in view():
                 if node.get("class") != "android.widget.EditText":
