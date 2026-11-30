@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:sankofa_connect/api.dart';
 import 'package:sankofa_connect/main.dart';
 import 'package:sankofa_connect/session_store.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 const server = 'https://sankofa.test/api/v1/';
 const key = 'sankofa.session.v1.$server';
@@ -284,7 +285,7 @@ void main() {
     final store = saved();
     final response = Completer<http.Response>();
     var reachable = false;
-    final api = SankofaApi(baseUrl: server, sessionStore: store,
+    final api = HttpOnlySessionApi(baseUrl: server, sessionStore: store,
       client: MockClient((request) async {
         if (!reachable) return response.future;
         if (request.url.path.endsWith('/token/refresh/')) {
@@ -309,6 +310,14 @@ void main() {
     await t.pumpWidget(const SizedBox.shrink());
     api.dispose();
   });
+}
+
+// This test restores the HTTP session before the notification socket is available.
+class HttpOnlySessionApi extends SankofaApi {
+  HttpOnlySessionApi({required super.baseUrl, required super.sessionStore, required super.client});
+
+  @override
+  WebSocketChannel openSocket(String service) => throw StateError('Socket unavailable');
 }
 
 class DelayedStore extends MemorySessionStore {
