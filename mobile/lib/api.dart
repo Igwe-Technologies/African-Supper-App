@@ -112,11 +112,11 @@ class SankofaApi extends ChangeNotifier {
     final account = userId;
     final recoveryKey = '${_accountKey(account)}.legacy';
     final operation = _storageQueue.then((_) async {
-      final recovered = await _store.read(recoveryKey);
-      if (generation != _sessionGeneration) return;
       final key = _offlineAccount == account ? _offlineKey : null;
+      final recovered = key ?? await _store.read(recoveryKey);
+      if (generation != _sessionGeneration) return;
       final snapshot = {
-        'key': key ?? recovered ?? const Uuid().v4(),
+        'key': recovered ?? const Uuid().v4(),
         'id': account,
         'device_id': deviceId,
       };
@@ -240,14 +240,7 @@ class SankofaApi extends ChangeNotifier {
               snapshot['id'] is String &&
               snapshot['key'] is String) {
             _useOffline(snapshot);
-            final account = snapshot['id'] as String;
-            final recovery = _storageQueue.then((_) async {
-              if (generation != _sessionGeneration) return;
-              await _store.write(
-                  '${_accountKey(account)}.legacy', snapshot['key'] as String);
-            });
-            _storageQueue = recovery.catchError((Object _) {});
-            me = {'id': account};
+            me = {'id': snapshot['id']};
             notifyListeners();
           }
         } catch (_) {
@@ -638,6 +631,7 @@ class SankofaApi extends ChangeNotifier {
     conversationDrafts.clear();
     final local = _local;
     final account = _offlineAccount;
+    final legacyScope = _offlineKey;
     final media = _offlineMedia;
     _local = null;
     _offlineKey = null;
@@ -655,6 +649,12 @@ class SankofaApi extends ChangeNotifier {
     final deleted = _saveSession();
     final cleared = enableOffline
         ? _storageQueue.then((_) async {
+            if (preserveOffline && account != null && legacyScope != null) {
+              // Keep the old files recoverable after this account signs in again.
+              await _store
+                  .write('${_accountKey(account)}.legacy', legacyScope)
+                  .catchError((Object _) {});
+            }
             await _store.delete(_snapshotKey);
             if (media != null) {
               try {
@@ -1147,7 +1147,9 @@ class SankofaApi extends ChangeNotifier {
           _checkDownload(generation, control);
           return cached;
         }
-        if (error.isConnectionIssue) rethrow;
+        // A slow HEAD must not prevent a manual request for the file. The GET
+        // still checks authorization. Automatic downloads need a known size.
+        if (error.isConnectionIssue && record['auto_limit'] != null) rethrow;
       }
     }
     if (saved != null &&

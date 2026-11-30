@@ -28,7 +28,7 @@ class SankofaApp extends StatefulWidget {
 
 class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
   Timer? presenceTimer, reconnectTimer;
-  bool get reconnecting => api.canOpenOffline && !api.signedIn;
+  bool get reconnecting => api.hasPendingSession;
   bool foreground = true;
   Future<void> presence() async {
     if (!api.signedIn) return;

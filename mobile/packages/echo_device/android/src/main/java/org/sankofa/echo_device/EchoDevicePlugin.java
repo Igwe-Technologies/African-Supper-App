@@ -61,7 +61,8 @@ public final class EchoDevicePlugin implements FlutterPlugin, MethodChannel.Meth
         Network active = cm.getActiveNetwork();
         if (active == null) return "offline";
         NetworkCapabilities caps = cm.getNetworkCapabilities(active);
-        if (caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return "offline";
+        // Echo can be reachable even when Android has not validated its probe.
+        if (caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return "unknown";
         if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return "wifi";
         if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return "unknown";
         if (Build.VERSION.SDK_INT >= 28) {

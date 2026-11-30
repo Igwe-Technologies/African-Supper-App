@@ -95,6 +95,38 @@ void main() {
     api.dispose();
   });
 
+  test('online requests can run while saving the legacy download scope',
+      () async {
+    final store = DelayedLegacyStore()
+      ..values[key] = saved().values[key]!
+      ..values['$key.offline'] = jsonEncode({
+        'id': 'user',
+        'key': 'legacy-scope',
+        'device_id': 'device-one',
+      });
+    final api = SankofaApi(
+        baseUrl: server,
+        enableOffline: true,
+        sessionStore: store,
+        client: MockClient((request) async {
+          if (request.url.path.endsWith('/token/refresh/')) {
+            return ok('{"access":"a2","refresh":"r2","user":{"id":"user","capabilities":{}}}');
+          }
+          expect(request.headers['Authorization'], 'Bearer a2');
+          return ok('{"results":[]}');
+        }));
+    final restoring = api.restoreSession();
+    try {
+      await store.started.future.timeout(const Duration(seconds: 2));
+      expect(api.signedIn, isTrue);
+      expect(await api.request('messaging/conversations/'), {'results': []});
+    } finally {
+      store.release.complete();
+      await restoring;
+      api.dispose();
+    }
+  });
+
   test('server failure preserves session and retry restores it', () async {
     final store = saved();
     var offline = true;
@@ -251,8 +283,15 @@ void main() {
   testWidgets('startup waits for session and shows retry instead of login offline', (t) async {
     final store = saved();
     final response = Completer<http.Response>();
+    var reachable = false;
     final api = SankofaApi(baseUrl: server, sessionStore: store,
-      client: MockClient((_) => response.future));
+      client: MockClient((request) async {
+        if (!reachable) return response.future;
+        if (request.url.path.endsWith('/token/refresh/')) {
+          return ok('{"access":"a2","refresh":"r2","user":{"id":"user","capabilities":{}}}');
+        }
+        return ok('{"results":[]}');
+      }));
     await t.pumpWidget(SankofaApp(api: api));
     expect(find.text('Opening Echo…'), findsOneWidget);
     expect(find.text('Sign in'), findsNothing);
@@ -263,6 +302,10 @@ void main() {
     expect(find.text('Try again'), findsOneWidget);
     expect(find.text('Sign in'), findsNothing);
     expect(store.values, isNotEmpty);
+    reachable = true;
+    await t.pump(const Duration(seconds: 12));
+    await t.pump();
+    expect(api.signedIn, isTrue);
     await t.pumpWidget(const SizedBox.shrink());
     api.dispose();
   });
@@ -276,5 +319,16 @@ class DelayedStore extends MemorySessionStore {
     started.complete();
     await release.future;
     await super.write(key, value);
+  }
+}
+
+class DelayedLegacyStore extends DelayedStore {
+  @override
+  Future<void> write(String key, String value) async {
+    if (key.endsWith('.legacy')) {
+      await super.write(key, value);
+    } else {
+      values[key] = value;
+    }
   }
 }

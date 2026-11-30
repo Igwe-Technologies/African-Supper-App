@@ -210,6 +210,37 @@ void main() {
     restored.dispose();
   });
 
+  test('manual media fetch still reaches Echo when file metadata is delayed',
+      () async {
+    final root = await Directory.systemTemp.createTemp('echo-manual-download-');
+    addTearDown(() => root.delete(recursive: true));
+    final methods = <String>[];
+    final api = SankofaApi(
+        baseUrl: base,
+        enableOffline: true,
+        localFiles: (scope, key) => LocalFiles(scope,
+            supportDirectory: () async => root, protectionKey: key),
+        client: MockClient((request) async {
+          if (request.url.path.contains('/auth/')) return tokens('first');
+          expect(request.headers['Authorization'], 'Bearer access');
+          methods.add(request.method);
+          return request.method == 'HEAD'
+              ? http.Response('', 503)
+              : http.Response.bytes(picture, 200);
+        }));
+    addTearDown(api.dispose);
+    await api.authenticate('auth/email/login/', {});
+    expect(
+        await api.downloadChatAttachment(direct, attachment: {
+          'file_name': 'Picture',
+          'content_type': 'image/png',
+          'file_size': picture.length,
+        }),
+        picture);
+    expect(methods, ['HEAD', 'GET']);
+    expect((await api.downloadedAttachments()).single['status'], 'available');
+  });
+
   test('encrypted files can be read only with the account key and intact bytes',
       () async {
     final root = await Directory.systemTemp.createTemp('echo-encrypted-');
