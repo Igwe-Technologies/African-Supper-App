@@ -1,6 +1,7 @@
 """Check exact signed Echo APKs with synthetic private chat media."""
 
 import array
+import base64
 import hashlib
 import io
 import math
@@ -340,28 +341,10 @@ def fixtures(directory):
         out.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
         out.writeframes(samples.tobytes())
     clip = directory / "echo-qa-video.mp4"
-    command(
-        "ffmpeg",
-        "-loglevel",
-        "error",
-        "-y",
-        "-f",
-        "lavfi",
-        "-i",
-        "color=c=0xAD00D9:s=240x180:r=12:d=2",
-        "-f",
-        "lavfi",
-        "-i",
-        "color=c=0x0BDD22:s=240x180:r=12:d=8",
-        "-filter_complex",
-        "[0:v][1:v]concat=n=2:v=1:a=0",
-        "-c:v",
-        "libx264",
-        "-pix_fmt",
-        "yuv420p",
-        "-movflags",
-        "+faststart",
-        str(clip),
+    clip.write_bytes(
+        base64.b64decode(
+            Path(__file__).with_name("echo_qa_clip_base64.txt").read_bytes()
+        )
     )
     document = directory / "echo-qa-document.txt"
     document.write_text("Echo offline upgrade test. Synthetic file.", encoding="utf-8")

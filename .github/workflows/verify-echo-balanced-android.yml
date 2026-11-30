@@ -31,7 +31,6 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/echo-qa-python"
           "$RUNNER_TEMP/echo-qa-python/bin/pip" --disable-pip-version-check install requests Pillow
-          command -v ffmpeg
       - name: Locate the Android SDK
         shell: bash
         run: |
