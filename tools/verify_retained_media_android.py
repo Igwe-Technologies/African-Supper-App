@@ -300,11 +300,31 @@ def play_attachment(kind):
 
 
 def downloads():
-    tap("You")
-    if node_for("Chat downloads") is None:
-        find_in_list("Chat downloads")
+    def you_tab():
+        return next(
+            (
+                node
+                for node in view()
+                if bounds(node) and re.search(r"\bYou\s+Tab\s+5 of 5\b", node.get("content-desc", ""))
+            ),
+            None,
+        )
+
+    # A restore can briefly rebuild the app just after the first frame.
+    for _ in range(3):
+        tap_node(poll("the You navigation destination", you_tab, 30))
+        try:
+            poll(
+                "the You account settings",
+                lambda: node_for("Family Link", True) or node_for("Account and security", True),
+                12,
+            )
+            break
+        except RuntimeError:
+            continue
     else:
-        tap("Chat downloads")
+        raise RuntimeError("Could not open You after restoring the Echo session")
+    find_in_list("Chat downloads")
     poll("Chat downloads", lambda: node_for("Chat downloads", True))
 
 
@@ -471,8 +491,6 @@ def create_fixture_chat(client, accounts, messages, directory):
     )
     results = []
     for kind, file, mime in fixtures(directory):
-        if os.environ.get("ECHO_QA_VOICE_ONLY") == "1" and kind != "voice_note":
-            continue
         with file.open("rb") as blob:
             sent = call(
                 client,

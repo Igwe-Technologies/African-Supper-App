@@ -73,7 +73,6 @@ jobs:
         env:
           ANDROID_IMAGE: ${{ matrix.image }}
           PAGE_BYTES: ${{ matrix.page_size }}
-          ECHO_QA_VOICE_ONLY: '1'
         shell: bash
         run: |
           if ! command -v pulseaudio >/dev/null; then
