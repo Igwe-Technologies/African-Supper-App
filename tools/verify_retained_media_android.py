@@ -8,6 +8,7 @@ import math
 import os
 import re
 import secrets
+import shlex
 import subprocess
 import time
 import uuid
@@ -526,6 +527,39 @@ def install_time(build):
     return match[1]
 
 
+def cold_boot():
+    old_boot = adb("shell", "cat", "/proc/sys/kernel/random/boot_id").strip()
+    pid = int(os.environ["ECHO_QA_EMULATOR_PID"])
+
+    def closed():
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        return False
+
+    adb("shell", "sync")
+    adb("emu", "kill")
+    poll("the emulator process to stop", closed, 35)
+    args = shlex.split(os.environ["ECHO_QA_EMULATOR_COMMAND"])
+    with Path("emulator.log").open("ab") as log:
+        emulator = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT)
+
+    def new_boot():
+        assert emulator.poll() is None, "The emulator exited during cold boot"
+        completed = adb("shell", "getprop", "sys.boot_completed", check=False).strip()
+        if completed != "1":
+            return False
+        boot_id = adb("shell", "cat", "/proc/sys/kernel/random/boot_id", check=False).strip()
+        return boot_id and boot_id != old_boot
+
+    poll("a full cold boot of the same Android device", new_boot, 150)
+    adb("shell", "input", "keyevent", "224")
+    adb("shell", "wm", "dismiss-keyguard", check=False)
+    adb("shell", "input", "keyevent", "82")
+    return emulator
+
+
 def verify(client, accounts, messages, directory):
     def api_ready():
         try:
@@ -561,15 +595,8 @@ def verify(client, accounts, messages, directory):
         flush=True,
     )
 
-    old_boot = adb("shell", "cat", "/proc/sys/kernel/random/boot_id").strip()
-    adb("reboot")
-    poll(
-        "Android reboot",
-        lambda: adb("shell", "getprop", "sys.boot_completed", check=False).strip() == "1"
-        and adb("shell", "cat", "/proc/sys/kernel/random/boot_id", check=False).strip() != old_boot,
-        140,
-    )
-    adb("shell", "input", "keyevent", "82")
+    restarted_device = cold_boot()
+    assert first_installed == install_time(119), "The cold boot did not preserve this installation"
     offline()
     launch()
     downloads()
@@ -586,6 +613,7 @@ def verify(client, accounts, messages, directory):
         "Build 119 reopened all four downloads after clearing temporary cache",
         flush=True,
     )
+    assert restarted_device.poll() is None, "The emulator stopped during playback"
     assert not playback_failures, f"Playback checks failed: {', '.join(playback_failures)}"
 
 
@@ -603,7 +631,13 @@ def main():
             for line in crash.splitlines():
                 if any(
                     word in line
-                    for word in ("FATAL EXCEPTION", "UnsatisfiedLinkError", "org.sankofa", "SIGSEGV")
+                    for word in (
+                        "FATAL EXCEPTION",
+                        "UnsatisfiedLinkError",
+                        "org.sankofa",
+                        "SIGSEGV",
+                        " F DEBUG   :       #",
+                    )
                 ):
                     print(line[:225], flush=True)
             exits = adb("shell", "dumpsys", "activity", "exit-info", PACKAGE, check=False)

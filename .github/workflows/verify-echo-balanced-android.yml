@@ -97,10 +97,14 @@ jobs:
           printf '%s\n' no | avdmanager create avd --force --name echo-offline --package "$ANDROID_IMAGE" --path "$ANDROID_AVD_HOME/echo-offline.avd"
           avdmanager list avd
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx echo-offline
-          "$ANDROID_HOME/emulator/emulator" -avd echo-offline -no-window \
-            -no-boot-anim -no-snapshot -no-metrics -cores 2 -memory 3072 -partition-size 4096 -gpu swiftshader > emulator.log 2>&1 &
-          trap 'adb emu kill >/dev/null 2>&1 || true; tail -60 emulator.log' EXIT
+          echo_avd_start=("$ANDROID_HOME/emulator/emulator" -avd echo-offline -no-window
+            -no-boot-anim -no-snapshot -no-metrics -cores 2 -memory 3072 -partition-size 4096 -gpu swiftshader)
+          printf -v ECHO_QA_EMULATOR_COMMAND "%q " "${echo_avd_start[@]}"
+          export ECHO_QA_EMULATOR_COMMAND
+          "${echo_avd_start[@]}" > emulator.log 2>&1 &
           emulator_pid=$!
+          export ECHO_QA_EMULATOR_PID="$emulator_pid"
+          trap 'adb emu kill >/dev/null 2>&1 || true; tail -60 emulator.log' EXIT
           for attempt in $(seq 1 100); do
             kill -0 "$emulator_pid"
             if [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; then
