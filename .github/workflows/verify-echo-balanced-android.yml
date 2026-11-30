@@ -4,7 +4,8 @@ on:
     branches: [verify/echo-balanced-android]
     paths: [.github/workflows/verify-echo-balanced-android.yml]
 permissions:
-  contents: read
+  # GitHub lists draft releases only for a token with push access.
+  contents: write
 jobs:
   upgrade:
     name: Android API ${{ matrix.api }} (${{ matrix.page_size }}-byte pages)
@@ -31,10 +32,19 @@ jobs:
           test -x "$manager"
           printf 'ANDROID_HOME=%s\n' "$sdk_root" >> "$GITHUB_ENV"
           printf '%s\n' "$(dirname "$manager")" "$sdk_root/platform-tools" "$sdk_root/emulator" >> "$GITHUB_PATH"
-      - name: Download and verify the production and candidate APKs
+      - name: Retrieve the exact signed draft asset
         env:
           GH_TOKEN: ${{ github.token }}
-          CANDIDATE_COMMIT: e9592908928dfec8d2ceb4c4f01a10b5e99b6bf2
+          CANDIDATE_SHA256: 9268ee5acdef182f86a513450663091368eaee3c2b259ebf640523e8f1775622
+        shell: bash
+        run: |
+          asset_id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq \
+            "[.[] | select(.draft) | .assets[] | select(.name == \"app-release.apk\" and .digest == \"sha256:$CANDIDATE_SHA256\")][0].id // empty")
+          test -n "$asset_id"
+          gh api -H 'Accept: application/octet-stream' \
+            "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" > candidate.apk
+          printf '%s  candidate.apk\n' "$CANDIDATE_SHA256" | sha256sum --check
+      - name: Verify the APK version, certificate and alignment
         shell: bash
         run: |
           curl --fail --silent --show-error --location --retry 3 \
@@ -42,17 +52,6 @@ jobs:
             https://github.com/VNACI/sankofa-connect-downloads/releases/download/android-build-116/Echo-Android-116.apk
           printf '%s\n' '58cb0a6c98de189c9e2eb4496cf3d6c413c65050a0abfd6904e0a59ebc5b4ad2  build-116.apk' | sha256sum --check
           sdkmanager --install 'build-tools;35.0.0'
-          asset_query="[.[] | select(.draft and .target_commitish == \"$CANDIDATE_COMMIT\") | .assets[] | select(.name == \"app-release.apk\")][0] // empty"
-          for attempt in $(seq 1 70); do
-            asset=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq "$asset_query")
-            if [[ -n "$asset" ]]; then break; fi
-            sleep 15
-          done
-          test -n "$asset"
-          asset_id=$(jq -er '.id' <<< "$asset")
-          digest=$(jq -er '.digest | sub("^sha256:"; "")' <<< "$asset")
-          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" > candidate.apk
-          printf '%s  candidate.apk\n' "$digest" | sha256sum --check
           android_tools="$ANDROID_HOME/build-tools/35.0.0"
           for name in build-116 candidate; do
             "$android_tools/aapt" dump badging "$name.apk" > "$name.badging"
