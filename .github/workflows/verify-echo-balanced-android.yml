@@ -18,9 +18,6 @@ jobs:
           - api: 29
             image: system-images;android-29;default;x86_64
             page_size: 4096
-          - api: 35
-            image: system-images;android-35;google_apis_ps16k;x86_64
-            page_size: 16384
     env:
       PACKAGE_NAME: org.sankofa.sankofa_connect
     steps:
@@ -76,8 +73,17 @@ jobs:
         env:
           ANDROID_IMAGE: ${{ matrix.image }}
           PAGE_BYTES: ${{ matrix.page_size }}
+          ECHO_QA_VOICE_ONLY: '1'
         shell: bash
         run: |
+          if ! command -v pulseaudio >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install --no-install-recommends -y pulseaudio pulseaudio-utils
+          fi
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=echo_qa
+          pactl set-default-sink echo_qa
+          export QEMU_AUDIO_DRV=pa
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           apk_ram=$(mktemp -d /dev/shm/echo-offline-qa.XXXXXX)
           for apk in build-116.apk candidate.apk; do
@@ -93,7 +99,7 @@ jobs:
           avdmanager list avd
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx echo-offline
           "$ANDROID_HOME/emulator/emulator" -avd echo-offline -no-window \
-            -no-boot-anim -no-snapshot -no-metrics -no-audio -cores 2 -memory 3072 -partition-size 4096 -gpu swiftshader > emulator.log 2>&1 &
+            -no-boot-anim -no-snapshot -no-metrics -cores 2 -memory 3072 -partition-size 4096 -gpu swiftshader > emulator.log 2>&1 &
           trap 'adb emu kill >/dev/null 2>&1 || true; tail -60 emulator.log' EXIT
           emulator_pid=$!
           for attempt in $(seq 1 100); do

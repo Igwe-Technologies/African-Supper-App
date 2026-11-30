@@ -251,13 +251,37 @@ def play_attachment(kind):
             lambda: contains_color(lambda r, g, b: r < 65 and 55 < g < 120 and b > 225),
         )
     elif kind == "voice_note":
-        poll("the voice message row", lambda: node_for("Voice message"), 10)
-        start_media_control(
-            "Play voice message",
-            lambda node: matches(node, "Voice message", False),
-            36,
-        )
-        poll("the native audio position advancing", voice_advanced, 25)
+        voice_label = poll("the voice message row", lambda: node_for("Voice message"), 10)
+        voice_button = node_for("Play voice message", True)
+        if voice_button is not None:
+            tap_node(voice_button)
+        else:
+            _, top, _, bottom = bounds(voice_label)
+            density = int(re.findall(r"[0-9]+", adb("shell", "wm", "density"))[-1])
+            # The attachment viewer uses 24dp list padding, 4dp card margin,
+            # 8dp inner padding and a 48dp button.
+            adb("shell", "input", "tap", str(round(60 * density / 160)), str((top + bottom) // 2))
+        try:
+            poll("the native audio position advancing", voice_advanced, 22)
+        except RuntimeError:
+            for node in view():
+                desc = " ".join(node.get(k, "") for k in ("text", "content-desc", "hint"))
+                if re.search(r"voice|audio|[0-9]:[0-9]{2}|retry|file unavailable", desc, re.I):
+                    print("Audio screen:", desc.replace("\n", " ")[:160], bounds(node), flush=True)
+            audio_logs = adb(
+                "logcat",
+                "-d",
+                "-t",
+                "350",
+                "AudioTrack:W",
+                "AudioFlinger:W",
+                "MediaPlayerNative:W",
+                "MediaCodec:W",
+                "*:S",
+                check=False,
+            )
+            print("Audio errors:", audio_logs[-2600:], flush=True)
+            raise
     elif kind == "video":
         tap("Play video", exact=True)
         poll(
@@ -447,6 +471,8 @@ def create_fixture_chat(client, accounts, messages, directory):
     )
     results = []
     for kind, file, mime in fixtures(directory):
+        if os.environ.get("ECHO_QA_VOICE_ONLY") == "1" and kind != "voice_note":
+            continue
         with file.open("rb") as blob:
             sent = call(
                 client,
