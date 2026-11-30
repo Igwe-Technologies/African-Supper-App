@@ -74,7 +74,7 @@ def node_for(label, exact=False):
 
 
 def bounds(node):
-    box = tuple(map(int, re.findall(r"d+", node.get("bounds", ""))))
+    box = tuple(map(int, re.findall(r"[0-9]+", node.get("bounds", ""))))
     return box if len(box) == 4 else None
 
 
@@ -94,7 +94,7 @@ def back():
 
 def swipe(direction):
     screen = adb("shell", "wm", "size")
-    width, height = map(int, re.findall(r"(d+)x(d+)", screen)[-1])
+    width, height = map(int, re.findall(r"([0-9]+)x([0-9]+)", screen)[-1])
     low, high = int(height * 0.35), int(height * 0.77)
     start, end = (high, low) if direction == "down" else (low, high)
     adb(
@@ -168,7 +168,9 @@ def sign_in(account):
     else:
         adb("shell", "input", "keyevent", "61")
     adb("shell", "input", "text", account["password"])
-    back()
+    input_method = adb("shell", "dumpsys", "input_method")
+    if any(flag in input_method for flag in ("mInputShown=true", "mIsInputViewShown=true")):
+        back()
     tap("Sign in", exact=True)
     poll("the Chats screen", lambda: node_for("Chats"), 110)
 
@@ -392,7 +394,7 @@ def create_fixture_chat(client, accounts, messages, directory):
 
 def install_time(build):
     info = adb("shell", "dumpsys", "package", PACKAGE)
-    assert re.search(rf"versionCode={build}", info), f"Expected build {build}"
+    assert f"versionCode={build}" in info.split(), f"Expected build {build}"
     match = re.search(r"firstInstallTime=(.*)", info)
     assert match, "Android did not record the original install time"
     return match[1]
