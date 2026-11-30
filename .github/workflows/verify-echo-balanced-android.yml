@@ -1,8 +1,8 @@
-name: Verify the signed Echo offline update
+name: Verify retained downloads on the signed Echo update
 on:
   push:
     branches: [verify/echo-balanced-android]
-    paths: [.github/workflows/verify-echo-balanced-android.yml]
+    paths: [.github/workflows/verify-echo-balanced-android.yml, tools/verify_retained_media_android.py]
 permissions:
   # GitHub lists draft releases only for a token with push access.
   contents: write
@@ -24,6 +24,14 @@ jobs:
     env:
       PACKAGE_NAME: org.sankofa.sankofa_connect
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare the Android QA dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/echo-qa-python"
+          "$RUNNER_TEMP/echo-qa-python/bin/pip" --disable-pip-version-check install requests Pillow
+          command -v ffmpeg
       - name: Locate the Android SDK
         shell: bash
         run: |
@@ -65,7 +73,7 @@ jobs:
           candidate_version=$(sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" candidate.badging)
           test "$candidate_version" -gt 116
           printf 'candidate_version=%s\n' "$candidate_version" >> "$GITHUB_ENV"
-      - name: Start Android and verify an in-place upgrade
+      - name: Open retained media through the installed Echo UI
         env:
           ANDROID_IMAGE: ${{ matrix.image }}
           PAGE_BYTES: ${{ matrix.page_size }}
@@ -94,20 +102,4 @@ jobs:
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
           test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = "$PAGE_BYTES"
           adb shell input keyevent 82
-          adb install --no-streaming build-116.apk
-          adb shell am start -W -n "$PACKAGE_NAME/.MainActivity" | grep -F 'Status: ok'
-          adb shell dumpsys package "$PACKAGE_NAME" > before.txt
-          grep -F 'versionCode=116' before.txt
-          adb install -r --no-streaming candidate.apk
-          adb shell dumpsys package "$PACKAGE_NAME" > after.txt
-          grep -F "versionCode=$candidate_version " after.txt
-          grep -F firstInstallTime before.txt > install-time.txt
-          test -s install-time.txt
-          grep -F firstInstallTime after.txt | diff -u install-time.txt -
-          adb shell svc wifi disable
-          adb shell svc data disable
-          adb shell am force-stop "$PACKAGE_NAME"
-          adb shell am start -W -n "$PACKAGE_NAME/.MainActivity" | grep -F 'Status: ok'
-          sleep 5
-          adb shell pidof "$PACKAGE_NAME"
-          echo "Build 116 upgraded to Echo build $candidate_version and relaunched offline on $PAGE_BYTES-byte pages."
+          "$RUNNER_TEMP/echo-qa-python/bin/python" -u tools/verify_retained_media_android.py

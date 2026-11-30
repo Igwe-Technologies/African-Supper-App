@@ -1,0 +1,527 @@
+"""Check exact signed Echo APKs with synthetic private chat media."""
+
+import array
+import hashlib
+import io
+import math
+import os
+import re
+import secrets
+import subprocess
+import time
+import uuid
+import wave
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import requests
+from PIL import Image
+
+API = "https://sankofa-connect-api.onrender.com/api/v1/"
+PACKAGE = "org.sankofa.sankofa_connect"
+SENDER = "Echo Offline QA Sender"
+VIEWER = "Echo Offline QA Reader"
+
+
+def command(*parts, binary=False, limit=25, check=True):
+    result = subprocess.run(parts, capture_output=True, timeout=limit, check=False)
+    if result.returncode and check:
+        # Arguments to input text may contain the synthetic password.
+        raise RuntimeError(f"{parts[0]} returned {result.returncode}")
+    return result.stdout if binary else result.stdout.decode(errors="replace")
+
+
+def adb(*parts, **options):
+    return command("adb", *parts, **options)
+
+
+def poll(label, action, seconds=55):
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        try:
+            result = action()
+            if isinstance(result, ET.Element) or result:
+                return result
+        except (ET.ParseError, subprocess.TimeoutExpired):
+            pass
+        time.sleep(0.5)
+    raise RuntimeError(f"Timed out waiting for {label}")
+
+
+def view():
+    destination = "/data/local/tmp/echo-qa-window.xml"
+    adb("shell", "rm", "-f", destination)
+    if "dumped to" not in adb(
+        "shell", "uiautomator", "dump", destination, check=False, limit=12
+    ):
+        return []
+    xml = adb("exec-out", "cat", destination, check=False, binary=True)
+    return list(ET.fromstring(xml).iter("node"))
+
+
+def matches(node, label, exact):
+    fields = (node.get("content-desc", ""), node.get("text", ""), node.get("hint", ""))
+    return any(label == field.strip() if exact else label in field for field in fields)
+
+
+def node_for(label, exact=False):
+    candidates = [node for node in view() if matches(node, label, exact)]
+    candidates.sort(key=lambda node: node.get("clickable") != "true")
+    return next((node for node in candidates if bounds(node)), None)
+
+
+def bounds(node):
+    box = tuple(map(int, re.findall(r"d+", node.get("bounds", ""))))
+    return box if len(box) == 4 else None
+
+
+def tap_node(node):
+    left, top, right, bottom = bounds(node)
+    assert right > left and bottom > top, "Target is outside the visible screen"
+    adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+
+
+def tap(label, exact=False, seconds=55):
+    tap_node(poll(label, lambda: node_for(label, exact), seconds))
+
+
+def back():
+    adb("shell", "input", "keyevent", "4")
+
+
+def swipe(direction):
+    screen = adb("shell", "wm", "size")
+    width, height = map(int, re.findall(r"(d+)x(d+)", screen)[-1])
+    low, high = int(height * 0.35), int(height * 0.77)
+    start, end = (high, low) if direction == "down" else (low, high)
+    adb(
+        "shell",
+        "input",
+        "swipe",
+        str(width // 2),
+        str(start),
+        str(width // 2),
+        str(end),
+        "400",
+    )
+
+
+def find_in_list(label):
+    for direction in ("down", "up"):
+        for _ in range(5):
+            hit = node_for(label, False)
+            if hit is not None:
+                tap_node(hit)
+                return
+            swipe(direction)
+    raise RuntimeError(f"Could not find {label} in the list")
+
+
+def foreground():
+    return next(
+        (
+            line.strip()
+            for line in adb("shell", "dumpsys", "window", "windows").splitlines()
+            if "mCurrentFocus=" in line
+        ),
+        "",
+    )
+
+
+def offline():
+    adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
+    adb("shell", "svc", "wifi", "disable")
+    adb("shell", "svc", "data", "disable")
+    poll(
+        "airplane mode with no default network",
+        lambda: adb("shell", "settings", "get", "global", "airplane_mode_on").strip()
+        == "1"
+        and "Active default network: none" in adb("shell", "dumpsys", "connectivity"),
+        30,
+    )
+
+
+def launch():
+    output = adb(
+        "shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity", limit=45
+    )
+    assert "Status: ok" in output, "Echo did not open"
+
+
+def sign_in(account):
+    form = poll(
+        "Echo email and password fields",
+        lambda: [n for n in view() if n.get("class") == "android.widget.EditText"][:2],
+        100,
+    )
+    if len(form) != 2:
+        form = poll(
+            "both sign-in fields",
+            lambda: (
+                rows
+                if len(
+                    rows := [
+                        n for n in view() if n.get("class") == "android.widget.EditText"
+                    ]
+                )
+                == 2
+                else None
+            ),
+        )
+    tap_node(form[0])
+    adb("shell", "input", "text", account["email"])
+    followup = [n for n in view() if n.get("class") == "android.widget.EditText"]
+    if len(followup) >= 2:
+        tap_node(followup[1])
+    else:
+        adb("shell", "input", "keyevent", "61")
+    adb("shell", "input", "text", account["password"])
+    back()
+    tap("Sign in", exact=True)
+    poll("the Chats screen", lambda: node_for("Chats"), 110)
+
+
+def contains_color(color):
+    data = adb("exec-out", "screencap", "-p", binary=True)
+    image = Image.open(io.BytesIO(data)).convert("RGB")
+    image.thumbnail((200, 400))
+    return sum(color(red, green, blue) for red, green, blue in image.getdata()) > 1300
+
+
+def play_attachment(kind):
+    if kind == "image":
+        poll(
+            "the decoded blue QA picture",
+            lambda: contains_color(lambda r, g, b: r < 65 and 55 < g < 120 and b > 225),
+        )
+    elif kind == "voice_note":
+        tap("Play voice message")
+        poll("the native audio playback state", lambda: node_for("Pause audio"), 20)
+    elif kind == "video":
+        tap("Play video", exact=True)
+        poll(
+            "the decoded purple video frame",
+            lambda: contains_color(lambda r, g, b: r > 125 and g < 70 and b > 165),
+        )
+        tap("Play", exact=True)
+        poll(
+            "the later green video frame",
+            lambda: contains_color(lambda r, g, b: r < 65 and g > 170 and b < 105),
+            14,
+        )
+        back()
+    elif kind == "document":
+        tap("Save or open a copy")
+        poll(
+            "Android's chooser for the locally opened document",
+            lambda: re.search(r"(Chooser|Resolver)Activity", foreground()),
+            25,
+        )
+        back()
+    back()
+    print(f"PASS {kind}", flush=True)
+
+
+def downloads():
+    tap("You")
+    if node_for("Chat downloads") is None:
+        find_in_list("Chat downloads")
+    else:
+        tap("Chat downloads")
+    poll("Chat downloads", lambda: node_for("Chat downloads", True))
+
+
+def check_saved(files):
+    for kind, name in files:
+        find_in_list(name)
+        poll("attachment viewer", lambda: node_for("Attachment", True))
+        play_attachment(kind)
+
+
+def cleanup(client, accounts, messages):
+    for account in reversed(accounts):
+        try:
+            login = call(
+                client,
+                "POST",
+                "auth/email/login/",
+                {
+                    "email": account["email"],
+                    "password": account["password"],
+                    "device_id": account["device_id"],
+                    "platform": "web",
+                },
+            )
+            token = login["access"]
+            if account["display_name"] == SENDER:
+                for message in messages:
+                    call(
+                        client,
+                        "DELETE",
+                        f"messaging/messages/{message}/",
+                        token=token,
+                        output="status",
+                    )
+            call(
+                client,
+                "POST",
+                "auth/account/deactivate/",
+                {"password": account["password"]},
+                token,
+            )
+            print(
+                (
+                    "Removed synthetic attachments and deactivated the test account"
+                    if account["display_name"] == SENDER
+                    else "Deactivated the test reader"
+                ),
+                flush=True,
+            )
+        except (RuntimeError, requests.RequestException, KeyError):
+            print(
+                f"::warning::Synthetic test cleanup needs checking for {account['email']}",
+                flush=True,
+            )
+
+
+def call(client, method, path, data=None, token=None, files=None, output="json"):
+    target = path[8:] if path.startswith("/api/v1/") else path
+    assert not target.startswith(("/", "http")) and ".." not in target
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    response = client.request(
+        method,
+        API + target,
+        headers=headers,
+        json=data if files is None else None,
+        data=data if files else None,
+        files=files,
+        timeout=(15, 100),
+    )
+    if not 200 <= response.status_code < 300:
+        raise RuntimeError(
+            f"{method} {target.split('/')[0]} returned {response.status_code}"
+        )
+    if output == "bytes":
+        return response.content
+    return response.json() if output == "json" else response.status_code
+
+
+def new_account(client, label):
+    random_id = secrets.token_hex(8)
+    account = {
+        "email": f"echo-upgrade-{random_id}@example.test",
+        "password": f"EchoQa9{secrets.token_hex(16)}@",
+        "device_id": str(uuid.uuid4()),
+        "display_name": label,
+    }
+    # Don't print the login fields when adb queries the test UI.
+    print(f"::add-mask::{account['password']}", flush=True)
+    return account, call(
+        client,
+        "POST",
+        "auth/email/register/",
+        {**account, "platform": "web", "request_id": str(uuid.uuid4())},
+    )
+
+
+def fixtures(directory):
+    picture = directory / "echo-qa-picture.jpg"
+    Image.new("RGB", (480, 340), (48, 92, 252)).save(picture, quality=92)
+    recording = directory / "echo-qa-voice.wav"
+    samples = array.array(
+        "h",
+        (
+            int(3200 * math.sin(2 * math.pi * 440 * n / 16000))
+            for n in range(16000 * 12)
+        ),
+    )
+    with wave.open(str(recording), "wb") as out:
+        out.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        out.writeframes(samples.tobytes())
+    clip = directory / "echo-qa-video.mp4"
+    command(
+        "ffmpeg",
+        "-loglevel",
+        "error",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=0xAD00D9:s=240x180:r=12:d=2",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=0x0BDD22:s=240x180:r=12:d=8",
+        "-filter_complex",
+        "[0:v][1:v]concat=n=2:v=1:a=0",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+        str(clip),
+    )
+    document = directory / "echo-qa-document.txt"
+    document.write_text("Echo offline upgrade test. Synthetic file.", encoding="utf-8")
+    return [
+        ("image", picture, "image/jpeg"),
+        ("voice_note", recording, "audio/wav"),
+        ("video", clip, "video/mp4"),
+        ("document", document, "text/plain"),
+    ]
+
+
+def create_fixture_chat(client, accounts, messages, directory):
+    for name in (VIEWER, SENDER):
+        account, result = new_account(client, name)
+        accounts.append(account)
+        account["id"] = result.get("user", result)["id"]
+        account["access"] = result["access"]
+    reader, sender = accounts
+    for owner, contact in ((reader, sender), (sender, reader)):
+        call(
+            client,
+            "POST",
+            "contacts/",
+            {"user_id": contact["id"], "alias": contact["display_name"]},
+            owner["access"],
+        )
+    conversation = call(
+        client,
+        "POST",
+        "messaging/conversations/",
+        {"user_id": reader["id"]},
+        sender["access"],
+    )
+    results = []
+    for kind, file, mime in fixtures(directory):
+        with file.open("rb") as blob:
+            sent = call(
+                client,
+                "POST",
+                f"messaging/conversations/{conversation['id']}/messages/attachment/",
+                {"message_type": kind, "client_id": str(uuid.uuid4())},
+                sender["access"],
+                files={"file": (file.name, blob, mime)},
+            )
+        messages.append(sent["id"])
+        attachment = sent["attachment"]
+        data = call(
+            client,
+            "GET",
+            attachment["file_url"],
+            token=reader["access"],
+            output="bytes",
+        )
+        assert len(data) == attachment["file_size"], "Fixture download size differs"
+        print(
+            f"READY {kind} {len(data)} bytes SHA-256 {hashlib.sha256(data).hexdigest()}",
+            flush=True,
+        )
+        results.append((kind, attachment["file_name"]))
+    return results
+
+
+def install_time(build):
+    info = adb("shell", "dumpsys", "package", PACKAGE)
+    assert re.search(rf"versionCode={build}", info), f"Expected build {build}"
+    match = re.search(r"firstInstallTime=(.*)", info)
+    assert match, "Android did not record the original install time"
+    return match[1]
+
+
+def verify(client, accounts, messages, directory):
+    def api_ready():
+        try:
+            return client.get(API + "health/", timeout=12).ok
+        except requests.RequestException:
+            return False
+
+    poll("the Echo API", api_ready, 110)
+    files = create_fixture_chat(client, accounts, messages, directory)
+    adb("install", "--no-streaming", "build-116.apk", limit=90)
+    first_installed = install_time(116)
+    launch()
+    sign_in(accounts[0])
+    tap("Chats")
+    tap(SENDER, seconds=90)
+    for kind, name in files:
+        find_in_list(name)
+        play_attachment(kind)
+    back()
+    print("Build 116 saved all four files from its normal chat UI", flush=True)
+
+    offline()
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("install", "-r", "--no-streaming", "candidate.apk", limit=90)
+    assert first_installed == install_time(119), "Android replaced the installation"
+    offline()
+    launch()
+    downloads()
+    check_saved(files)
+    print(
+        "Build 119 reopened all four downloads in airplane mode after install-over",
+        flush=True,
+    )
+
+    adb("reboot")
+    poll(
+        "Android reboot",
+        lambda: adb("shell", "getprop", "sys.boot_completed", check=False).strip()
+        == "1",
+        140,
+    )
+    adb("shell", "input", "keyevent", "82")
+    offline()
+    launch()
+    downloads()
+    check_saved(files)
+    print("Build 119 reopened all four downloads after device reboot", flush=True)
+
+    find_in_list("Clear temporary cache")
+    for label in ("Clear temporary cache?", "Clear cache?"):
+        if node_for(label, True) is not None:
+            tap("Clear", exact=True)
+            break
+    check_saved(files)
+    print(
+        "Build 119 reopened all four downloads after clearing temporary cache",
+        flush=True,
+    )
+
+
+def main():
+    assert os.environ.get("CI") == "true", "Runs only in disposable Android CI"
+    assert (
+        adb("shell", "getprop", "ro.kernel.qemu").strip() == "1"
+    ), "Requires an emulator"
+    with requests.Session() as client, TemporaryDirectory(
+        prefix="echo-offline-qa-"
+    ) as temp:
+        accounts = []
+        messages = []
+        try:
+            verify(client, accounts, messages, Path(temp))
+        except Exception:
+            print(f"Last focused Android window: {foreground()}", flush=True)
+            print("Visible controls:", flush=True)
+            for node in view():
+                if node.get("class") != "android.widget.EditText":
+                    labels = [node.get(key, "") for key in ("text", "content-desc")]
+                    if any(labels):
+                        print(
+                            "  "
+                            + " | ".join(lab[:110] for lab in labels).replace(
+                                "\n", " "
+                            ),
+                            flush=True,
+                        )
+            raise
+        finally:
+            cleanup(client, accounts, messages)
+
+
+if __name__ == "__main__":
+    main()
