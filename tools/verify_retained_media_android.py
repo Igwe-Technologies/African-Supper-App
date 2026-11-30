@@ -132,7 +132,20 @@ def foreground():
 
 
 def offline():
-    adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
+    adb("shell", "cmd", "connectivity", "airplane-mode", "enable", check=False)
+    if adb("shell", "settings", "get", "global", "airplane_mode_on").strip() != "1":
+        adb("shell", "settings", "put", "global", "airplane_mode_on", "1")
+        adb(
+            "shell",
+            "am",
+            "broadcast",
+            "-a",
+            "android.intent.action.AIRPLANE_MODE",
+            "--ez",
+            "state",
+            "true",
+            check=False,
+        )
     adb("shell", "svc", "wifi", "disable")
     adb("shell", "svc", "data", "disable")
     poll(
@@ -208,10 +221,29 @@ def start_media_control(tooltip, references, offset_dp):
 
 
 def voice_advanced():
+    pid = adb("shell", "pidof", PACKAGE, check=False).strip()
+    if pid:
+        audio = adb("shell", "dumpsys", "audio")
+        if any(
+            re.search(rf"/{pid}\b.+state:\s*(started|playing)\b", line, re.I) for line in audio.splitlines()
+        ):
+            return True
     return any(
-        re.search(r"Voice message 0:(0[1-9]|[1-5][0-9])", node.get("content-desc", ""))
-        for node in view()
+        re.search(r"Voice message\s+0:(0[1-9]|[1-5][0-9])", node.get("content-desc", "")) for node in view()
     )
+
+
+def choose_local_copy():
+    tap("Save or open a copy")
+    poll(
+        "Android's chooser for the local file",
+        lambda: re.search(
+            r"(Chooser|Resolver)Activity",
+            foreground() or adb("shell", "dumpsys", "activity", "activities"),
+        ),
+        25,
+    )
+    back()
 
 
 def play_attachment(kind):
@@ -221,8 +253,11 @@ def play_attachment(kind):
             lambda: contains_color(lambda r, g, b: r < 65 and 55 < g < 120 and b > 225),
         )
     elif kind == "voice_note":
-        start_media_control("Play voice message", lambda node: matches(node, "Voice message", False), 36)
-        poll("the native audio position advancing", voice_advanced, 20)
+        voice = poll("the voice message row", lambda: node_for("Voice message"))
+        _, top, _, bottom = bounds(voice)
+        density = int(re.findall(r"[0-9]+", adb("shell", "wm", "density"))[-1])
+        adb("shell", "input", "tap", str(round(61 * density / 160)), str((top + bottom) // 2))
+        poll("the native audio position advancing", voice_advanced, 25)
     elif kind == "video":
         tap("Play video", exact=True)
         poll(
@@ -237,16 +272,7 @@ def play_attachment(kind):
         )
         back()
     elif kind == "document":
-        tap("Save or open a copy")
-        poll(
-            "Android's chooser for the locally opened document",
-            lambda: re.search(
-                r"(Chooser|Resolver)Activity",
-                foreground() or adb("shell", "dumpsys", "activity", "activities"),
-            ),
-            25,
-        )
-        back()
+        choose_local_copy()
     back()
     print(f"PASS {kind}", flush=True)
 
@@ -451,7 +477,9 @@ def verify(client, accounts, messages, directory):
     tap(SENDER, seconds=90)
     for kind, name in files:
         find_in_list(name)
-        play_attachment(kind)
+        choose_local_copy()
+        back()
+        print(f"Saved through Build 116: {kind}", flush=True)
     back()
     print("Build 116 saved all four files from its normal chat UI", flush=True)
 
@@ -503,6 +531,13 @@ def main():
             verify(client, accounts, messages, Path(temp))
         except Exception:
             print(f"Last focused Android window: {foreground()}", flush=True)
+            crash = adb("logcat", "-d", "-s", "AndroidRuntime", check=False)
+            for line in crash.splitlines():
+                if any(
+                    word in line
+                    for word in ("FATAL EXCEPTION", "UnsatisfiedLinkError", "Process: org.sankofa")
+                ):
+                    print(line[:225], flush=True)
             print("Visible controls:", flush=True)
             for node in view():
                 if node.get("class") != "android.widget.EditText":

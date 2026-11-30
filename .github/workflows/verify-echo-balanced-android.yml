@@ -79,6 +79,12 @@ jobs:
         shell: bash
         run: |
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          apk_ram=$(mktemp -d /dev/shm/echo-offline-qa.XXXXXX)
+          for apk in build-116.apk candidate.apk; do
+            mv "$apk" "$apk_ram/"
+            ln -s "$apk_ram/$apk" "$apk"
+          done
+          export QEMU_AUDIO_DRV=none
           sdkmanager --install 'emulator' 'platform-tools' "$ANDROID_IMAGE"
           export ANDROID_USER_HOME="$RUNNER_TEMP/echo-android-user"
           export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
@@ -87,7 +93,7 @@ jobs:
           printf '%s\n' no | avdmanager create avd --force --name echo-offline --package "$ANDROID_IMAGE" --path "$ANDROID_AVD_HOME/echo-offline.avd"
           avdmanager list avd
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx echo-offline
-          "$ANDROID_HOME/emulator/emulator" -avd echo-offline -no-window -no-audio \
+          "$ANDROID_HOME/emulator/emulator" -avd echo-offline -no-window \
             -no-boot-anim -no-snapshot -no-metrics -partition-size 4096 -gpu swiftshader > emulator.log 2>&1 &
           trap 'adb emu kill >/dev/null 2>&1 || true; tail -60 emulator.log' EXIT
           emulator_pid=$!
