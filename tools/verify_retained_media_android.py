@@ -182,6 +182,38 @@ def contains_color(color):
     return sum(color(red, green, blue) for red, green, blue in image.getdata()) > 1300
 
 
+def start_media_control(tooltip, references, offset_dp):
+    nodes = view()
+    named = next((node for node in nodes if matches(node, tooltip, True) and bounds(node)), None)
+    if named is not None:
+        tap_node(named)
+        return
+    reference = next((node for node in nodes if references(node) and bounds(node)), None)
+    assert reference is not None, f"Could not locate the playback position for {tooltip}"
+    left, top, _, bottom = bounds(reference)
+    y = (top + bottom) // 2
+    adjacent = [
+        node
+        for node in nodes
+        if node.get("clickable") == "true"
+        and (box := bounds(node))
+        and box[0] < box[2] <= left
+        and box[1] < y < box[3]
+    ]
+    if adjacent:
+        tap_node(max(adjacent, key=lambda node: bounds(node)[2]))
+        return
+    density = int(re.findall(r"[0-9]+", adb("shell", "wm", "density"))[-1])
+    adb("shell", "input", "tap", str(left - round(offset_dp * density / 160)), str(y))
+
+
+def voice_advanced():
+    return any(
+        re.search(r"Voice message 0:(0[1-9]|[1-5][0-9])", node.get("content-desc", ""))
+        for node in view()
+    )
+
+
 def play_attachment(kind):
     if kind == "image":
         poll(
@@ -189,15 +221,15 @@ def play_attachment(kind):
             lambda: contains_color(lambda r, g, b: r < 65 and 55 < g < 120 and b > 225),
         )
     elif kind == "voice_note":
-        tap("Play voice message")
-        poll("the native audio playback state", lambda: node_for("Pause audio"), 20)
+        start_media_control("Play voice message", lambda node: matches(node, "Voice message", False), 36)
+        poll("the native audio position advancing", voice_advanced, 20)
     elif kind == "video":
         tap("Play video", exact=True)
         poll(
             "the decoded purple video frame",
             lambda: contains_color(lambda r, g, b: r > 125 and g < 70 and b > 165),
         )
-        tap("Play", exact=True)
+        start_media_control("Play", lambda node: node.get("class") == "android.widget.SeekBar", 24)
         poll(
             "the later green video frame",
             lambda: contains_color(lambda r, g, b: r < 65 and g > 170 and b < 105),
@@ -208,7 +240,10 @@ def play_attachment(kind):
         tap("Save or open a copy")
         poll(
             "Android's chooser for the locally opened document",
-            lambda: re.search(r"(Chooser|Resolver)Activity", foreground()),
+            lambda: re.search(
+                r"(Chooser|Resolver)Activity",
+                foreground() or adb("shell", "dumpsys", "activity", "activities"),
+            ),
             25,
         )
         back()

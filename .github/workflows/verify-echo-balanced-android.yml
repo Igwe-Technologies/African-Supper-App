@@ -15,6 +15,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - api: 29
+            image: system-images;android-29;google_apis;x86_64
+            page_size: 4096
           - api: 35
             image: system-images;android-35;google_apis_ps16k;x86_64
             page_size: 16384
