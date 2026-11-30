@@ -53,12 +53,13 @@ def poll(label, action, seconds=55):
 def view():
     destination = "/data/local/tmp/echo-qa-window.xml"
     adb("shell", "rm", "-f", destination)
-    if "dumped to" not in adb(
-        "shell", "uiautomator", "dump", destination, check=False, limit=12
-    ):
+    if "dumped to" not in adb("shell", "uiautomator", "dump", destination, check=False, limit=12):
         return []
     xml = adb("exec-out", "cat", destination, check=False, binary=True)
-    return list(ET.fromstring(xml).iter("node"))
+    try:
+        return list(ET.fromstring(xml).iter("node"))
+    except ET.ParseError:
+        return []
 
 
 def matches(node, label, exact):
@@ -136,40 +137,29 @@ def offline():
     adb("shell", "svc", "data", "disable")
     poll(
         "airplane mode with no default network",
-        lambda: adb("shell", "settings", "get", "global", "airplane_mode_on").strip()
-        == "1"
+        lambda: adb("shell", "settings", "get", "global", "airplane_mode_on").strip() == "1"
         and "Active default network: none" in adb("shell", "dumpsys", "connectivity"),
         30,
     )
 
 
 def launch():
-    output = adb(
-        "shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity", limit=45
-    )
+    output = adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity", limit=45)
     assert "Status: ok" in output, "Echo did not open"
 
 
 def sign_in(account):
-    form = poll(
-        "Echo email and password fields",
-        lambda: [n for n in view() if n.get("class") == "android.widget.EditText"][:2],
-        100,
-    )
-    if len(form) != 2:
-        form = poll(
-            "both sign-in fields",
-            lambda: (
-                rows
-                if len(
-                    rows := [
-                        n for n in view() if n.get("class") == "android.widget.EditText"
-                    ]
-                )
-                == 2
-                else None
-            ),
-        )
+    def login_fields():
+        nodes = view()
+        fields = [node for node in nodes if node.get("class") == "android.widget.EditText"][:2]
+        if len(fields) == 2:
+            return fields
+        skip = next((node for node in nodes if matches(node, "Skip", True) and bounds(node)), None)
+        if skip is not None:
+            tap_node(skip)
+        return None
+
+    form = poll("Echo email and password fields after onboarding", login_fields, 100)
     tap_node(form[0])
     adb("shell", "input", "text", account["email"])
     followup = [n for n in view() if n.get("class") == "android.widget.EditText"]
@@ -300,9 +290,7 @@ def call(client, method, path, data=None, token=None, files=None, output="json")
         timeout=(15, 100),
     )
     if not 200 <= response.status_code < 300:
-        raise RuntimeError(
-            f"{method} {target.split('/')[0]} returned {response.status_code}"
-        )
+        raise RuntimeError(f"{method} {target.split('/')[0]} returned {response.status_code}")
     if output == "bytes":
         return response.content
     return response.json() if output == "json" else response.status_code
@@ -332,20 +320,13 @@ def fixtures(directory):
     recording = directory / "echo-qa-voice.wav"
     samples = array.array(
         "h",
-        (
-            int(3200 * math.sin(2 * math.pi * 440 * n / 16000))
-            for n in range(16000 * 12)
-        ),
+        (int(3200 * math.sin(2 * math.pi * 440 * n / 16000)) for n in range(16000 * 12)),
     )
     with wave.open(str(recording), "wb") as out:
         out.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
         out.writeframes(samples.tobytes())
     clip = directory / "echo-qa-video.mp4"
-    clip.write_bytes(
-        base64.b64decode(
-            Path(__file__).with_name("echo_qa_clip_base64.txt").read_bytes()
-        )
-    )
+    clip.write_bytes(base64.b64decode(Path(__file__).with_name("echo_qa_clip_base64.txt").read_bytes()))
     document = directory / "echo-qa-document.txt"
     document.write_text("Echo offline upgrade test. Synthetic file.", encoding="utf-8")
     return [
@@ -452,8 +433,7 @@ def verify(client, accounts, messages, directory):
     adb("reboot")
     poll(
         "Android reboot",
-        lambda: adb("shell", "getprop", "sys.boot_completed", check=False).strip()
-        == "1",
+        lambda: adb("shell", "getprop", "sys.boot_completed", check=False).strip() == "1",
         140,
     )
     adb("shell", "input", "keyevent", "82")
@@ -477,12 +457,8 @@ def verify(client, accounts, messages, directory):
 
 def main():
     assert os.environ.get("CI") == "true", "Runs only in disposable Android CI"
-    assert (
-        adb("shell", "getprop", "ro.kernel.qemu").strip() == "1"
-    ), "Requires an emulator"
-    with requests.Session() as client, TemporaryDirectory(
-        prefix="echo-offline-qa-"
-    ) as temp:
+    assert adb("shell", "getprop", "ro.kernel.qemu").strip() == "1", "Requires an emulator"
+    with requests.Session() as client, TemporaryDirectory(prefix="echo-offline-qa-") as temp:
         accounts = []
         messages = []
         try:
@@ -495,10 +471,7 @@ def main():
                     labels = [node.get(key, "") for key in ("text", "content-desc")]
                     if any(labels):
                         print(
-                            "  "
-                            + " | ".join(lab[:110] for lab in labels).replace(
-                                "\n", " "
-                            ),
+                            "  " + " | ".join(lab[:110] for lab in labels).replace("\n", " "),
                             flush=True,
                         )
             raise
