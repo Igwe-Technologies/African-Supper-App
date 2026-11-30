@@ -280,9 +280,8 @@ def cleanup(client, accounts, messages):
 
 def call(client, method, path, data=None, token=None, files=None, output="json"):
     target = path.removeprefix(API).removeprefix("/api/v1/")
-    assert not target.startswith(("/", "http")) and ".." not in target, (
-        "The test attachment did not belong to Echo's API origin"
-    )
+    if target.startswith(("/", "http")) or ".." in target:
+        raise RuntimeError("The test attachment did not belong to Echo's API origin")
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     response = client.request(
         method,
