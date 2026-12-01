@@ -323,6 +323,8 @@ class SankofaApi extends ChangeNotifier {
     return data?.toString() ?? 'Request could not be completed.';
   }
 
+  // A sleeping API can take over a minute to accept the first account request.
+  static const _accountResponseTimeout = Duration(minutes: 2);
   static const transientStatus = {502, 503, 504};
 
   Future<http.Response> _transmit(
@@ -529,7 +531,7 @@ class SankofaApi extends ChangeNotifier {
           auth: false,
           retry: false,
           replayable: true,
-          responseTimeout: const Duration(seconds: 60)));
+          responseTimeout: _accountResponseTimeout));
       if (generation != _sessionGeneration)
         throw ApiException("Your session ended.");
       _readTokens(data);
@@ -564,7 +566,7 @@ class SankofaApi extends ChangeNotifier {
         data: {...fields, ...device},
         auth: false,
         replayable: register,
-        responseTimeout: const Duration(seconds: 60)));
+        responseTimeout: _accountResponseTimeout));
     if (started != _sessionGeneration)
       throw ApiException('Your session ended.');
     final profileFromResponse = _sessionUser(data);
