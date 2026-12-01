@@ -45,6 +45,30 @@ Creators can share the text of their own Echoes directly or generate a card from
   chat downloads remain usable. Test on a 16 KB Android device and a 4 KB device.
   Verify the iOS launcher name on an actual iOS build.
 
+## Connectivity sign-off for a public Android download
+
+Install the exact signed candidate on Android and record its version code and
+SHA-256. Use the production API and disposable QA accounts. Before posting that
+APK or changing the public download link, record the device, Android version,
+connection type and observed outcome for each step.
+
+1. From the app, create a new account. Complete or skip profile setup, open
+   Chats, then sign out. Sign in to the same account with its password and
+   verify the account identity. Also sign in with an existing QA account.
+2. On Wi-Fi and mobile data, load Chats, Groups and Community. Exchange a
+   message with another QA account and confirm it arrives. Download a private
+   attachment the test account can access.
+3. Enable airplane mode and open the saved attachment. Restore connectivity
+   with Echo still open. Send another message and confirm delivery on the
+   receiving device. Force-close and reopen Echo, then refresh the inbox.
+4. Repeat sign-in after the production service has been idle. Record the time
+   to reach the signed-in screen. Keep account credentials and tokens out of
+   release notes.
+
+Keep the build in testing if signup, sign-in or reconnection fails or remains
+unverified. A browser health response or successful API script is diagnostic
+evidence only. Repeat the device checks if the APK changes.
+
 ## Feature acceptance
 
 - Create a private Echo, then a public mixed-media Echo. Play the video, open the
