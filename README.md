@@ -4,6 +4,8 @@
 
 Flutter client and privacy-focused Django API with PostgreSQL.
 
+The production Flutter client lives in `mobile/`. The independent `flutter-app` branch is preserved in `archive/flutter-app/`. The earlier written-sharing screenshot workflow and its matching test are in `archive/verify-echo-polish-preview/`. The current screenshot workflow uses `mobile/preview/`.
+
 ## Development
 
 Python 3.13 is the deployment/CI target. PostgreSQL 17 and Redis support the deployment. The self-contained test configuration also runs on Python 3.12 with SQLite and in-memory Channels/cache.

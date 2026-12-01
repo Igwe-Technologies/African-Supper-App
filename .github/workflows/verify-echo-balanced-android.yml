@@ -1,0 +1,123 @@
+name: Verify retained downloads on the signed Echo update
+on:
+  push:
+    branches: [verify/echo-balanced-android]
+    paths: [.github/workflows/verify-echo-balanced-android.yml, tools/verify_retained_media_android.py]
+permissions:
+  # GitHub lists draft releases only for a token with push access.
+  contents: write
+jobs:
+  upgrade:
+    name: Android API ${{ matrix.api }} (${{ matrix.page_size }}-byte pages)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 29
+            image: system-images;android-29;default;x86_64
+            page_size: 4096
+    env:
+      PACKAGE_NAME: org.sankofa.sankofa_connect
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare the Android QA dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/echo-qa-python"
+          "$RUNNER_TEMP/echo-qa-python/bin/pip" --disable-pip-version-check install requests Pillow
+      - name: Locate the Android SDK
+        shell: bash
+        run: |
+          sdk_root="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          manager=$(find "$sdk_root/cmdline-tools" -name sdkmanager -type f -print -quit)
+          test -x "$manager"
+          printf 'ANDROID_HOME=%s\n' "$sdk_root" >> "$GITHUB_ENV"
+          printf '%s\n' "$(dirname "$manager")" "$sdk_root/platform-tools" "$sdk_root/emulator" >> "$GITHUB_PATH"
+      - name: Retrieve the exact signed draft asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA256: 9268ee5acdef182f86a513450663091368eaee3c2b259ebf640523e8f1775622
+        shell: bash
+        run: |
+          asset_id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq \
+            "[.[] | select(.draft) | .assets[] | select(.name == \"app-release.apk\" and .digest == \"sha256:$CANDIDATE_SHA256\")][0].id // empty")
+          test -n "$asset_id"
+          gh api -H 'Accept: application/octet-stream' \
+            "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" > candidate.apk
+          printf '%s  candidate.apk\n' "$CANDIDATE_SHA256" | sha256sum --check
+      - name: Verify the APK version, certificate and alignment
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            --output build-116.apk \
+            https://github.com/VNACI/sankofa-connect-downloads/releases/download/android-build-116/Echo-Android-116.apk
+          printf '%s\n' '58cb0a6c98de189c9e2eb4496cf3d6c413c65050a0abfd6904e0a59ebc5b4ad2  build-116.apk' | sha256sum --check
+          sdkmanager --install 'build-tools;35.0.0'
+          android_tools="$ANDROID_HOME/build-tools/35.0.0"
+          for name in build-116 candidate; do
+            "$android_tools/aapt" dump badging "$name.apk" > "$name.badging"
+            grep -F "package: name='$PACKAGE_NAME'" "$name.badging"
+            "$android_tools/apksigner" verify --print-certs "$name.apk" | awk '/certificate SHA-256 digest:/{print $NF}' > "$name.cert"
+            test -s "$name.cert"
+            "$android_tools/zipalign" -c -P 16 4 "$name.apk"
+          done
+          diff -u build-116.cert candidate.cert
+          grep -F "application-label:'Echo'" candidate.badging
+          candidate_version=$(sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" candidate.badging)
+          test "$candidate_version" -gt 116
+          printf 'candidate_version=%s\n' "$candidate_version" >> "$GITHUB_ENV"
+      - name: Open retained media through the installed Echo UI
+        env:
+          ANDROID_IMAGE: ${{ matrix.image }}
+          PAGE_BYTES: ${{ matrix.page_size }}
+        shell: bash
+        run: |
+          if ! command -v pulseaudio >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install --no-install-recommends -y pulseaudio pulseaudio-utils
+          fi
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=echo_qa
+          pactl set-default-sink echo_qa
+          export QEMU_AUDIO_DRV=pa
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          apk_ram=$(mktemp -d /dev/shm/echo-offline-qa.XXXXXX)
+          for apk in build-116.apk candidate.apk; do
+            mv "$apk" "$apk_ram/"
+            ln -s "$apk_ram/$apk" "$apk"
+          done
+          sdkmanager --install 'emulator' 'platform-tools' "$ANDROID_IMAGE"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/echo-android-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf '%s\n' no | avdmanager create avd --force --name echo-offline --package "$ANDROID_IMAGE" --path "$ANDROID_AVD_HOME/echo-offline.avd"
+          avdmanager list avd
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx echo-offline
+          echo_avd_start=("$ANDROID_HOME/emulator/emulator" -avd echo-offline -no-window
+            -no-boot-anim -no-snapshot -no-metrics -cores 2 -memory 3072 -partition-size 4096 -gpu swiftshader)
+          printf -v ECHO_QA_EMULATOR_COMMAND "%q " "${echo_avd_start[@]}"
+          export ECHO_QA_EMULATOR_COMMAND
+          "${echo_avd_start[@]}" > emulator.log 2>&1 &
+          emulator_pid=$!
+          export ECHO_QA_EMULATOR_PID="$emulator_pid"
+          trap 'adb emu kill >/dev/null 2>&1 || true; tail -60 emulator.log' EXIT
+          for attempt in $(seq 1 100); do
+            kill -0 "$emulator_pid"
+            if [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; then
+              break
+            fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = "$PAGE_BYTES"
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell wm size 1080x2160
+          adb shell wm density 400
+          "$RUNNER_TEMP/echo-qa-python/bin/python" -u tools/verify_retained_media_android.py
