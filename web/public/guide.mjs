@@ -1,0 +1,65 @@
+const step = (title, text, screen, rows, active=0) => ({title,text,screen,rows,active});
+export const topics = [
+ {id:'people', icon:'🔍', name:'Find people', intro:'Start a conversation using a username, full phone number or an eligible saved contact.', steps:[
+  step('Open New chat','Choose Chats and tap New chat. Use this screen to look for someone before you send a message.','Chats',['Your conversations','New chat','Chat downloads'],1),
+  step('Search by username or exact number','Enter the person’s username, or type their full number with the country code, such as +232 for Sierra Leone. Phone matching works only if they turned on phone discovery and their message settings allow it.','New chat',['Username or full phone number','Find saved phone contacts','Find your people']),
+  step('Choose the right person','Check the username in the result, open their profile and choose Message if it is available. On supported phones, Find saved phone contacts can look for eligible matches after you grant contact access.','Profile',['Aminata · Demo','@aminata_demo','Message'],2)
+ ]},
+ {id:'privacy', icon:'🔒', name:'Privacy', intro:'Choose who can see your profile, contact you, or find you by number.', steps:[
+  step('Open Privacy','Go to You and tap Privacy. Each control covers a different kind of visibility or contact.','You',['Edit profile','Privacy','Signed-in devices'],1),
+  step('Choose an audience or access rule','Under Profile details, Online status, Messages or Calls, choose Nobody, My contacts or Everyone. Those choices apply to the control you are editing.','Privacy',['Profile details      My contacts','Online status          Nobody','Messages            My contacts']),
+  step('Manage number discovery and followers','Turn on Find me by phone number only if you want eligible people to match your linked number. Allow new followers controls new followers. Blocked people lists accounts you can unblock.','Privacy',['Find me by phone number','Allow new followers','Blocked people'])
+ ]},
+ {id:'account', icon:'👤', name:'Account & profile', intro:'Set up your account and keep control of your sign-in details and sessions.', steps:[
+  step('Create an account','On the sign-in screen, choose Create account, then use email or a phone number with country code and a password. Follow the password indicators as you type. Verification options depend on availability.','Welcome to Echo',['Sign in','Create account','Email or phone'],1),
+  step('Edit your profile','Choose a display name and username during setup, or skip and set them later under You → Edit profile. Your username helps others find the right account.','You',['Your profile','Edit profile','Privacy'],1),
+  step('Manage your account and sessions','Open Account and data to link an email or phone, manage data, or request deletion. Signed-in devices lists sessions you can revoke. Sign out when using someone else’s device.','You',['Account and data','Signed-in devices','Sign out'])
+ ]},
+ {id:'chats', icon:'💬', name:'Chat & voice notes', intro:'Send messages, voice notes and attachments, then find permitted downloads again.', steps:[
+  step('Open a chat','Open Chats and select a conversation. Write a message, use the emoji control or open attachments to choose an available file or photo.','Chat with Aminata',['Hello! 👋','Add attachment','Write a message'],2),
+  step('Record a voice note','Tap the microphone control and allow access on a supported device. Review or cancel the clip, then send when you are ready. Long-press a message for actions such as reply or forward when available.','Voice note',['Allow microphone when prompted','Record or stop','Preview · Cancel · Send'],2),
+  step('Find downloaded media','Open You → Chat downloads to see chat media saved privately to your phone. If a file has not downloaded yet, reconnect before opening it. Only forward content you have permission to share.','You',['Privacy','Chat downloads','Contacts'],1)
+ ]},
+ {id:'echoes', icon:'✍🏽', name:'Echoes & ReEchoes', intro:'Create your own Echo or redistribute an eligible original as a ReEcho.', steps:[
+  step('Create an Echo','Open Community and tap Create. Add writing, photos or videos. Tap a video to edit it when offered, and check the audience before publishing.','Create an Echo',['What’s on your mind? Let it Echo.','Photo · Video · Record video','Echo Visibility'],2),
+  step('Pick who can see and share it','Set the audience. Use the separate download and text/card options to control eligible viewers’ exports. Save draft where supported to keep working on this device.','Echo settings',['Echo Visibility','Allow picture downloads','Allow text and card sharing'],2),
+  step('Interact with an Echo','Tap Like, Comment, ReEcho or Share on eligible content. A ReEcho preserves the original author. Undo ReEcho removes your copy from redistribution. Open the options menu to report content.','Community',['An original Echo','Like · Comment · ReEcho','Share'],1)
+ ]},
+ {id:'share', icon:'🖼️', name:'Text & Echo Cards', intro:'Share the original words as text or make a credited image from the same writing.', steps:[
+  step('Open the Share menu','Find the written Echo and tap Share. Text and card options appear for your own writing or when the author allows them.','Share Echo',['Share written text','Share as Echo Card','Share link · Send in chat']),
+  step('Choose a format','Select Share written text to send the original words. Select Share as Echo Card to generate an image with the original author’s name and username. Longer writing can fill numbered cards.','Echo Card',['Select a design','Show date','Share card · Download card'],2)
+ ]},
+ {id:'status', icon:'📸', name:'Status & video', intro:'Share short-lived updates and control who sees them.', steps:[
+  step('Open Status','In Community, choose Status and create an update with text or supported media. Pick Only me, My contacts or Selected contacts before publishing.','Community',['Feed','Following','Status'],2),
+  step('Publish and check your audience','Status expires after 24 hours. The owner can check permitted viewer and like information. Use video controls for covers, trims or captions when available.','New status',['Caption','Audience','Publish status'],1)
+ ]},
+ {id:'groups', icon:'👥', name:'Groups', intro:'Create, join and manage shared conversations.', steps:[
+  step('Create or join','Open Groups. Tap Create group, accept a Group invitation or use Join with link with the organizer’s invitation.','Groups',['Create group','Join with link','Group invitations']),
+  step('Use the group’s settings','Open Group details to see members or mute notifications. Authorized admins can manage invitations, group information and posting permissions. The owner can manage admin roles.','Group details',['Mute group notifications','Invite a person','Manage invitation link'],2),
+  step('Send and forward group messages','Send text or available media. Long-press a message and use Forward when offered. Check the destination before sending to another person or group.','Group chat',['Write a message','Photos or voice note','Forward'],1)
+ ]},
+ {id:'reminders', icon:'⏰', name:'Reminders & alerts', intro:'Set personal reminders, respond to shared ones and open linked notifications.', steps:[
+  step('Set a reminder','Open You → Reminders or use the reminder icon. Tap Set reminder and confirm the time in your device’s local timezone.','Afri Remind',['Set reminder','Shared reminders and invitations','Enable phone alerts']),
+  step('Share or respond','Use a chat’s reminder action to invite participants to a shared reminder. Invitees can accept or decline. Organizers can cancel it for everyone.','Shared reminder',['Tomorrow, 8:00','Accept reminder','Decline'],1),
+  step('Check your inbox and phone settings','Tap the bell to open Notifications and select an item. Scheduled in-app delivery depends on the server job. Background phone alerts also require permission and an enabled provider.','Notifications',['Unread','Reminder invitation','Mark all read'],1)
+ ]},
+ {id:'market', icon:'🛍️', name:'Marketplace', intro:'Browse nearby items, manage listings, and track your orders.', steps:[
+  step('Search the Market','Open Market and enter an item or choose a trading area. Where supported, add approximate public coordinates for Nearest first. Echo does not automatically collect your device location for this search.','Market',['Discover something local','In stock only','Choose trading area'],2),
+  step('Review or list an item','Open a listing to see stock and seller details. Tap Sell something to list an item. On You → Businesses, use Post to marketplace from a published business you manage.','Listing',['View seller','Request an order','Report listing'],1),
+  step('Manage the order or report a problem','Open Orders for the status of requests and purchases. A buyer can rate a seller after a completed order. Use Report listing for a concern, or Marketplace appeals for an eligible posting restriction. Live wallet transfers are unavailable.','Orders',['Order details','Rate seller','Marketplace appeals'])
+ ]},
+ {id:'safety', icon:'🛡️', name:'Safety, reports & family', intro:'Use consent-based family controls and report or block harmful interactions.', steps:[
+  step('Block or report','Open a profile or the menu on an Echo or listing to report or block when offered. Select a reason and use You → Your reports to check the record.','Profile menu',['Report','Block','Cancel'],1),
+  step('Set up a family link','Open You → Family safety and follow the invitation steps. Both sides must agree to link. An authorized guardian can manage the available contact, group and purchase restrictions.','Family safety',['Invite or accept link','Review restrictions','Unlink']),
+  step('Review access','Either side can unlink. Family safety does not give a guardian access to private messages. Update your privacy controls or revoke a session if you are concerned.','You',['Family safety','Privacy','Signed-in devices'],2)
+ ]},
+ {id:'connection', icon:'📶', name:'Slow connection', intro:'Know when to wait, reconnect or use a saved copy.', steps:[
+  step('Give signup time to finish','A slow connection can delay signup. If you see a waiting message, avoid making a second account. Restore the connection and use the retry option for the same signup attempt.','Create account',['Connecting…','Still working on a slow link','Retry the same attempt'],1),
+  step('Retry a saved session','If reopening Echo shows a connection problem before sign-in finishes, reconnect and use Retry. If you are told the session ended, use your existing sign-in details.','Starting Echo',['Restoring your session','Connection unavailable','Retry'],2),
+  step('Use saved media','Open You → Chat downloads for a previously downloaded copy. Wait for the network to return for new content or unfinished uploads. Check the result after reconnecting before sending again.','Chat downloads',['Pictures','Videos','Voice notes'])
+ ]},
+ {id:'availability', icon:'ℹ️', name:'Feature availability', intro:'Understand which tools depend on app version, permissions and live services.', steps:[
+  step('Check your build','Use You → About Echo and compare your build with the Downloads section above. Microphone, contact access and notifications depend on device permission and the app build.','About Echo',['App version','Terms','Privacy']),
+  step('Check service-dependent features','Scheduled reminders, push, OTP and email recovery need configured providers or jobs. Live payments, creator payouts, identity verification and media calling are gated. Treat any release-specific availability as pending until confirmed.','Wallet & calls',['Gift catalogue','Call history','Provider availability'],2)
+ ]}
+];
