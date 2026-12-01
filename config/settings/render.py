@@ -25,3 +25,8 @@ STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
 }
+
+# Only the published Echo website belongs here. Account media stays behind Django.
+WHITENOISE_ROOT = BASE_DIR / "web" / "public"  # noqa: F405
+WHITENOISE_INDEX_FILE = True
+WHITENOISE_MIMETYPES = {".mjs": "text/javascript"}
