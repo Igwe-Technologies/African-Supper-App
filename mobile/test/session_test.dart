@@ -16,6 +16,35 @@ MemorySessionStore saved() => MemorySessionStore()
   ..values[key] = jsonEncode({'refresh': 'r1', 'device_id': 'device-one'});
 
 void main() {
+  for (final signup in [false, true]) {
+    testWidgets('a slow first account response completes without replay (signup=$signup)',
+        (tester) async {
+      var submissions = 0;
+      final reply = Completer<http.Response>();
+      final api = SankofaApi(
+        baseUrl: server,
+        client: MockClient((request) async {
+          submissions++;
+          return reply.future;
+        }),
+      );
+      final submitted = api.authenticate(
+        signup ? 'auth/email/register/' : 'auth/email/login/',
+        {if (signup) 'request_id': 'stable-request-id'},
+        newAccount: signup,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 75));
+      expect(api.signedIn, isFalse);
+      reply.complete(ok('{"access":"a","refresh":"r","user":{"id":"user","capabilities":{}}}'));
+      await tester.pump();
+      await submitted;
+      expect(api.signedIn, isTrue);
+      expect(submissions, 1);
+      api.dispose();
+    });
+  }
+
   test('signup survives a new client and saves rotated credentials only', () async {
     final store = MemorySessionStore();
     final first = SankofaApi(baseUrl: server, sessionStore: store,
