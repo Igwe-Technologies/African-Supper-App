@@ -1,0 +1,673 @@
+import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
+import '../api.dart';
+import '../compact_ui.dart';
+import '../language.dart';
+import '../ui.dart';
+import 'community.dart';
+import 'people.dart';
+import 'organizer.dart';
+
+Future<bool> listingForm(BuildContext c, SankofaApi api,
+    [Json? p, Json? business]) async {
+  final scope = business?['id'] as String? ?? 'individual';
+  final saved =
+      p == null ? await api.listingDraft(scope) : const <String, dynamic>{};
+  final submission = saved['submission_key'] as String? ?? const Uuid().v4();
+  final initial = p ?? obj(saved['fields']);
+  List<Json> countries;
+  try {
+    countries = await api.allCountries();
+  } on ApiException catch (error) {
+    if (!error.isConnectionIssue || p != null) rethrow;
+    countries = [];
+  }
+  final currencies = <String, String>{
+    for (final country in countries)
+      if (country['default_currency'] != null)
+        '${country['default_currency']['id']}':
+            '${country['default_currency']['code']}'
+  };
+  final initialCurrency = initial['currency'] as String?;
+  if (initialCurrency != null && !currencies.containsKey(initialCurrency)) {
+    currencies[initialCurrency] = 'Saved currency';
+  }
+  if (!c.mounted) return false;
+  return edit(c,
+      title: business != null
+          ? 'Post for ${business['name']}'
+          : p == null
+              ? 'Create listing'
+              : 'Edit listing',
+      description: currencies.isEmpty
+          ? 'Reconnect to choose a currency. You can prepare this listing on your phone.'
+          : 'Optional coordinates describe a public trading area and use two decimal places.',
+      fieldGap: 9,
+      saveDraft: p == null && api.canOpenOffline
+          ? (fields) => api.saveListingDraft(scope, {
+                'submission_key': submission,
+                'fields': fields,
+              })
+          : null,
+      fields: [
+        Field('title', 'Item name', initial: '${initial['title'] ?? ''}'),
+        Field('description', 'Description',
+            initial: '${initial['description'] ?? ''}',
+            required: false,
+            max: 4000,
+            lines: 4),
+        Field('trading_area', 'Public trading area (optional)',
+            initial: '${initial['trading_area'] ?? ''}',
+            required: false,
+            max: 100),
+        Field('latitude', 'Approximate trading latitude (optional)',
+            initial: '${initial['latitude'] ?? ''}', required: false),
+        Field('longitude', 'Approximate trading longitude (optional)',
+            initial: '${initial['longitude'] ?? ''}', required: false),
+        Field('price', 'Price per item',
+            initial: '${initial['price'] ?? ''}',
+            type: const TextInputType.numberWithOptions(decimal: true),
+            validate: (v) => RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(v)
+                ? null
+                : 'Enter an amount with up to two decimals'),
+        Field('currency', 'Currency',
+            initial: initialCurrency ??
+                (currencies.isEmpty ? '' : currencies.keys.first),
+            options: currencies),
+        Field('stock', 'Available quantity',
+            initial: '${initial['stock'] ?? 1}',
+            type: TextInputType.number,
+            validate: (v) => int.tryParse(v) != null && int.parse(v) >= 0
+                ? null
+                : 'Enter a whole number, 0 or more'),
+        Field('is_published', 'Visibility',
+            initial: '${initial['is_published'] ?? false}',
+            options: const {
+              'false': 'Draft · only you',
+              'true': 'Published · marketplace'
+            })
+      ], save: (d) async {
+    await api.request('marketplace/listings/${p == null ? '' : '${p['id']}/'}',
+        method: p == null ? 'POST' : 'PATCH',
+        replayable: p == null,
+        data: {
+          ...d,
+          if (p == null) 'submission_key': submission,
+          if (business != null) 'business': business['id'],
+          'latitude': '${d['latitude']}'.trim().isEmpty ? null : d['latitude'],
+          'longitude':
+              '${d['longitude']}'.trim().isEmpty ? null : d['longitude'],
+          'stock': int.parse(d['stock']),
+          'is_published': d['is_published'] == 'true'
+        });
+    if (p == null && api.canOpenOffline) {
+      try {
+        await api.removeListingDraft(scope);
+      } catch (_) {
+        // The same submission key will recover the listing after a retry.
+      }
+    }
+  });
+}
+
+class MarketPage extends StatefulWidget {
+  const MarketPage({super.key, required this.api});
+  final SankofaApi api;
+  @override
+  State<MarketPage> createState() => _MarketState();
+}
+
+class _MarketState extends State<MarketPage> {
+  String query = '', area = '', lat = '', lon = '';
+  bool inStock = false;
+  final search = TextEditingController();
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  String get searchPath => Uri(path: 'marketplace/listings/', queryParameters: {
+        if (query.isNotEmpty) 'q': query,
+        if (inStock) 'available': 'true',
+        if (area.isNotEmpty) 'area': area,
+        if (lat.isNotEmpty) 'lat': lat,
+        if (lon.isNotEmpty) 'lon': lon,
+      }).toString();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.api.allCountries().then((_) {
+      if (mounted) setState(() {});
+    }).catchError((_) {});
+  }
+
+  final list = GlobalKey<PageListState>();
+  @override
+  Widget build(BuildContext c) => Stack(children: [
+        PageList(
+            key: list,
+            api: widget.api,
+            path: searchPath,
+            cacheOnPhone: true,
+            publicCacheOnly: true,
+            cacheFilter: (item) =>
+                item['is_published'] == true &&
+                item['owner'] != widget.api.userId,
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 76),
+            header: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                      controller: search,
+                      textInputAction: TextInputAction.search,
+                      decoration: InputDecoration(
+                          hintText: tr(c, 'Search items'),
+                          prefixIcon: const Icon(Icons.storefront_outlined),
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: EchoSpace.md),
+                          suffixIcon: IconButton(
+                              tooltip: tr(c, 'Search marketplace'),
+                              icon: const Icon(Icons.search),
+                              onPressed: () =>
+                                  setState(() => query = search.text.trim()))),
+                      onSubmitted: (v) => setState(() => query = v.trim())),
+                  Wrap(spacing: EchoSpace.sm, children: [
+                    FilterChip(
+                      label: const EchoLabel('In stock only'),
+                      selected: inStock,
+                      onSelected: (v) => setState(() => inStock = v),
+                    ),
+                    ActionChip(
+                        avatar:
+                            const Icon(Icons.location_on_outlined, size: 18),
+                        label: Text(
+                            lat.isNotEmpty
+                                ? tr(c, 'Nearest first')
+                                : area.isNotEmpty
+                                    ? area
+                                    : tr(c, 'Choose trading area'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis),
+                        onPressed: () async {
+                          await edit(c,
+                              title: 'Search location',
+                              description:
+                                  'Enter a public area name to filter, or both approximate coordinates to sort by distance. No device location is collected. Clear all fields to show all listings.',
+                              fields: [
+                                Field('area', 'Area name',
+                                    initial: area, required: false),
+                                Field('lat', 'Latitude (optional)',
+                                    initial: lat, required: false),
+                                Field('lon', 'Longitude (optional)',
+                                    initial: lon, required: false)
+                              ], save: (d) async {
+                            final a = '${d['lat']}'.trim(),
+                                b = '${d['lon']}'.trim();
+                            if (a.isNotEmpty || b.isNotEmpty) {
+                              final x = double.tryParse(a),
+                                  y = double.tryParse(b);
+                              if (x == null ||
+                                  y == null ||
+                                  !x.isFinite ||
+                                  !y.isFinite ||
+                                  x.abs() > 90 ||
+                                  y.abs() > 180)
+                                throw ApiException(
+                                    'Enter valid coordinates together.');
+                            }
+                            setState(() {
+                              area = '${d['area']}'.trim();
+                              lat = a;
+                              lon = b;
+                            });
+                          });
+                        }),
+                  ]),
+                  if (lat.isNotEmpty)
+                    const Text(
+                        'Distances are approximate. Listings without a location appear afterward.'),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Wrap(spacing: EchoSpace.sm, children: [
+                      TextButton.icon(
+                        onPressed: () => go(c, OrdersPage(api: widget.api)),
+                        icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                        label: const EchoLabel('Orders'),
+                      ),
+                      TextButton.icon(
+                        icon: const Icon(Icons.fact_check_outlined, size: 18),
+                        label: const EchoLabel('Marketplace appeals'),
+                        onPressed: () =>
+                            go(c, MarketplaceAppealsPage(api: widget.api)),
+                      ),
+                    ]),
+                  ),
+                ]),
+            empty: 'Your local marketplace',
+            hint: 'Create a listing to offer something to your community.',
+            tile: (p, reload) => Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Card(
+                    child: ListTile(
+                        onLongPress: () =>
+                            remindAbout(c, widget.api, 'listing', p['id']),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: EchoSpace.md, vertical: 10),
+                        leading: Container(
+                            padding: const EdgeInsets.all(EchoSpace.sm),
+                            decoration: BoxDecoration(
+                                color:
+                                    Theme.of(c).colorScheme.tertiaryContainer,
+                                borderRadius:
+                                    BorderRadius.circular(EchoSpace.md)),
+                            child: Icon(Icons.shopping_bag_outlined,
+                                color: Theme.of(c)
+                                    .colorScheme
+                                    .onTertiaryContainer)),
+                        title: Text('${p['title']}',
+                            style: Theme.of(c).textTheme.titleMedium),
+                        subtitle: Text(
+                            '${widget.api.currency(p['currency'])} ${p['price']}\n${p['stock']} available · ${p['trading_area'] ?? ''}${p['distance_km'] != null ? ' · ~${(p['distance_km'] as num).toStringAsFixed(1)} km' : ''}${p['is_published'] == true ? '' : ' · Draft'}'),
+                        onTap: () async {
+                          await go(
+                              c, ListingPage(api: widget.api, id: p['id']));
+                          reload();
+                        })))),
+        PositionedDirectional(
+            end: EchoSpace.lg,
+            bottom: EchoSpace.lg,
+            child: EchoPrimaryAction(
+                label: 'Sell something',
+                icon: Icons.add,
+                showLabel: MediaQuery.textScalerOf(c).scale(14) <= 21,
+                onPressed: () => attempt(c, () async {
+                      if (await listingForm(c, widget.api))
+                        list.currentState?.reload();
+                    })))
+      ]);
+}
+
+class ListingPage extends StatefulWidget {
+  const ListingPage({super.key, required this.api, required this.id});
+  final SankofaApi api;
+  final String id;
+  @override
+  State<ListingPage> createState() => _ListingState();
+}
+
+class _ListingState extends State<ListingPage> {
+  Json? p;
+  String? error;
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      final d =
+          obj(await widget.api.request('marketplace/listings/${widget.id}/'));
+      if (mounted)
+        setState(() {
+          p = d;
+          error = null;
+        });
+    } catch (e) {
+      if (mounted) setState(() => error = '$e');
+    }
+  }
+
+  Future<void> order() async {
+    final key = const Uuid().v4();
+    String? quantity;
+    final ok = await edit(context,
+        title: 'Request an order',
+        action: 'Place order request',
+        description:
+            '${p!['title']} · ${widget.api.currency(p!['currency'])} ${p!['price']} each. This reserves stock. No payment is taken. The seller must accept.',
+        fields: [
+          Field('quantity', 'Quantity',
+              initial: '1',
+              type: TextInputType.number,
+              validate: (v) => int.tryParse(v) != null &&
+                      int.parse(v) > 0 &&
+                      int.parse(v) <= 1000
+                  ? null
+                  : 'Choose 1–1000')
+        ], save: (d) async {
+      quantity ??= d['quantity'];
+      if (quantity != d['quantity'])
+        throw ApiException(
+            'An order may already have been submitted. Check Orders before changing the quantity.');
+      await widget.api.request('orders/', method: 'POST', data: {
+        'listing': widget.id,
+        'quantity': int.parse(d['quantity']),
+        'idempotency_key': key
+      });
+    });
+    if (ok && mounted) {
+      notice(context, 'Order requested. Track it in Orders.');
+      await load();
+    }
+  }
+
+  @override
+  Widget build(BuildContext c) => Frame(
+      title: 'Listing',
+      child: p == null
+          ? Center(
+              child: error == null
+                  ? const CircularProgressIndicator()
+                  : TextButton(onPressed: load, child: Text(error!)))
+          : ListView(padding: const EdgeInsets.all(24), children: [
+              Container(
+                  height: 140,
+                  decoration: BoxDecoration(
+                      color: Theme.of(c).colorScheme.tertiaryContainer,
+                      borderRadius: BorderRadius.circular(24)),
+                  child: Icon(Icons.storefront_outlined,
+                      size: 64,
+                      color: Theme.of(c).colorScheme.onTertiaryContainer)),
+              const SizedBox(height: 24),
+              if (p!['business_name'] != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: EchoSpace.xs),
+                  child: Text('Sold by ${p!['business_name']}'),
+                ),
+              if (p!['seller_rating']?['average'] != null)
+                Text(
+                    'Seller rating: ${p!['seller_rating']['average']} / 5 · ${p!['seller_rating']['buyers']} buyers'),
+              const SizedBox(height: EchoSpace.sm),
+              Text('${p!['title']}',
+                  style: Theme.of(c).textTheme.headlineMedium),
+              const SizedBox(height: EchoSpace.xs),
+              Text('${widget.api.currency(p!['currency'])} ${p!['price']}',
+                  style: TextStyle(
+                      fontSize: 24,
+                      color: Theme.of(c).colorScheme.secondary,
+                      fontWeight: FontWeight.bold)),
+              const SizedBox(height: 16),
+              Text('${p!['description']}', style: const TextStyle(height: 1.6)),
+              const SizedBox(height: 16),
+              Text('${p!['stock']} in stock'),
+              if ('${p!['trading_area'] ?? ''}'.isNotEmpty)
+                Padding(
+                    padding: const EdgeInsets.only(top: EchoSpace.xs),
+                    child: Text('${p!['trading_area']}')),
+              const SizedBox(height: 24),
+              if (p!['owner'] == widget.api.userId) ...[
+                FilledButton(
+                    onPressed: () => attempt(c, () async {
+                          if (await listingForm(c, widget.api, p)) await load();
+                        }),
+                    child: const Text('Edit listing')),
+                TextButton(
+                    onPressed: () async {
+                      if (await confirm(c, 'Remove listing?',
+                              'Existing orders remain in your history.') &&
+                          c.mounted)
+                        await attempt(c, () async {
+                          await widget.api.request(
+                              'marketplace/listings/${widget.id}/',
+                              method: 'DELETE');
+                          if (c.mounted) Navigator.pop(c);
+                        });
+                    },
+                    child: const Text('Remove listing'))
+              ] else ...[
+                FilledButton(
+                    onPressed: p!['stock'] > 0 && p!['is_published'] == true
+                        ? order
+                        : null,
+                    child: Text(
+                        p!['stock'] > 0 ? 'Request order' : 'Out of stock')),
+                OutlinedButton(
+                    onPressed: () =>
+                        go(c, PersonPage(api: widget.api, id: p!['owner'])),
+                    child: const Text('View seller')),
+                TextButton(
+                    onPressed: () =>
+                        report(c, widget.api, 'listing', widget.id),
+                    child: const Text('Report listing'))
+              ]
+            ]));
+}
+
+class OrdersPage extends StatelessWidget {
+  const OrdersPage({super.key, required this.api, this.orderId});
+  final SankofaApi api;
+  final String? orderId;
+  @override
+  Widget build(BuildContext c) => Frame(
+      title: orderId == null ? 'Orders' : 'Order details',
+      child: PageList(
+          api: api,
+          path: orderId == null ? 'orders/' : 'orders/$orderId/',
+          singleItem: orderId != null,
+          empty: 'No orders yet',
+          hint: 'Your purchases and sales will appear here.',
+          header: const Note(
+              'Order requests reserve stock. Payments are not processed in the app yet.'),
+          tile: (o, reload) => Card(
+              child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${o['listing_title'] ?? 'Order'}',
+                            style: Theme.of(c).textTheme.titleMedium),
+                        Text(
+                            '${o['buyer'] == api.userId ? 'Purchase' : 'Sale'} · ${o['status']}'),
+                        Text(
+                            '${o['quantity']} items · ${api.currency(o['currency'])} ${o['total']}'),
+                        Text(dateLabel(o['created_at'])),
+                        Wrap(children: [
+                          if (o['stars'] != null)
+                            Text('Rated ${o['stars']} / 5'),
+                          if (o['status'] == 'completed' &&
+                              o['buyer'] == api.userId &&
+                              o['stars'] == null)
+                            TextButton(
+                                onPressed: () async {
+                                  final saved = await edit(c,
+                                      title: 'Rate this seller',
+                                      action: 'Submit rating',
+                                      fields: const [
+                                        Field('stars', 'Your rating', options: {
+                                          '1': '1 · Very poor',
+                                          '2': '2 · Poor',
+                                          '3': '3 · Fair',
+                                          '4': '4 · Good',
+                                          '5': '5 · Excellent'
+                                        })
+                                      ], save: (d) async {
+                                    await api.request('orders/${o['id']}/rate/',
+                                        method: 'POST',
+                                        data: {'stars': int.parse(d['stars'])});
+                                  });
+                                  if (saved) reload();
+                                },
+                                child: const Text('Rate seller')),
+                          for (final status in [
+                            if (o['status'] == 'pending' &&
+                                o['seller'] == api.userId)
+                              'accepted',
+                            if (o['status'] == 'accepted' &&
+                                o['buyer'] == api.userId)
+                              'completed',
+                            if (['pending', 'accepted'].contains(o['status']))
+                              'cancelled'
+                          ])
+                            TextButton(
+                                onPressed: () async {
+                                  if (await confirm(
+                                          c,
+                                          '${{
+                                            'accepted': 'Accept order',
+                                            'completed': 'Confirm receipt',
+                                            'cancelled': 'Cancel order'
+                                          }[status]}?',
+                                          status == 'completed'
+                                              ? 'Confirm only after you have received your items.'
+                                              : status == 'cancelled'
+                                                  ? 'The reserved stock becomes available again.'
+                                                  : 'You agree to fulfil this order.') &&
+                                      c.mounted)
+                                    await attempt(c, () async {
+                                      await api.request(
+                                          'orders/${o['id']}/transition/',
+                                          method: 'POST',
+                                          data: {'status': status});
+                                      reload();
+                                    });
+                                },
+                                child: Text('${{
+                                  'accepted': 'Accept',
+                                  'completed': 'Received',
+                                  'cancelled': 'Cancel'
+                                }[status]}'))
+                        ])
+                      ])))));
+}
+
+class BusinessesPage extends StatefulWidget {
+  const BusinessesPage({super.key, required this.api});
+  final SankofaApi api;
+  @override
+  State<BusinessesPage> createState() => _BusinessState();
+}
+
+class _BusinessState extends State<BusinessesPage> {
+  final list = GlobalKey<PageListState>();
+  Future<void> form([Json? b]) async {
+    if (await edit(context,
+        title: b == null ? 'Create business' : 'Edit business',
+        fields: [
+          Field('name', 'Business name', initial: '${b?['name'] ?? ''}'),
+          Field('description', 'About your business',
+              initial: '${b?['description'] ?? ''}',
+              required: false,
+              lines: 5,
+              max: 4000),
+          Field('is_published', 'Visibility',
+              initial: '${b?['is_published'] ?? false}',
+              options: const {'false': 'Draft', 'true': 'Published'})
+        ], save: (d) async {
+      await widget.api.request('businesses/${b == null ? '' : '${b['id']}/'}',
+          method: b == null ? 'POST' : 'PATCH',
+          data: {...d, 'is_published': d['is_published'] == 'true'});
+    })) list.currentState?.reload();
+  }
+
+  @override
+  Widget build(BuildContext c) => Frame(
+      title: 'Businesses',
+      fab: FloatingActionButton.extended(
+          onPressed: () => form(),
+          icon: const Icon(Icons.add),
+          label: const Text('Add business')),
+      child: PageList(
+          key: list,
+          api: widget.api,
+          path: 'businesses/',
+          tile: (b, reload) => Card(
+              child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${b['name']}',
+                            style: Theme.of(c).textTheme.titleLarge),
+                        if (b['rating']?['average'] != null)
+                          Text(
+                              'Business rating: ${b['rating']['average']} / 5'),
+                        if (b['owner'] == widget.api.userId &&
+                            b['is_published'] == true)
+                          TextButton.icon(
+                              onPressed: () => attempt(c, () async {
+                                    await listingForm(c, widget.api, null, b);
+                                  }),
+                              icon: const Icon(Icons.storefront),
+                              label: const Text('Post to marketplace')),
+                        if (b['is_verified'] == true)
+                          const Chip(label: Text('Verified')),
+                        const SizedBox(height: EchoSpace.sm),
+                        Text('${b['description']}'),
+                        if (b['owner'] == widget.api.userId)
+                          Wrap(children: [
+                            TextButton(
+                                onPressed: () => form(b),
+                                child: Text(b['is_published'] == true
+                                    ? 'Edit published business'
+                                    : 'Edit draft')),
+                            TextButton(
+                                onPressed: () async {
+                                  if (await confirm(c, 'Delete business?',
+                                          'This business profile will be removed.') &&
+                                      c.mounted)
+                                    await attempt(c, () async {
+                                      await widget.api.request(
+                                          'businesses/${b['id']}/',
+                                          method: 'DELETE');
+                                      reload();
+                                    });
+                                },
+                                child: const Text('Delete'))
+                          ])
+                      ])))));
+}
+
+class MarketplaceAppealsPage extends StatefulWidget {
+  const MarketplaceAppealsPage({super.key, required this.api, this.appealId});
+  final SankofaApi api;
+  final String? appealId;
+  @override
+  State<MarketplaceAppealsPage> createState() => _MarketplaceAppealsState();
+}
+
+class _MarketplaceAppealsState extends State<MarketplaceAppealsPage> {
+  final list = GlobalKey<PageListState>();
+  @override
+  Widget build(BuildContext c) => Frame(
+      title:
+          widget.appealId == null ? 'Marketplace appeals' : 'Appeal decision',
+      fab: widget.appealId == null
+          ? FloatingActionButton.extended(
+              label: const Text('Request review'),
+              icon: const Icon(Icons.rate_review_outlined),
+              onPressed: () async {
+                final sent = await edit(c,
+                    title: 'Appeal posting restriction',
+                    description:
+                        'Explain why your restriction should be reviewed and what you have corrected. Do not include passwords, private customer information or payment details. A reviewer will record a decision here.',
+                    fields: const [
+                      Field('reason', 'Reason for appeal', max: 2000, lines: 5)
+                    ],
+                    save: (d) => widget.api.request(
+                        'marketplace/listings/appeals/',
+                        method: 'POST',
+                        data: d));
+                if (sent) await list.currentState?.reload();
+              })
+          : null,
+      child: PageList(
+          key: list,
+          api: widget.api,
+          path: widget.appealId == null
+              ? 'marketplace/listings/appeals/'
+              : 'marketplace/listings/appeals/?id=${widget.appealId}',
+          empty: 'No appeals yet',
+          hint:
+              'Posting is paused at 2 stars or below from at least 3 buyers. You may request a review. Approval restores posting; old listings remain drafts. Ratings remain visible, and new purchases are monitored again.',
+          tile: (item, _) => Card(
+                  child: ListTile(
+                title: Text('${item['status']}'),
+                subtitle:
+                    Text('${item['reason']}\n\n${item['review_reason'] ?? ''}'),
+              ))));
+}

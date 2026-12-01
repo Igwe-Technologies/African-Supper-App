@@ -15,10 +15,13 @@ Response-shaping notes:
 from __future__ import annotations
 
 from django.contrib.auth import get_user_model
+from django.urls import reverse
 from rest_framework import serializers
 
 from apps.profiles.models import Profile
+from apps.profiles.permissions import can_view_profile, can_view_status, is_blocked_either_direction
 
+from .history import visible_messages
 from .models import Attachment, Conversation, Message, MessageStatus, MessageType
 
 User = get_user_model()
@@ -35,16 +38,38 @@ class _ParticipantSerializer(serializers.Serializer):
     username = serializers.CharField()
     display_name = serializers.CharField()
     avatar_url = serializers.SerializerMethodField()
-    is_online = serializers.BooleanField()
+    is_online = serializers.SerializerMethodField()
+
+    def get_is_online(self, profile):
+        request = self.context.get("request")
+        return bool(
+            request
+            and request.user.is_authenticated
+            and can_view_status(request.user.id, profile)
+            and profile.is_online
+        )
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get("request")
+        if request and is_blocked_either_direction(request.user.id, instance.user_id):
+            data.update(display_name=None, avatar_url=None, is_online=False)
+        return data
 
     def get_user_id(self, profile: Profile):
         return str(profile.user_id)
 
     def get_avatar_url(self, profile: Profile):
         request = self.context.get("request")
-        if not profile.avatar:
+        if (
+            not profile.avatar
+            or not request
+            or not request.user.is_authenticated
+            or not profile.user.is_active
+            or not can_view_profile(request.user.id, profile)
+        ):
             return None
-        url = profile.avatar.url
+        url = f"/api/v1/profiles/{profile.user_id}/avatar/?v={int(profile.updated_at.timestamp() * 1000)}"
         return request.build_absolute_uri(url) if request else url
 
 
@@ -68,14 +93,14 @@ class AttachmentSerializer(serializers.ModelSerializer):
 
     def get_file_url(self, attachment: Attachment):
         request = self.context.get("request")
-        url = attachment.file.url
+        url = reverse("messaging:attachment-download", args=[attachment.id])
         return request.build_absolute_uri(url) if request else url
 
     def get_thumbnail_url(self, attachment: Attachment):
         if not attachment.thumbnail:
             return None
         request = self.context.get("request")
-        url = attachment.thumbnail.url
+        url = reverse("messaging:attachment-download", args=[attachment.id]) + "?thumbnail=true"
         return request.build_absolute_uri(url) if request else url
 
 
@@ -102,6 +127,7 @@ class MessageSerializer(serializers.ModelSerializer):
     status = serializers.SerializerMethodField()
     reply_to = serializers.SerializerMethodField()
     is_mine = serializers.SerializerMethodField()
+    is_forwarded = serializers.SerializerMethodField()
 
     class Meta:
         model = Message
@@ -114,6 +140,7 @@ class MessageSerializer(serializers.ModelSerializer):
             "attachment",
             "reply_to",
             "forwarded_from",
+            "is_forwarded",
             "reactions",
             "status",
             "is_mine",
@@ -122,9 +149,18 @@ class MessageSerializer(serializers.ModelSerializer):
             "created_at",
         ]
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if instance.is_deleted:
+            data.update(body="", attachment=None, reply_to=None, forwarded_from=None)
+        return data
+
     def _viewer_id(self):
         request = self.context.get("request")
         return str(request.user.id) if request and request.user.is_authenticated else None
+
+    def get_is_forwarded(self, message: Message):
+        return not message.is_deleted and bool(message.forwarded_from_id or message.forwarded_from_group)
 
     def get_is_mine(self, message: Message):
         return str(message.sender_id) == self._viewer_id()
@@ -175,7 +211,10 @@ class MessageSerializer(serializers.ModelSerializer):
         if not message.reply_to_id:
             return None
         original = message.reply_to
-        if original.is_deleted:
+        if (
+            original.is_deleted
+            or not visible_messages(Message.objects.filter(pk=original.pk), self._viewer_id()).exists()
+        ):
             return {"id": str(original.id), "deleted": True}
         return {
             "id": str(original.id),
@@ -194,6 +233,18 @@ class ConversationSerializer(serializers.ModelSerializer):
         model = Conversation
         fields = ["id", "other_participant", "last_message", "unread_count", "last_message_at", "created_at"]
 
+    last_message_at = serializers.SerializerMethodField()
+
+    def get_last_message_at(self, conversation):
+        if not hasattr(conversation, "visible_message_at"):
+            return (
+                visible_messages(conversation.messages.all(), self._viewer_id())
+                .order_by("-created_at")
+                .values_list("created_at", flat=True)
+                .first()
+            )
+        return conversation.visible_message_at
+
     def _viewer_id(self):
         request = self.context.get("request")
         return str(request.user.id)
@@ -201,13 +252,18 @@ class ConversationSerializer(serializers.ModelSerializer):
     def get_other_participant(self, conversation: Conversation):
         other_id = conversation.other_user_id(self._viewer_id())
         try:
-            profile = Profile.objects.select_related("user").get(user_id=other_id)
+            other = (
+                conversation.user_a if str(conversation.user_a_id) == str(other_id) else conversation.user_b
+            )
+            profile = other.profile
         except Profile.DoesNotExist:
             return None
         return _ParticipantSerializer(profile, context=self.context).data
 
     def get_last_message(self, conversation: Conversation):
-        last = conversation.messages.order_by("-created_at").first()
+        last = (
+            visible_messages(conversation.messages.all(), self._viewer_id()).order_by("-created_at").first()
+        )
         if not last:
             return None
         return MessageSerializer(last, context=self.context).data
@@ -215,20 +271,35 @@ class ConversationSerializer(serializers.ModelSerializer):
     def get_unread_count(self, conversation: Conversation):
         viewer_id = self._viewer_id()
         return MessageStatus.objects.filter(
-            message__conversation=conversation,
+            message__in=visible_messages(conversation.messages.filter(is_deleted=False), viewer_id),
             recipient_id=viewer_id,
             read_at__isnull=True,
         ).count()
+
+
+class CompactConversationSerializer(ConversationSerializer):
+    def get_last_message(self, conversation):
+        if not conversation.visible_message_at:
+            return None
+        return {
+            "body": "" if conversation.visible_message_deleted else conversation.visible_message_preview,
+            "is_deleted": conversation.visible_message_deleted,
+            "message_type": conversation.visible_message_type,
+        }
+
+    def get_unread_count(self, conversation):
+        return conversation.visible_unread
 
 
 class SendMessageSerializer(serializers.Serializer):
     """Validates the body of POST /messaging/conversations/{id}/messages/
     (text-only send; attachments use a separate multipart endpoint)."""
 
-    message_type = serializers.ChoiceField(choices=MessageType.choices, default=MessageType.TEXT)
+    message_type = serializers.ChoiceField(choices=[MessageType.TEXT], default=MessageType.TEXT)
     body = serializers.CharField(max_length=4000, required=False, allow_blank=True)
     reply_to = serializers.UUIDField(required=False, allow_null=True)
     forwarded_from = serializers.UUIDField(required=False, allow_null=True)
+    client_id = serializers.UUIDField(required=False, allow_null=True)
 
     def validate(self, attrs):
         if (

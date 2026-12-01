@@ -40,6 +40,8 @@ class MyProfileSerializer(serializers.ModelSerializer):
             "location_text",
             "is_online",
             "last_seen_at",
+            "discoverable_by_phone",
+            "allow_followers",
             "profile_visibility",
             "status_visibility",
             "message_permission",
@@ -54,23 +56,29 @@ class MyProfileSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         if not obj.avatar:
             return None
-        url = obj.avatar.url
+        url = f"/api/v1/profiles/{obj.user_id}/avatar/?v={int(obj.updated_at.timestamp() * 1000)}"
         return request.build_absolute_uri(url) if request else url
 
 
 class MyProfileUpdateSerializer(serializers.ModelSerializer):
-    """PATCH payload for /profiles/me/ - deliberately excludes
-    username (has its own dedicated endpoint with availability
-    checking) and the read-only presence/timestamp fields.
-    """
+    """Editable profile fields; also supports saving both names together."""
+
+    username = serializers.CharField(max_length=20, required=False)
+
+    def validate_username(self, value):
+        validator = UsernameUpdateSerializer(context={"current_profile_id": self.instance.id})
+        return validator.validate_username(value)
 
     class Meta:
         model = Profile
         fields = [
+            "username",
             "display_name",
             "bio",
             "country",
             "location_text",
+            "discoverable_by_phone",
+            "allow_followers",
             "profile_visibility",
             "status_visibility",
             "message_permission",
@@ -140,7 +148,7 @@ class PublicProfileSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         if not obj.avatar:
             return None
-        url = obj.avatar.url
+        url = f"/api/v1/profiles/{obj.user_id}/avatar/?v={int(obj.updated_at.timestamp() * 1000)}"
         return request.build_absolute_uri(url) if request else url
 
     def get_is_blocked_by_me(self, obj):
@@ -182,6 +190,7 @@ class PublicProfileSerializer(serializers.ModelSerializer):
             # Contacts-only or nobody, and viewer doesn't qualify: only
             # the minimal public identity (username/avatar) is shown,
             # matching US-3.2's acceptance criterion.
+            data["avatar_url"] = None
             data["bio"] = None
             data["country"] = None
             data["location_text"] = None
@@ -190,6 +199,12 @@ class PublicProfileSerializer(serializers.ModelSerializer):
             data["is_online"] = False
             data["last_seen_at"] = None
 
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        if not instance.last_seen_at or instance.last_seen_at < timezone.now() - timedelta(minutes=2):
+            data["is_online"] = False
         return data
 
 
@@ -211,7 +226,7 @@ class SearchResultSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         if not obj.avatar:
             return None
-        url = obj.avatar.url
+        url = f"/api/v1/profiles/{obj.user_id}/avatar/?v={int(obj.updated_at.timestamp() * 1000)}"
         return request.build_absolute_uri(url) if request else url
 
 

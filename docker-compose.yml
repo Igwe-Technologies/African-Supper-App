@@ -21,7 +21,7 @@ services:
     volumes:
       - sankofa_pg_data:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sankofa_admin}"]
       interval: 5s
@@ -32,7 +32,7 @@ services:
     image: redis:8-alpine
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -57,10 +57,13 @@ services:
         condition: service_healthy
     ports:
       - "8000:8000"
+    volumes:
+      - sankofa_media:/app/media
     command: >
       sh -c "python manage.py migrate &&
              python manage.py collectstatic --noinput &&
-             gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3"
+             daphne -b 0.0.0.0 -p 8000 --access-log /dev/null config.asgi:application"
 
 volumes:
   sankofa_pg_data:
+  sankofa_media:

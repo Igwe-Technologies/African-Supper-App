@@ -29,6 +29,7 @@ class OTPPurpose(models.TextChoices):
     REACTIVATION = "reactivation", "Account Reactivation"
     EMAIL_LOGIN = "email_login", "Email Login"
     EMAIL_VERIFICATION = "email_verification", "Email Verification"
+    ACCOUNT_DELETION = "account_deletion", "Account Deletion"
 
 
 class OTPChannel(models.TextChoices):
@@ -127,7 +128,15 @@ class Device(TimeStampedModel):
     platform = models.CharField(max_length=10, choices=Platform.choices)
     push_token = models.CharField(max_length=255, blank=True, default="")
 
+    session_key = models.CharField(max_length=64, blank=True, default="")
     refresh_token_jti = models.CharField(max_length=64, blank=True, default="")
+    # Only the most recent rotation can be retried. Store claims and hashes,
+    # never the previous bearer credential or the client's retry secret.
+    refresh_retry_token_hash = models.CharField(max_length=64, blank=True, default="")
+    refresh_retry_key_hash = models.CharField(max_length=64, blank=True, default="")
+    refresh_retry_claims = models.JSONField(default=dict, blank=True)
+    signup_retry_key_hash = models.CharField(max_length=64, blank=True, default="")
+    signup_retry_until = models.DateTimeField(null=True, blank=True)
     last_ip = models.GenericIPAddressField(null=True, blank=True)
     last_seen_at = models.DateTimeField(null=True, blank=True)
 
@@ -155,7 +164,16 @@ class Device(TimeStampedModel):
 
         self.is_revoked = True
         self.revoked_at = timezone.now()
-        self.save(update_fields=["is_revoked", "revoked_at"])
+        self.signup_retry_key_hash = ""
+        self.signup_retry_until = None
+        self.save(update_fields=["is_revoked", "revoked_at", "signup_retry_key_hash", "signup_retry_until"])
 
     def __str__(self):
         return f"Device({self.user_id}, {self.platform}, revoked={self.is_revoked})"
+
+
+class OTPGate(models.Model):
+    """Opaque destination-purpose mutex for issuance across concurrent workers."""
+
+    key = models.CharField(max_length=64, primary_key=True)
+    updated_at = models.DateTimeField(auto_now=True)

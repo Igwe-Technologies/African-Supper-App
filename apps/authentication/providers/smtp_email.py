@@ -14,9 +14,12 @@ for SMS delivery.
 """
 
 import logging
+from email.utils import formataddr, parseaddr
 
 from django.conf import settings
 from django.core.mail import send_mail
+
+from apps.core.branding import NAME, TAGLINE
 
 from . import BaseOTPProvider, OTPDeliveryError
 
@@ -25,22 +28,25 @@ logger = logging.getLogger("apps.authentication.otp")
 
 class SMTPEmailOTPProvider(BaseOTPProvider):
     def send_email(self, email: str, code: str) -> None:
-        subject = "Your Sankofa Connect verification code"
+        if not settings.DEBUG and settings.EMAIL_BACKEND != "django.core.mail.backends.smtp.EmailBackend":
+            raise OTPDeliveryError("Email delivery is not configured.")
+        subject = f"Your {NAME} verification code"
         message = (
-            f"Your Sankofa Connect verification code is {code}.\n\n"
+            f"Your {NAME} verification code is {code}.\n\n"
             f"This code expires in {getattr(settings, 'OTP_TTL_MINUTES', 5)} minutes. "
-            "If you did not request this code, you can safely ignore this email."
+            "If you did not request this code, you can safely ignore this email.\n\n"
+            f"{NAME}\n{TAGLINE}"
         )
         try:
             send_mail(
                 subject=subject,
                 message=message,
-                from_email=getattr(settings, "DEFAULT_FROM_EMAIL", None),
+                from_email=formataddr((NAME, parseaddr(settings.DEFAULT_FROM_EMAIL)[1])),
                 recipient_list=[email],
                 fail_silently=False,
             )
         except Exception as exc:  # pragma: no cover - network/SMTP failure path
-            logger.exception("Failed to send OTP email to %s", email)
+            logger.error("OTP email delivery failed")
             raise OTPDeliveryError(f"Could not send email OTP: {exc}") from exc
 
     def send_sms(self, phone_number: str, code: str) -> None:

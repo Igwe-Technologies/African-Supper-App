@@ -69,8 +69,16 @@ def can_view_status(viewer_id, profile: Profile) -> bool:
 
 
 def can_message(viewer_id, profile: Profile) -> bool:
-    return _check_privacy_field(viewer_id, profile, "message_permission")
+    from .family import communication_allowed
+
+    return communication_allowed(viewer_id, profile.user_id) and _check_privacy_field(
+        viewer_id, profile, "message_permission"
+    )
 
 
 def can_call(viewer_id, profile: Profile) -> bool:
-    return _check_privacy_field(viewer_id, profile, "call_permission")
+    from .family import communication_allowed
+
+    return communication_allowed(viewer_id, profile.user_id) and _check_privacy_field(
+        viewer_id, profile, "call_permission"
+    )

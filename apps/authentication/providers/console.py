@@ -10,6 +10,8 @@ and /docs/legal-compliance.md as an MVP-blocking dependency for launch.
 
 import logging
 
+from apps.core.branding import NAME
+
 from . import BaseOTPProvider
 
 logger = logging.getLogger("apps.authentication.otp")
@@ -17,7 +19,7 @@ logger = logging.getLogger("apps.authentication.otp")
 
 class ConsoleOTPProvider(BaseOTPProvider):
     def send_sms(self, phone_number: str, code: str) -> None:
-        logger.info("[DEV OTP] SMS to %s: your Sankofa Connect code is %s", phone_number, code)
+        logger.info("[DEV OTP] SMS to %s: your %s code is %s", phone_number, NAME, code)
 
     def send_email(self, email: str, code: str) -> None:
-        logger.info("[DEV OTP] Email to %s: your Sankofa Connect code is %s", email, code)
+        logger.info("[DEV OTP] Email to %s: your %s code is %s", email, NAME, code)

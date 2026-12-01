@@ -1,4 +1,4 @@
-# Sankofa Connect backend - production image.
+# Echo backend - production image.
 #
 # Multi-stage build keeps the final image lean (no compiler toolchain in
 # the runtime layer). Matches the version-locked stack documented in
@@ -25,7 +25,7 @@ FROM python:3.13-slim AS runtime
 
 # Runtime-only system dependency for psycopg2 (libpq)
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libpq5 \
+    && apt-get install -y --no-install-recommends fonts-dejavu-core libpq5 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 1000 appuser
 
@@ -49,9 +49,7 @@ EXPOSE 8000
 # (see /docs/deployment.md §7). Container orchestrators use this to
 # decide when the app is ready to receive traffic.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/')" || exit 1
+    CMD python tools/container_healthcheck.py
 
-# Gunicorn serves the WSGI app for plain HTTP API traffic. Real-time
-# (Channels/WebSocket) workers will run as a separate service/command
-# once the messaging/calls sprints introduce them (see /docs/architecture.md).
-CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "3", "--timeout", "60"]
+# ASGI serves HTTP and WebSockets; hosting platforms may supply PORT.
+CMD ["sh", "-c", "exec daphne -b 0.0.0.0 -p ${PORT:-8000} --access-log /dev/null config.asgi:application"]

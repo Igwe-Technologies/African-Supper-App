@@ -490,9 +490,10 @@ class EmailAuthTests(AuthTestCase):
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
     def _access_token_for(self, user):
-        from rest_framework_simplejwt.tokens import RefreshToken
 
-        return str(RefreshToken.for_user(user).access_token)
+        return __import__(
+            "apps.authentication.services", fromlist=["issue_tokens_for_device"]
+        ).issue_tokens_for_device(user=user, device_id="fixture", platform="web")[0]
 
 
 # ---------------------------------------------------------------------------
@@ -512,6 +513,59 @@ class TokenRefreshAndLogoutTests(AuthTestCase):
         )
         self.access = login.data["access"]
         self.refresh = login.data["refresh"]
+
+    def retry_refresh(self, token=None, request_id="c19f3274-4f47-456f-97ca-8fb498a57be2"):
+        return self.client.post(
+            reverse("authentication:token-refresh"),
+            {"refresh": token or self.refresh, "request_id": request_id},
+            format="json",
+        )
+
+    def test_lost_response_retry_recovers_current_refresh(self):
+        first = self.retry_refresh()
+        self.assertEqual(first.status_code, 200)
+        retry = self.retry_refresh()
+        self.assertEqual(retry.status_code, 200)
+        self.assertEqual(first.data["refresh"], retry.data["refresh"])
+        self.assertEqual(self.retry_refresh(first.data["refresh"]).status_code, 200)
+
+    def test_retry_requires_the_original_request_secret(self):
+        self.assertEqual(self.retry_refresh().status_code, 200)
+        self.assertEqual(
+            self.retry_refresh(request_id="332f3274-4f47-456f-97ca-8fb498a57be2").status_code, 401
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse("authentication:token-refresh"), {"refresh": self.refresh}, format="json"
+            ).status_code,
+            401,
+        )
+
+    def test_retry_cannot_recover_after_session_revocation(self):
+        self.retry_refresh()
+        Device.objects.get(user=self.user).revoke()
+        self.assertEqual(self.retry_refresh().status_code, 401)
+
+    def test_retry_cannot_recover_for_inactive_account(self):
+        self.retry_refresh()
+        self.user.is_active = False
+        self.user.save(update_fields=["is_active"])
+        self.assertEqual(self.retry_refresh().status_code, 401)
+
+    def test_retry_receipt_only_recovers_the_most_recent_rotation(self):
+        first = self.retry_refresh()
+        self.assertEqual(self.retry_refresh(first.data["refresh"]).status_code, 200)
+        self.assertEqual(self.retry_refresh().status_code, 401)
+
+    def test_retry_does_not_accept_access_tokens(self):
+        self.assertEqual(self.retry_refresh(self.access).status_code, 401)
+
+    def test_retry_credentials_are_not_stored_as_plaintext(self):
+        self.retry_refresh()
+        device = Device.objects.get(user=self.user)
+        self.assertEqual(len(device.refresh_retry_token_hash), 64)
+        self.assertEqual(len(device.refresh_retry_key_hash), 64)
+        self.assertNotIn(self.refresh, str(device.refresh_retry_claims))
 
     def test_token_refresh_returns_new_rotated_pair(self):
         response = self.client.post(
@@ -657,9 +711,10 @@ class PasswordChangeTests(AuthTestCase):
         self.user = User.objects.create_user(phone_number=self.phone, password=STRONG_PASSWORD)
         self.user.phone_verified = True
         self.user.save(update_fields=["phone_verified"])
-        from rest_framework_simplejwt.tokens import RefreshToken
 
-        self.access = str(RefreshToken.for_user(self.user).access_token)
+        self.access = __import__(
+            "apps.authentication.services", fromlist=["issue_tokens_for_device"]
+        ).issue_tokens_for_device(user=self.user, device_id="fixture", platform="web")[0]
 
     def test_password_change_success(self):
         response = self.client.post(
@@ -698,9 +753,10 @@ class PasswordChangeTests(AuthTestCase):
 class MeEndpointTests(AuthTestCase):
     def test_me_returns_current_user_without_password(self):
         user = User.objects.create_user(phone_number="+23276100701", password=STRONG_PASSWORD)
-        from rest_framework_simplejwt.tokens import RefreshToken
 
-        access = str(RefreshToken.for_user(user).access_token)
+        access = __import__(
+            "apps.authentication.services", fromlist=["issue_tokens_for_device"]
+        ).issue_tokens_for_device(user=user, device_id="fixture", platform="web")[0]
         response = self.client.get(reverse("authentication:me"), HTTP_AUTHORIZATION=f"Bearer {access}")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertNotIn("password", response.data)
@@ -995,3 +1051,54 @@ class OTPServiceUnitTests(AuthTestCase):
         self.assertNotIn(code, otp.code_hash)
         self.assertTrue(otp.check_code(code))
         self.assertFalse(otp.check_code("000000"))
+
+
+@override_settings(EMAIL_OTP_ENABLED=True)
+class EmailRecoveryTests(AuthTestCase):
+    def setUp(self):
+        super().setUp()
+        self.user = User.objects.create_user(email="recover@example.invalid", password=STRONG_PASSWORD)
+        self.user.email_verified = True
+        self.user.save(update_fields=["email_verified"])
+        self.request_url = reverse("authentication:email-password-reset-request")
+        self.confirm_url = reverse("authentication:email-password-reset-confirm")
+
+    def test_reset_revokes_devices_and_code_is_single_use(self):
+        from .services import issue_tokens_for_device
+
+        issue_tokens_for_device(user=self.user, device_id="email-reset-test", platform="android")
+        self.assertEqual(self.client.post(self.request_url, {"email": self.user.email}).status_code, 200)
+        code = _RecordingOTPProvider.sent_email[-1][1]
+        payload = {"email": self.user.email, "code": code, "new_password": OTHER_STRONG_PASSWORD}
+        self.assertEqual(self.client.post(self.confirm_url, payload).status_code, 200)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(OTHER_STRONG_PASSWORD))
+        self.assertFalse(self.user.devices.filter(is_revoked=False).exists())
+        self.assertEqual(self.client.post(self.confirm_url, payload).status_code, 400)
+
+    def test_unknown_and_unverified_addresses_do_not_disclose_account_state(self):
+        self.user.email_verified = False
+        self.user.save(update_fields=["email_verified"])
+        known = self.client.post(self.request_url, {"email": self.user.email})
+        unknown = self.client.post(self.request_url, {"email": "unknown@example.invalid"})
+        self.assertEqual(known.data, unknown.data)
+        self.assertFalse(_RecordingOTPProvider.sent_email)
+
+    @override_settings(EMAIL_OTP_ENABLED=False)
+    def test_disabled_delivery_returns_unavailable(self):
+        self.assertEqual(self.client.post(self.request_url, {"email": self.user.email}).status_code, 503)
+
+    def test_wrong_code_and_wrong_purpose_cannot_change_password(self):
+        self.client.post(self.request_url, {"email": self.user.email})
+        code = _RecordingOTPProvider.sent_email[-1][1]
+        wrong = "000000" if code != "000000" else "111111"
+        payload = {"email": self.user.email, "code": wrong, "new_password": OTHER_STRONG_PASSWORD}
+        self.assertEqual(self.client.post(self.confirm_url, payload).status_code, 400)
+        otp = OTPCode.objects.get(user=self.user, purpose=OTPPurpose.PASSWORD_RESET)
+        self.assertEqual(otp.attempts, 1)
+        otp.purpose = OTPPurpose.EMAIL_LOGIN
+        otp.save(update_fields=["purpose"])
+        payload["code"] = code
+        self.assertEqual(self.client.post(self.confirm_url, payload).status_code, 400)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(STRONG_PASSWORD))

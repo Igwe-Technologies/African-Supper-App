@@ -90,18 +90,21 @@ class Profile(TimeStampedModel):
     is_online = models.BooleanField(default=False)
     last_seen_at = models.DateTimeField(null=True, blank=True)
 
+    discoverable_by_phone = models.BooleanField(default=False)
+    allow_followers = models.BooleanField(default=True)
+
     # --- Privacy settings (US: message/profile/status/call controls) ---
     profile_visibility = models.CharField(
-        max_length=10, choices=PrivacyLevel.choices, default=PrivacyLevel.EVERYONE
+        max_length=10, choices=PrivacyLevel.choices, default=PrivacyLevel.CONTACTS
     )
     status_visibility = models.CharField(
-        max_length=10, choices=PrivacyLevel.choices, default=PrivacyLevel.EVERYONE
+        max_length=10, choices=PrivacyLevel.choices, default=PrivacyLevel.NOBODY
     )
     message_permission = models.CharField(
         max_length=10, choices=PrivacyLevel.choices, default=PrivacyLevel.EVERYONE
     )
     call_permission = models.CharField(
-        max_length=10, choices=PrivacyLevel.choices, default=PrivacyLevel.EVERYONE
+        max_length=10, choices=PrivacyLevel.choices, default=PrivacyLevel.CONTACTS
     )
 
     class Meta:
@@ -151,3 +154,23 @@ class BlockedUser(TimeStampedModel):
 
     def __str__(self):
         return f"{self.blocker_id} blocked {self.blocked_id}"
+
+
+class DeletionRequest(TimeStampedModel):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    processed_at = models.DateTimeField(null=True, blank=True)
+
+
+class FamilyLink(TimeStampedModel):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    guardian = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="family_children"
+    )
+    child = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="family_guardian"
+    )
+    accepted = models.BooleanField(default=False)
+    contacts_only = models.BooleanField(default=True)
+    groups_allowed = models.BooleanField(default=False)
+    purchases_allowed = models.BooleanField(default=False)

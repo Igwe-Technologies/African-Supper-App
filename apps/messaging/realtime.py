@@ -17,8 +17,11 @@ they're sent directly from the consumer instead - see consumers.py).
 
 from __future__ import annotations
 
+import logging
+
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
+from django.db import transaction
 
 from .models import Conversation
 
@@ -31,18 +34,26 @@ def _send(conversation_id, event: dict) -> None:
     layer = get_channel_layer()
     if layer is None:
         return  # e.g. channel layer not configured in a given test context
-    async_to_sync(layer.group_send)(_group_name(conversation_id), event)
+
+    def publish():
+        try:
+            async_to_sync(layer.group_send)(_group_name(conversation_id), event)
+        except Exception:
+            # Durable messages remain available via REST; do not turn a committed send into a 500/retry duplicate.
+            logging.getLogger(__name__).error("Realtime publication unavailable; use history sync")
+
+    transaction.on_commit(publish)
 
 
 def broadcast_new_message(conversation: Conversation, message_payload: dict, *, exclude_user_id) -> None:
     _send(
         conversation.id,
-        {"type": "chat.message", "payload": message_payload},
+        {"type": "chat.message", "message_id": message_payload["id"]},
     )
 
 
 def broadcast_message_edited(conversation: Conversation, message_payload: dict) -> None:
-    _send(conversation.id, {"type": "chat.message_edited", "payload": message_payload})
+    _send(conversation.id, {"type": "chat.message_edited", "message_id": message_payload["id"]})
 
 
 def broadcast_message_deleted(conversation: Conversation, message_id: str) -> None:
@@ -50,7 +61,7 @@ def broadcast_message_deleted(conversation: Conversation, message_id: str) -> No
 
 
 def broadcast_message_reaction(conversation: Conversation, message_payload: dict) -> None:
-    _send(conversation.id, {"type": "chat.reaction", "payload": message_payload})
+    _send(conversation.id, {"type": "chat.reaction", "message_id": message_payload["id"]})
 
 
 def broadcast_status_update(

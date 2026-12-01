@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>{{ brand_name }} · Echo</title>
+<style>body{font:1rem system-ui;color:#182524;background:#f8f7f2;margin:0}main{max-width:38rem;margin:12vh auto;padding:2rem}a{display:inline-block;background:#064f47;color:white;padding:.8rem 1rem;border-radius:.5rem}p{overflow-wrap:anywhere;white-space:pre-wrap}</style>
+</head><body><main><h1>{{ brand_name }}</h1><p>{{ brand_tagline }}</p>
+{% if post %}<h2>@{{ post.author.profile.username }}</h2><p>{{ post.body }}</p>
+{% else %}<p>Open the app to view this Echo if its audience includes you.</p>{% endif %}
+<a href="sankofa://post/{{ post_id }}">Open Echo in {{ brand_name }}</a>
+</main></body></html>

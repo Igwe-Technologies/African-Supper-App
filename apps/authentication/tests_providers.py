@@ -33,6 +33,7 @@ from .providers.smtp_email import SMTPEmailOTPProvider
 from .providers.twilio_sms import TwilioSMSProvider
 
 
+@override_settings(DEBUG=True)
 class SMTPEmailOTPProviderTests(TestCase):
     def test_send_email_uses_django_send_mail(self):
         provider = SMTPEmailOTPProvider()
@@ -42,7 +43,7 @@ class SMTPEmailOTPProviderTests(TestCase):
         sent = mail.outbox[0]
         self.assertIn("123456", sent.body)
         self.assertEqual(sent.to, ["user@example.com"])
-        self.assertIn("Sankofa Connect", sent.subject)
+        self.assertIn("Echo", sent.subject)
 
     def test_send_email_wraps_failures_in_otp_delivery_error(self):
         provider = SMTPEmailOTPProvider()
@@ -59,6 +60,7 @@ class SMTPEmailOTPProviderTests(TestCase):
             provider.send_sms("+23276000000", "123456")
 
 
+@override_settings(DEBUG=True)
 class TwilioSMSProviderTests(TestCase):
     @override_settings(TWILIO_ACCOUNT_SID="", TWILIO_AUTH_TOKEN="", TWILIO_FROM_NUMBER="")
     def test_send_sms_degrades_gracefully_without_credentials(self):
@@ -121,6 +123,7 @@ class ProductionOTPProviderTests(TestCase):
         self.assertIsInstance(ProductionOTPProvider(), BaseOTPProvider)
 
 
+@override_settings(DEBUG=True)
 class GetOTPProviderResolutionTests(TestCase):
     @override_settings(OTP_PROVIDER="console")
     def test_console_still_resolves(self):

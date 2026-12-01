@@ -1,0 +1,52 @@
+name: sankofa_connect
+description: Echo privacy-first client.
+publish_to: none
+version: 0.2.1+3
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  # 0.12 uses ML Kit 17.0.3 with 16 KB alignment on 64-bit Android.
+  google_mlkit_translation: 0.12.0
+  firebase_core: 3.6.0
+  firebase_messaging: 15.1.3
+  record: 6.0.0
+  # Compatible Android implementation for the pinned Flutter 3.24 toolchain.
+  record_android: 1.3.3
+  record_platform_interface: 1.2.0
+  audioplayers: 6.1.0
+  flutter_secure_storage: 9.2.4
+  http: 1.2.2
+  intl: 0.19.0
+  crypto: 3.0.6
+  cryptography: 2.7.0
+  echo_device:
+    path: packages/echo_device
+  path_provider: 2.1.5
+  http_parser: 4.0.2
+  image_picker: 1.1.2
+  video_player: 2.9.2
+  app_links: 6.3.2
+  file_selector: 1.0.3
+  flutter_file_dialog: 3.0.2
+  flutter_contacts: 1.1.9+2
+  phone_numbers_parser: 9.0.3
+  mime: 1.0.6
+  share_plus: 10.1.4
+  uuid: 4.5.1
+  web_socket_channel: 3.0.3
+dev_dependencies:
+  file_selector_platform_interface: 2.6.2
+  flutter_test:
+    sdk: flutter
+  flutter_lints: 4.0.0
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/branding/echo-lockup.webp
+    - assets/branding/echo-mark.webp
+    - assets/branding/policies.json
+    - assets/translation/google-wordmark.png

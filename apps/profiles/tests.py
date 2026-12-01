@@ -92,6 +92,27 @@ class MyProfileTests(ProfileTestCase):
         self.assertEqual(response.data["display_name"], "Kadiatu S.")
         self.assertEqual(response.data["bio"], "Selling fabrics in Freetown")
 
+    def test_profile_setup_updates_username_and_display_name_together(self):
+        response = self.client.patch(
+            reverse("profiles:me"),
+            {"display_name": "Kadiatu S.", "username": "Kadi_Designs"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["display_name"], "Kadiatu S.")
+        self.assertEqual(response.data["username"], "kadi_designs")
+
+        other = _make_user("+23276200011")
+        response = self.client.patch(
+            reverse("profiles:me"),
+            {"display_name": "Would overwrite name", "username": other.profile.username},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.user.profile.refresh_from_db()
+        self.assertEqual(self.user.profile.display_name, "Kadiatu S.")
+        self.assertEqual(self.user.profile.username, "kadi_designs")
+
     def test_update_privacy_fields_via_profile_patch(self):
         response = self.client.patch(
             reverse("profiles:me"), {"profile_visibility": "contacts"}, format="json"
@@ -235,6 +256,7 @@ class PublicProfileVisibilityTests(ProfileTestCase):
         super().setUp()
         self.owner = _make_user("+23276200050")
         self.viewer = _make_user("+23276200051")
+        self.owner.profile.profile_visibility = PrivacyLevel.EVERYONE
         self.owner.profile.display_name = "Owner Name"
         self.owner.profile.bio = "Owner bio"
         self.owner.profile.location_text = "Freetown"
@@ -435,7 +457,7 @@ class PrivacySettingsEndpointTests(ProfileTestCase):
     def test_get_privacy_settings(self):
         response = self.client.get(reverse("profiles:me-privacy"))
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["profile_visibility"], PrivacyLevel.EVERYONE)
+        self.assertEqual(response.data["profile_visibility"], PrivacyLevel.CONTACTS)
 
     def test_patch_privacy_settings(self):
         response = self.client.patch(

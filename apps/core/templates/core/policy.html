@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ policy.title }} · {{ brand_name }}</title>
+<style>
+body{font:1rem/1.65 system-ui,sans-serif;color:#221a16;background:#faf7f2;margin:0}
+main{max-width:44rem;margin:auto;padding:2.5rem 1.25rem}
+h1,h2{line-height:1.2}h2{margin-top:2rem;font-size:1.15rem} a{color:#155744}
+</style></head><body><main>
+<header><strong>{{ brand_name }}</strong><p>{{ brand_tagline }}</p></header>
+<h1>{{ policy.title }}</h1>
+{% for title, text in policy.sections %}<section><h2>{{ title }}</h2><p>{{ text }}</p></section>{% endfor %}
+<nav aria-label="Echo policies"><a href="{% url 'echo_privacy' %}">Privacy Policy</a> · <a href="{% url 'echo_terms' %}">Terms and Conditions</a></nav>
+</main></body></html>
