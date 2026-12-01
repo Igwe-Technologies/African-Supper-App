@@ -1,0 +1,72 @@
+name: Interface screenshots
+on:
+  push:
+    branches: [verify/echo-polish-preview]
+    paths:
+      - '.github/workflows/screenshots.yml'
+      - 'mobile/preview/**'
+      - 'mobile/lib/**'
+      - 'mobile/assets/**'
+      - 'mobile/pubspec.yaml'
+      - 'tools/seed_visual_preview.py'
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    env:
+      DJANGO_SETTINGS_MODULE: config.settings.test
+      DATABASE_URL: sqlite:////tmp/sankofa-preview.sqlite3
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+          cache: true
+      - run: pip install -r requirements-dev.txt
+      - name: Start disposable Django backend from this repository
+        run: |
+          python manage.py migrate --noinput
+          python manage.py shell < tools/seed_visual_preview.py
+          python manage.py runserver localhost:8000 --noreload > /tmp/sankofa-preview-server.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl --silent --fail http://localhost:8000/api/v1/countries/ > /dev/null; then break; fi
+            sleep 1
+          done
+      - run: flutter pub get
+        working-directory: mobile
+      - name: Capture actual Flutter interfaces and verify API writes
+        run: |
+          tester="$FLUTTER_ROOT/bin/cache/artifacts/engine/linux-x64/flutter_tester"
+          mv "$tester" "$tester.visual"
+          trap 'mv -f "$tester.visual" "$tester"' EXIT
+          cat > "$tester" <<'SHELL'
+          #!/usr/bin/env bash
+          args=()
+          for arg in "$@"; do
+            case "$arg" in --use-test-fonts|--disable-asset-fonts) ;; *) args+=("$arg") ;; esac
+          done
+          unset FONTCONFIG_FILE
+          exec "$(dirname "$0")/flutter_tester.visual" "${args[@]}"
+          SHELL
+          chmod +x "$tester"
+          flutter test preview/screenshots_live.dart --reporter expanded
+        working-directory: mobile
+      - name: Export screenshot bytes for review
+        if: always()
+        run: |
+          python - <<'PY'
+          import base64
+          from pathlib import Path
+          for p in sorted(Path('mobile/screenshots').glob('*.png')):
+              print('SCREENSHOT_START ' + p.name)
+              data = base64.b64encode(p.read_bytes()).decode()
+              for i in range(0, len(data), 4096): print('PNG_DATA ' + data[i:i+4096])
+              print('SCREENSHOT_END')
+          PY
