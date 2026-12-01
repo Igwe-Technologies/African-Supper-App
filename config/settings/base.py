@@ -11,6 +11,8 @@ from pathlib import Path
 
 import environ
 
+from apps.core.branding import NAME
+
 # ---------------------------------------------------------------------------
 # Paths & environment loading
 # ---------------------------------------------------------------------------
@@ -120,6 +122,7 @@ TEMPLATES = [
         "OPTIONS": {
             "context_processors": [
                 "django.template.context_processors.request",
+                "apps.core.branding.brand_context",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
             ],
@@ -175,6 +178,7 @@ AUTH_USER_MODEL = "users.User"
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 10}},
+    {"NAME": "apps.authentication.validators.PasswordCompositionValidator"},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
@@ -258,7 +262,7 @@ EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
 EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
-DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="Sankofa Connect <no-reply@sankofaconnect.com>")
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default=f"{NAME} <no-reply@sankofaconnect.com>")
 
 # ---------------------------------------------------------------------------
 # Twilio (Sprint 4) - used by the "twilio" OTP provider (apps.authentication.
@@ -343,5 +347,14 @@ LOGGING = {
 
 # Financial transfers stay disabled until settlement, KYC and provider testing are complete.
 WALLET_TRANSFERS_ENABLED = env.bool("WALLET_TRANSFERS_ENABLED", default=False)
+BIRTHDAY_GIFTS_ENABLED = env.bool("BIRTHDAY_GIFTS_ENABLED", default=False)
+BIRTHDAY_GIFT_PLATFORM_WALLET_ID = env.str("BIRTHDAY_GIFT_PLATFORM_WALLET_ID", default="")
+BIRTHDAY_GIFT_CREATOR_POOL_WALLET_ID = env.str("BIRTHDAY_GIFT_CREATOR_POOL_WALLET_ID", default="")
 EMAIL_TIMEOUT = 15
 DATA_UPLOAD_MAX_MEMORY_SIZE = 2 * 1024 * 1024
+
+# Opt-in: requires Firebase server credentials and a scheduled delivery worker.
+REMINDER_PUSH_ENABLED = env.bool("REMINDER_PUSH_ENABLED", default=False)
+
+PHONE_OTP_ENABLED = env.bool("PHONE_OTP_ENABLED", default=False)
+EMAIL_OTP_ENABLED = env.bool("EMAIL_OTP_ENABLED", default=False)

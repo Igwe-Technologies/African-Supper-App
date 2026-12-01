@@ -1,0 +1,124 @@
+name: Flutter
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      upload_artifacts:
+        description: Upload temporary web and debug APK builds
+        type: boolean
+        default: false
+env:
+  API_BASE_URL: https://sankofa-connect-api.onrender.com/api/v1/
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+          cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python3 ../tools/echo_brand.py --check
+      - run: flutter pub get
+      - run: dart format lib test
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+      - name: Prepare web platform
+        run: flutter create --platforms=web --project-name=sankofa_connect .
+      - name: Apply Echo web metadata
+        run: |
+          python3 -m venv "$RUNNER_TEMP/echo-web-brand"
+          "$RUNNER_TEMP/echo-web-brand/bin/pip" install Pillow==11.1.0
+          "$RUNNER_TEMP/echo-web-brand/bin/python" ../tools/android_brand.py --platform web
+      - name: Compile web client (server URL is configured for deployment)
+        run: flutter build web --release --pwa-strategy=none --dart-define=API_BASE_URL="$API_BASE_URL"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_artifacts
+        with:
+          name: sankofa-web-test
+          path: mobile/build/web
+          retention-days: 7
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+          cache: true
+      - run: flutter create --platforms=android --org=org.sankofa --project-name=sankofa_connect .
+      - name: Configure Android network permission and disable backup
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text().replace('<application', '<uses-permission android:name="android.permission.INTERNET" /><uses-permission android:name="android.permission.RECORD_AUDIO" /><uses-permission android:name="android.permission.READ_CONTACTS" />\n    <application android:allowBackup="false"')
+          s = s.replace('</application>', '<meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" /><meta-data android:name="firebase_analytics_collection_enabled" android:value="false" /></application>')
+          s = s.replace('</activity>', """
+              <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+              <intent-filter>
+                  <action android:name="android.intent.action.VIEW" />
+                  <category android:name="android.intent.category.DEFAULT" />
+                  <category android:name="android.intent.category.BROWSABLE" />
+                  <data android:scheme="sankofa" android:host="post" />
+                  <data android:scheme="sankofa" android:host="group" />
+              </intent-filter>
+          </activity>""", 1)
+          p.write_text(s)
+          gradle = Path('android/app/build.gradle')
+          gradle.write_text(gradle.read_text().replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 35').replace('minSdk = flutter.minSdkVersion', 'minSdk = 23'))
+          PY
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Apply Echo launcher logo
+        run: |
+          python3 -m venv "$RUNNER_TEMP/sankofa-brand"
+          "$RUNNER_TEMP/sankofa-brand/bin/pip" install Pillow==11.1.0
+          "$RUNNER_TEMP/sankofa-brand/bin/python" ../tools/android_brand.py
+      - run: flutter build apk --debug --dart-define=API_BASE_URL="$API_BASE_URL"
+      - name: Verify packaged Android launcher artwork
+        run: |
+          apk=build/app/outputs/flutter-apk/app-debug.apk
+          aapt=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
+          "$aapt" dump badging "$apk" > "$RUNNER_TEMP/sankofa-manifest.txt"
+          "$RUNNER_TEMP/sankofa-brand/bin/python" - <<'PYANDROID'
+          import io, json, os, re, zipfile
+          from pathlib import Path
+          from PIL import Image, ImageChops
+          info = (Path(os.environ['RUNNER_TEMP']) / 'sankofa-manifest.txt').read_text()
+          brand = json.loads(Path('assets/branding/echo.json').read_text())
+          assert f"application-label:'{brand['name']}'" in info
+          icons = re.findall(r"application-icon-(\d+):'([^']+)'", info)
+          assert icons, "APK launcher icon was not resolved"
+          with zipfile.ZipFile('build/app/outputs/flutter-apk/app-debug.apk') as apk:
+              for density, path in icons:
+                  with Image.open(io.BytesIO(apk.read(path))) as icon, Image.open(brand['mark']) as logo:
+                      expected = logo.resize(icon.size, Image.Resampling.LANCZOS).convert("RGB")
+                      assert ImageChops.difference(icon.convert("RGB"), expected).getbbox() is None, path
+          PYANDROID
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_artifacts
+        with:
+          name: sankofa-android-debug-test
+          path: mobile/build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 7

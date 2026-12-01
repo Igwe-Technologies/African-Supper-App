@@ -91,6 +91,7 @@ class Profile(TimeStampedModel):
     last_seen_at = models.DateTimeField(null=True, blank=True)
 
     discoverable_by_phone = models.BooleanField(default=False)
+    allow_followers = models.BooleanField(default=True)
 
     # --- Privacy settings (US: message/profile/status/call controls) ---
     profile_visibility = models.CharField(
@@ -159,3 +160,17 @@ class DeletionRequest(TimeStampedModel):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     requested_at = models.DateTimeField(auto_now_add=True)
     processed_at = models.DateTimeField(null=True, blank=True)
+
+
+class FamilyLink(TimeStampedModel):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    guardian = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="family_children"
+    )
+    child = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="family_guardian"
+    )
+    accepted = models.BooleanField(default=False)
+    contacts_only = models.BooleanField(default=True)
+    groups_allowed = models.BooleanField(default=False)
+    purchases_allowed = models.BooleanField(default=False)

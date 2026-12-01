@@ -1,0 +1,16 @@
+{% extends "administration/base.html" %}
+{% block title %}Echo Analytics · {{ brand_name }}{% endblock %}
+{% block content %}
+<h1>Echo Analytics</h1>
+<p class="muted">Public Echoes. Views and shares count once per viewer per Echo per day over the last 30 days. Likes, comments and ReEchoes show current totals.</p>
+<div class="table"><table><thead>
+<tr><th>Echo</th><th>Views</th><th>Unique viewers</th><th>Watch time (s)</th><th>Completion</th><th>Likes</th><th>Comments</th><th>Shares</th><th>ReEchoes</th></tr>
+</thead><tbody>
+{% for row in rows %}
+<tr><td>{{ row.post.body|truncatechars:50|default:"Media Echo" }}<br><small>@{{ row.post.author.profile.username }}</small></td>
+<td>{{ row.metrics.views }}</td><td>{{ row.metrics.unique_viewers }}</td><td>{{ row.metrics.watch_seconds }}</td><td>{% if row.metrics.video_plays %}{{ row.metrics.completion_rate }}%{% else %}—{% endif %}</td>
+<td>{{ row.metrics.likes }}</td><td>{{ row.metrics.comments }}</td><td>{{ row.metrics.shares }}</td><td>{{ row.metrics.reposts }}</td></tr>
+{% empty %}<tr><td colspan="9">No public Echoes yet.</td></tr>{% endfor %}
+</tbody></table></div>
+{% include "administration/pagination.html" %}
+{% endblock %}

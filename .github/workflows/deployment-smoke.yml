@@ -1,0 +1,35 @@
+name: Deployment smoke check
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/deployment-smoke.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify deployed database, cache and authentication boundary
+        run: |
+          python3 - <<'PY'
+          import json
+          import urllib.request
+          import urllib.error
+          base = 'https://sankofa-connect-api.onrender.com/api/v1/'
+          with urllib.request.urlopen(base + 'health/', timeout=90) as response:
+              assert response.status == 200
+              health = json.load(response)
+              assert health['status'] == 'ok', health
+              assert health['database'] == 'ok', health
+              assert health['cache'] == 'ok', health
+              print('Live API: database and cache healthy.')
+          try:
+              urllib.request.urlopen(base + 'auth/me/', timeout=30)
+          except urllib.error.HTTPError as error:
+              assert error.code == 401, error.code
+              print('Private account endpoint correctly rejects unauthenticated requests.')
+          else:
+              raise AssertionError('Account endpoint allowed unauthenticated access')
+          PY

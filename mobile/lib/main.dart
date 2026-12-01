@@ -1,219 +1,353 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:app_links/app_links.dart';
 import 'api.dart';
+import 'session_store.dart';
+import 'experience.dart';
+import 'screens/welcome.dart';
+import 'ui.dart';
+import 'screens/auth.dart';
+import 'screens/chat.dart';
+import 'screens/community.dart';
+import 'screens/market.dart';
+import 'screens/groups.dart';
+import 'screens/account.dart';
+import 'language.dart';
+import 'screens/organizer.dart';
 
 void main() => runApp(const SankofaApp());
-class SankofaApp extends StatelessWidget {
-  const SankofaApp({super.key});
-  @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'Sankofa Connect', debugShowCheckedModeBanner: false,
-    theme: ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff123b77)), scaffoldBackgroundColor: const Color(0xfff6f8fc), inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder())),
-    home: LoginPage(api: SankofaApi()),
-  );
-}
-void notice(BuildContext context, Object error) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
 
-class LoginPage extends StatefulWidget {
-  final SankofaApi api;
-  const LoginPage({super.key, required this.api});
+class SankofaApp extends StatefulWidget {
+  const SankofaApp({super.key, this.api, this.experience});
+  final SankofaApi? api;
+  final EchoExperience? experience;
   @override
-  State<LoginPage> createState() => _LoginPageState();
+  State<SankofaApp> createState() => _AppState();
 }
-class _LoginPageState extends State<LoginPage> {
-  final phone = TextEditingController();
-  final password = TextEditingController();
-  final code = TextEditingController();
-  bool register = false, sent = false, busy = false;
-  @override
-  void dispose() { phone.dispose(); password.dispose(); code.dispose(); super.dispose(); }
-  Future<void> submit() async {
-    setState(() => busy = true);
+
+class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
+  Timer? presenceTimer, reconnectTimer;
+  bool get reconnecting => api.hasPendingSession;
+  bool foreground = true;
+  Future<void> presence() async {
+    if (!api.signedIn) return;
     try {
-      if (register && !sent) {
-        await widget.api.request('auth/register/', method: 'POST', data: {'phone_number': phone.text.trim()});
-        if (mounted) setState(() => sent = true);
-        return;
-      }
-      if (register) { await widget.api.register(phone.text.trim(), code.text.trim(), password.text); }
-      else { await widget.api.login(phone.text.trim(), password.text); }
-      password.clear(); code.clear();
-      if (mounted) Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => HomePage(api: widget.api)));
-    } catch (e) { if (mounted) notice(context, e); }
-    finally { if (mounted) setState(() => busy = false); }
+      await api.request("profiles/me/presence/",
+          method: foreground ? "POST" : "DELETE");
+    } catch (_) {}
   }
+
   @override
-  Widget build(BuildContext context) => Scaffold(body: SafeArea(child: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    const Icon(Icons.public, size: 64, color: Color(0xff123b77)), const SizedBox(height: 20),
-    Text('Sankofa Connect', style: Theme.of(context).textTheme.headlineMedium, textAlign: TextAlign.center),
-    const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Text('Connect with your people. Choose what you share.', textAlign: TextAlign.center)),
-    TextField(controller: phone, keyboardType: TextInputType.phone, enabled: !busy && !sent, decoration: const InputDecoration(labelText: 'Phone number', hintText: '+232…')),
-    const SizedBox(height: 16),
-    if (!register || sent) TextField(controller: password, obscureText: true, enableSuggestions: false, autocorrect: false, decoration: InputDecoration(labelText: register ? 'Create password (10+ characters)' : 'Password')),
-    if (sent) Padding(padding: const EdgeInsets.only(top: 16), child: TextField(controller: code, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Verification code'))),
-    const SizedBox(height: 24), FilledButton(onPressed: busy ? null : submit, child: Text(busy ? 'Please wait…' : register ? (sent ? 'Create account' : 'Send verification code') : 'Sign in')),
-    TextButton(onPressed: busy ? null : () => setState(() { register = !register; sent = false; code.clear(); password.clear(); }), child: Text(register ? 'Already a member? Sign in' : 'Create an account')),
-    const Text('Your sign-in stays on this device only while the app is open. Online status and phone discovery start hidden.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
-  ]))))));
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    foreground = state == AppLifecycleState.resumed;
+    if (foreground && (restoreError != null || reconnecting) && !restoring) {
+      unawaited(restore());
+    } else if (foreground) {
+      unawaited(api.recheckSavedMedia());
+    }
+    unawaited(presence());
+  }
+
+  late final api = widget.api ??
+      SankofaApi(sessionStore: SecureSessionStore(), enableOffline: true);
+  late final EchoExperience experience =
+      widget.experience ?? EchoExperience(SecureSessionStore());
+  bool restoring = true, slowStart = false;
+  String? restoreError;
+  Timer? startupHint;
+
+  Future<void> restore() async {
+    reconnectTimer?.cancel();
+    setState(() {
+      restoring = true;
+      slowStart = false;
+      restoreError = null;
+    });
+    startupHint?.cancel();
+    startupHint = Timer(const Duration(seconds: 6), () {
+      if (mounted) setState(() => slowStart = true);
+    });
+    try {
+      await api.restoreSession();
+      unawaited(api.recheckSavedMedia());
+    } catch (_) {
+      restoreError = api.hasPendingSession
+          ? '${EchoBrand.name} couldn’t reconnect yet. Your sign-in is saved. Try again when the connection improves.'
+          : '${EchoBrand.name} couldn’t finish opening. Try again in a moment.';
+    } finally {
+      startupHint?.cancel();
+      if (mounted) {
+        setState(() => restoring = false);
+        openPendingLink();
+        if (reconnecting) {
+          reconnectTimer = Timer(const Duration(seconds: 12), () {
+            if (mounted && foreground && reconnecting) unawaited(restore());
+          });
+        }
+      }
+    }
+  }
+
+  final nav = GlobalKey<NavigatorState>();
+  bool wasSignedIn = false, hadHome = false;
+  StreamSubscription<Uri>? links;
+  Uri? pendingLink;
+
+  void receiveLink(Uri uri) {
+    try {
+      if (groupInviteToken(uri, api) == null && sharedPostId(uri, api) == null)
+        return;
+      pendingLink = uri;
+      openPendingLink();
+    } catch (_) {
+      // Ignore malformed links.
+    }
+  }
+
+  void openPendingLink() {
+    if (!mounted ||
+        restoring ||
+        restoreError != null ||
+        !api.signedIn ||
+        api.profileSetupPending ||
+        pendingLink == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final uri = pendingLink;
+      final navigator = nav.currentState;
+      if (!mounted || !api.signedIn || uri == null || navigator == null) return;
+      pendingLink = null;
+      final token = groupInviteToken(uri, api);
+      final id = sharedPostId(uri, api);
+      if (token != null) {
+        navigator.push(MaterialPageRoute<void>(
+            builder: (_) => JoinGroupPage(api: api, token: token)));
+      } else if (id != null) {
+        navigator.push(MaterialPageRoute<void>(
+            builder: (_) => PostDetailPage(api: api, id: id)));
+      }
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    api.addListener(changed);
+    experience.addListener(appearanceChanged);
+    if (widget.api == null || widget.experience != null)
+      unawaited(experience.load());
+    unawaited(restore());
+    try {
+      links =
+          AppLinks().uriLinkStream.listen(receiveLink, onError: (Object _) {});
+    } catch (_) {
+      // Deep linking is optional on platforms without a handler.
+    }
+    WidgetsBinding.instance.addObserver(this);
+    presenceTimer = Timer.periodic(const Duration(seconds: 45), (_) {
+      if (foreground) unawaited(presence());
+    });
+  }
+
+  void appearanceChanged() {
+    api.dataSaver = experience.dataSaver;
+    api.autoplay = experience.autoplay;
+    if (mounted) setState(() {});
+  }
+
+  void changed() {
+    if (api.signedIn && !wasSignedIn) unawaited(presence());
+    final hasHome = api.signedIn || api.canOpenOffline;
+    if (!hasHome && hadHome) {
+      nav.currentState?.popUntil((r) => r.isFirst);
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    }
+    wasSignedIn = api.signedIn;
+    hadHome = hasHome;
+    openPendingLink();
+    setState(() {});
+  }
+
+  @override
+  void dispose() {
+    presenceTimer?.cancel();
+    startupHint?.cancel();
+    reconnectTimer?.cancel();
+    links?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    api.removeListener(changed);
+    experience.removeListener(appearanceChanged);
+    if (widget.experience == null) experience.dispose();
+    if (widget.api == null) api.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext c) => MaterialApp(
+      navigatorKey: nav,
+      title: EchoBrand.name,
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
+      themeMode: experience.theme,
+      locale: experience.locale,
+      supportedLocales: const [Locale("en"), Locale("fr")],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      home: openingSurface());
+
+  Widget openingSurface() {
+    if ((api.signedIn || api.canOpenOffline) && !api.profileSetupPending) {
+      return HomePage(
+          key: ValueKey(api.userId),
+          api: api,
+          reconnect: restore,
+          experience: experience);
+    }
+    if (restoring || restoreError != null) {
+      return EchoStartup(
+        connecting: restoring,
+        message: restoreError ??
+            (slowStart
+                ? 'Waiting for an internet connection…'
+                : 'Opening ${EchoBrand.name}…'),
+        retry: restoring ? null : restore,
+      );
+    }
+    if (api.signedIn) return ProfileSetupPage(api: api);
+    if (!experience.introduced)
+      return EchoIntroduction(finish: experience.finishIntroduction);
+    return LoginPage(api: api);
+  }
 }
 
 class HomePage extends StatefulWidget {
+  const HomePage(
+      {super.key, required this.api, this.reconnect, this.experience});
   final SankofaApi api;
-  const HomePage({super.key, required this.api});
+  final VoidCallback? reconnect;
+  final EchoExperience? experience;
   @override
-  State<HomePage> createState() => _HomePageState();
-}
-class _HomePageState extends State<HomePage> {
-  int tab = 0;
-  int revision = 0;
-  static const titles = ['Chats', 'Community', 'Marketplace', 'Groups', 'You'];
-  static const paths = ['messaging/conversations/', 'social/posts/', 'marketplace/listings/', 'groups/'];
-  Future<void> logout() async {
-    try { await widget.api.logout(); } catch (e) { if (mounted) notice(context, 'Signed out on this device. Server logout could not be confirmed.'); }
-    if (mounted) Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => LoginPage(api: widget.api)), (_) => false);
-  }
-  void open(String title, String path) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: Text(title)), body: ResourceList(api: widget.api, path: path))));
-  Future<void> compose() async {
-    if (tab == 1) {
-      final body = await prompt(context, 'Create a private post', 'What would you like to write?');
-      if (body == null || body.trim().isEmpty) return;
-      try { await widget.api.request('social/posts/', method: 'POST', data: {'body': body, 'audience': 'private'}); if (mounted) setState(() => revision++); }
-      catch (e) { if (mounted) notice(context, e); }
-    } else if (tab == 3) {
-      final name = await prompt(context, 'Create group', 'Group name');
-      if (name == null || name.trim().isEmpty) return;
-      try { await widget.api.request('groups/', method: 'POST', data: {'name': name}); if (mounted) setState(() => revision++); }
-      catch (e) { if (mounted) notice(context, e); }
-    } else if (tab == 0) {
-      final username = await prompt(context, 'Find a person', 'Username');
-      if (username == null || username.trim().isEmpty) return;
-      try {
-        final person = await widget.api.request('profiles/username/${Uri.encodeComponent(username.trim())}/');
-        final conversation = await widget.api.request('messaging/conversations/', method: 'POST', data: {'user_id': person['user_id']});
-        if (mounted) Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatPage(api: widget.api, id: conversation['id'], group: false, title: username)));
-      } catch (e) { if (mounted) notice(context, e); }
-    }
-  }
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(titles[tab]), actions: [IconButton(tooltip: 'Notifications', icon: const Icon(Icons.notifications_outlined), onPressed: () => open('Notifications', 'notifications/'))]),
-    body: tab == 4 ? ListView(children: [
-      const Padding(padding: EdgeInsets.all(24), child: Text('Your account. Your choices.', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold))),
-      ListTile(leading: const Icon(Icons.lock_outline), title: const Text('Privacy settings'), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PrivacyPage(api: widget.api)))),
-      ListTile(leading: const Icon(Icons.contacts_outlined), title: const Text('Contacts'), onTap: () => open('Contacts', 'contacts/')),
-      ListTile(leading: const Icon(Icons.group_add_outlined), title: const Text('Group invitations'), onTap: () => open('Invitations', 'groups/invitations/')),
-      ListTile(leading: const Icon(Icons.receipt_long), title: const Text('Orders'), onTap: () => open('Orders', 'orders/')),
-      ListTile(leading: const Icon(Icons.alarm), title: const Text('Reminders'), onTap: () => open('Reminders', 'reminders/')),
-      ListTile(leading: const Icon(Icons.account_balance_wallet_outlined), title: const Text('Wallet'), subtitle: const Text('Transfers require verified, enabled wallets.'), onTap: () => open('Wallet', 'wallets/')),
-      ListTile(leading: const Icon(Icons.devices), title: const Text('Signed-in devices'), onTap: () => open('Devices', 'auth/devices/')),
-      ListTile(leading: const Icon(Icons.logout), title: const Text('Sign out'), onTap: logout),
-    ]) : ResourceList(key: ValueKey('$tab-$revision'), api: widget.api, path: paths[tab], onTap: (item) {
-      if (tab == 0 || tab == 3) Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatPage(api: widget.api, id: item['id'], group: tab == 3, title: item['name'] ?? item['other_participant']?['display_name'] ?? 'Conversation')));
-    }),
-    floatingActionButton: [0, 1, 3].contains(tab) ? FloatingActionButton(onPressed: compose, child: const Icon(Icons.add)) : null,
-    bottomNavigationBar: NavigationBar(selectedIndex: tab, onDestinationSelected: (i) => setState(() => tab = i), destinations: const [NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'Chats'), NavigationDestination(icon: Icon(Icons.people_outline), label: 'Community'), NavigationDestination(icon: Icon(Icons.storefront), label: 'Market'), NavigationDestination(icon: Icon(Icons.groups_outlined), label: 'Groups'), NavigationDestination(icon: Icon(Icons.person_outline), label: 'You')]),
-  );
-}
-Future<String?> prompt(BuildContext context, String title, String label) async {
-  final controller = TextEditingController();
-  final result = await showDialog<String>(context: context, builder: (context) => AlertDialog(title: Text(title), content: TextField(controller: controller, maxLength: 4000, minLines: 1, maxLines: 5, decoration: InputDecoration(labelText: label)), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(context, controller.text), child: const Text('Continue'))]));
-  controller.dispose(); return result;
+  State<HomePage> createState() => _HomeState();
 }
 
-class ResourceList extends StatefulWidget {
-  final SankofaApi api;
-  final String path;
-  final void Function(Map<String, dynamic>)? onTap;
-  const ResourceList({super.key, required this.api, required this.path, this.onTap});
-  @override
-  State<ResourceList> createState() => _ResourceListState();
-}
-class _ResourceListState extends State<ResourceList> {
-  List<dynamic> items = [];
-  String? error;
-  bool loading = true;
-  @override
-  void initState() { super.initState(); reload(); }
-  Future<void> reload() async {
-    try {
-      final data = await widget.api.request(widget.path);
-      if (mounted) setState(() { items = data is List ? data : (data?['results'] ?? []); error = null; loading = false; });
-    } catch (e) { if (mounted) setState(() { error = '$e'; loading = false; }); }
+class _HomeState extends State<HomePage> {
+  int tab = 0, unread = 0;
+  final visited = <int>{0};
+  void select(int index) => setState(() {
+        tab = index;
+        visited.add(index);
+      });
+  void updateUnread(int count) {
+    if (mounted && count != unread) setState(() => unread = count);
   }
-  @override
-  Widget build(BuildContext context) {
-    if (loading) return const Center(child: CircularProgressIndicator());
-    if (error != null) return Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [Text(error!, textAlign: TextAlign.center), TextButton(onPressed: reload, child: const Text('Try again'))])));
-    return RefreshIndicator(onRefresh: reload, child: ListView(padding: const EdgeInsets.all(16), physics: const AlwaysScrollableScrollPhysics(), children: [
-      if (items.isEmpty) const Padding(padding: EdgeInsets.all(40), child: Text('Nothing here yet.', textAlign: TextAlign.center)),
-      for (final raw in items) Builder(builder: (context) {
-        final item = Map<String, dynamic>.from(raw);
-        final person = item['other_participant'];
-        final title = item['title'] ?? item['name'] ?? item['display_name'] ?? item['username'] ?? item['device_name'] ?? item['body'] ?? item['text'] ?? (person is Map ? person['display_name'] ?? person['username'] : null) ?? (item.containsKey('balance') ? 'Balance: ${item['balance']}' : 'Item');
-        final subtitle = item['description'] ?? item['audience'] ?? item['status'] ?? item['due_at'] ?? item['created_at'] ?? '';
-        return Card(child: ListTile(title: Text('$title', maxLines: 4, overflow: TextOverflow.ellipsis), subtitle: Text('$subtitle', maxLines: 2, overflow: TextOverflow.ellipsis), onTap: widget.onTap == null ? null : () => widget.onTap!(item), trailing: widget.path == 'groups/invitations/' ? TextButton(child: const Text('Accept'), onPressed: () async {
-          try { await widget.api.request('groups/${item['group_id']}/accept/', method: 'POST', data: {}); await reload(); } catch (e) { if (context.mounted) notice(context, e); }
-        }) : null));
-      }),
-    ]));
-  }
-}
 
-class ChatPage extends StatefulWidget {
-  final SankofaApi api;
-  final String id, title;
-  final bool group;
-  const ChatPage({super.key, required this.api, required this.id, required this.title, required this.group});
-  @override
-  State<ChatPage> createState() => _ChatPageState();
-}
-class _ChatPageState extends State<ChatPage> {
-  final text = TextEditingController();
-  final listKey = GlobalKey<_ResourceListState>();
-  Timer? timer;
-  bool sending = false;
-  String get path => widget.group ? 'groups/${widget.id}/messages/' : 'messaging/conversations/${widget.id}/messages/';
-  @override
-  void initState() { super.initState(); timer = Timer.periodic(const Duration(seconds: 10), (_) => listKey.currentState?.reload()); }
-  @override
-  void dispose() { timer?.cancel(); text.dispose(); super.dispose(); }
-  Future<void> send() async {
-    if (sending || text.text.trim().isEmpty) return;
-    setState(() => sending = true);
-    try { await widget.api.request(path, method: 'POST', data: {'body': text.text.trim()}); text.clear(); await listKey.currentState?.reload(); }
-    catch (e) { if (mounted) notice(context, e); }
-    finally { if (mounted) setState(() => sending = false); }
+  Widget destination(IconData icon, int index) {
+    final symbol = Icon(icon);
+    if (index != 0 || unread == 0) return symbol;
+    return Semantics(
+      label: '$unread unread messages in loaded conversations',
+      child: Badge(label: Text(unread > 99 ? '99+' : '$unread'), child: symbol),
+    );
   }
-  @override
-  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: Text(widget.title)), body: Column(children: [Expanded(child: ResourceList(key: listKey, api: widget.api, path: path)), SafeArea(top: false, child: Padding(padding: const EdgeInsets.all(12), child: Row(children: [Expanded(child: TextField(controller: text, maxLength: 4000, decoration: const InputDecoration(labelText: 'Message', counterText: ''), onSubmitted: (_) => send())), IconButton(tooltip: 'Send', onPressed: sending ? null : send, icon: const Icon(Icons.send))])))]));
-}
 
-class PrivacyPage extends StatefulWidget {
-  final SankofaApi api;
-  const PrivacyPage({super.key, required this.api});
+  static const names = ['Chats', 'Community', 'Market', 'Groups', 'You'];
+  static const icons = [
+    Icons.chat_bubble_outline,
+    Icons.diversity_2_outlined,
+    Icons.storefront_outlined,
+    Icons.groups_outlined,
+    Icons.person_outline
+  ];
   @override
-  State<PrivacyPage> createState() => _PrivacyPageState();
-}
-class _PrivacyPageState extends State<PrivacyPage> {
-  Map<String, dynamic>? settings;
-  String? error;
-  bool saving = false;
-  @override
-  void initState() { super.initState(); load(); }
-  Future<void> load() async {
-    try { final data = await widget.api.request('profiles/me/privacy/'); if (mounted) setState(() { settings = Map<String, dynamic>.from(data); error = null; }); }
-    catch (e) { if (mounted) setState(() => error = '$e'); }
+  Widget build(BuildContext c) {
+    final pages = [
+      ChatsPage(api: widget.api, selected: tab == 0, onUnread: updateUnread),
+      CommunityPage(api: widget.api, selected: tab == 1),
+      MarketPage(api: widget.api),
+      GroupsPage(api: widget.api),
+      AccountPage(api: widget.api, experience: widget.experience)
+    ];
+    return LayoutBuilder(
+        builder: (c, s) => PopScope(
+            canPop: tab == 0,
+            onPopInvokedWithResult: (didPop, result) {
+              if (!didPop && tab != 0) select(0);
+            },
+            child: Scaffold(
+                appBar: AppBar(
+                    title: Row(children: [
+                      const EchoLogo(size: 34),
+                      const SizedBox(width: EchoSpace.sm),
+                      Flexible(
+                          child: Text(tr(c, names[tab]),
+                              maxLines: 1, overflow: TextOverflow.ellipsis))
+                    ]),
+                    actions: [
+                      IconButton(
+                          tooltip: tr(c, 'Reminders'),
+                          onPressed: () =>
+                              go(c, RemindersPage(api: widget.api)),
+                          icon: const Icon(Icons.alarm_outlined)),
+                      InboxBell(
+                          key: ValueKey(widget.api.userId), api: widget.api)
+                    ]),
+                body: Column(children: [
+                  if (!widget.api.signedIn && widget.api.canOpenOffline)
+                    MaterialBanner(
+                        content: const Text(
+                            'Reconnecting. Previously loaded chats and downloads are available.'),
+                        actions: [
+                          TextButton(
+                              onPressed: widget.reconnect,
+                              child: const Text('Retry'))
+                        ]),
+                  Expanded(
+                      child: Row(children: [
+                    if (s.maxWidth >= 800)
+                      NavigationRail(
+                          selectedIndex: tab,
+                          labelType: NavigationRailLabelType.all,
+                          onDestinationSelected: select,
+                          destinations: [
+                            for (var i = 0; i < 5; i++)
+                              NavigationRailDestination(
+                                  icon: destination(icons[i], i),
+                                  label: Text(tr(c, names[i])))
+                          ]),
+                    Expanded(
+                        child: Center(
+                            child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 850),
+                                child: IndexedStack(index: tab, children: [
+                                  for (var i = 0; i < pages.length; i++)
+                                    TickerMode(
+                                      enabled: i == tab,
+                                      child: visited.contains(i)
+                                          ? pages[i]
+                                          : const SizedBox.shrink(),
+                                    ),
+                                ]))))
+                  ]))
+                ]),
+                bottomNavigationBar: s.maxWidth >= 800
+                    ? null
+                    : NavigationBar(
+                        height: 64,
+                        animationDuration:
+                            EchoMotion.duration(c, EchoMotion.quick),
+                        labelBehavior: MediaQuery.textScalerOf(c).scale(12) > 17
+                            ? NavigationDestinationLabelBehavior
+                                .onlyShowSelected
+                            : NavigationDestinationLabelBehavior.alwaysShow,
+                        selectedIndex: tab,
+                        onDestinationSelected: select,
+                        destinations: [
+                            for (var i = 0; i < 5; i++)
+                              NavigationDestination(
+                                  icon: destination(icons[i], i),
+                                  label: tr(c, names[i]))
+                          ]))));
   }
-  Future<void> change(String key, dynamic value) async {
-    setState(() => saving = true);
-    try { await widget.api.request('profiles/me/privacy/', method: 'PATCH', data: {key: value}); await load(); }
-    catch (e) { if (mounted) notice(context, e); }
-    finally { if (mounted) setState(() => saving = false); }
-  }
-  @override
-  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('Privacy')), body: settings == null ? Center(child: error == null ? const CircularProgressIndicator() : TextButton(onPressed: load, child: Text(error!))) : ListView(padding: const EdgeInsets.all(20), children: [
-    const Text('Choose who can see you and reach you. Changes apply immediately.'), const SizedBox(height: 20),
-    for (final entry in {'profile_visibility': 'Profile details', 'status_visibility': 'Online status', 'message_permission': 'Messages', 'call_permission': 'Calls'}.entries) Padding(padding: const EdgeInsets.only(bottom: 20), child: DropdownButtonFormField<String>(value: settings![entry.key], decoration: InputDecoration(labelText: entry.value), items: const [DropdownMenuItem(value: 'nobody', child: Text('Nobody')), DropdownMenuItem(value: 'contacts', child: Text('My contacts')), DropdownMenuItem(value: 'everyone', child: Text('Everyone'))], onChanged: saving ? null : (v) { if (v != null) change(entry.key, v); })),
-    SwitchListTile(title: const Text('Find me by phone number'), subtitle: const Text('Off by default. People must already have your number to match it.'), value: settings!['discoverable_by_phone'] == true, onChanged: saving ? null : (v) => change('discoverable_by_phone', v)),
-  ]));
 }

@@ -1,11 +1,14 @@
 from django.urls import path
 
+from apps.notifications.birthdays import BirthdayPreferenceView
+
 from . import views
 
 app_name = "profiles"
 
 urlpatterns = [
     # Own profile
+    path("profiles/me/birthday/", BirthdayPreferenceView.as_view(), name="me-birthday"),
     path("profiles/me/", views.MeProfileView.as_view(), name="me"),
     path("profiles/me/username/", views.UsernameView.as_view(), name="me-username"),
     path("profiles/me/avatar/", views.AvatarView.as_view(), name="me-avatar"),
@@ -13,6 +16,7 @@ urlpatterns = [
     path("profiles/me/privacy/", views.PrivacySettingsView.as_view(), name="me-privacy"),
     # Discovery
     path("profiles/username-available/", views.UsernameAvailabilityView.as_view(), name="username-available"),
+    path("profiles/phone-matches/", views.AddressBookMatchesView.as_view(), name="phone-matches"),
     path("profiles/search/", views.SearchView.as_view(), name="search"),
     path(
         "profiles/username/<str:username>/", views.PublicProfileByUsernameView.as_view(), name="by-username"

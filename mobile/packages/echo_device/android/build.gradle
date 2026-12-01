@@ -1,0 +1,26 @@
+group 'org.sankofa.echo_device'
+version '1.0'
+
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.5.1'
+    }
+}
+
+apply plugin: 'com.android.library'
+
+android {
+    namespace 'org.sankofa.echo_device'
+    compileSdk 35
+    defaultConfig {
+        minSdk 23
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}

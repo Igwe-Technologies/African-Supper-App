@@ -1,0 +1,697 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:share_plus/share_plus.dart';
+import '../api.dart';
+import '../language.dart';
+import '../compact_ui.dart';
+import '../ui.dart';
+import 'chat.dart';
+import 'people.dart';
+import 'organizer.dart';
+
+final _inviteId = RegExp(
+    r'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$',
+    caseSensitive: false);
+
+String? groupInviteToken(Uri uri, SankofaApi api) {
+  String? token;
+  if (uri.scheme == 'sankofa' &&
+      uri.host == 'group' &&
+      uri.pathSegments.length == 1) {
+    token = uri.pathSegments.single;
+  } else if ((uri.scheme == 'https' || uri.scheme == 'http') &&
+      uri.hasAuthority &&
+      uri.userInfo.isEmpty &&
+      uri.origin == api.resolve('').origin &&
+      uri.path == '/groups/join/') {
+    token = uri.fragment;
+  }
+  return token != null && _inviteId.hasMatch(token)
+      ? token.toLowerCase()
+      : null;
+}
+
+String groupInviteUrl(SankofaApi api, String token) =>
+    api.resolve('').replace(path: '/groups/join/', fragment: token).toString();
+
+ChatPage groupChat(SankofaApi api, Json group) => ChatPage(
+      api: api,
+      id: group['id'] as String,
+      title: group['name'] as String,
+      group: true,
+      person: {...group, 'display_name': group['name']},
+    );
+
+class JoinGroupPage extends StatefulWidget {
+  const JoinGroupPage({super.key, required this.api, this.token});
+  final SankofaApi api;
+  final String? token;
+
+  @override
+  State<JoinGroupPage> createState() => _JoinGroupState();
+}
+
+class _JoinGroupState extends State<JoinGroupPage> {
+  final input = TextEditingController();
+  bool busy = false;
+
+  @override
+  void dispose() {
+    input.dispose();
+    super.dispose();
+  }
+
+  Future<void> join() async {
+    if (busy) return;
+    final text = input.text.trim();
+    final uri = Uri.tryParse(text);
+    final token = widget.token ??
+        (_inviteId.hasMatch(text)
+            ? text.toLowerCase()
+            : uri == null
+                ? null
+                : groupInviteToken(uri, widget.api));
+    if (token == null) {
+      notice(context, 'Paste a ${EchoBrand.name} group invitation link.');
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      final group = obj(await widget.api.request('groups/join-link/',
+          method: 'POST', data: {'token': token}));
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
+        builder: (_) => groupChat(widget.api, group),
+      ));
+    } on ApiException catch (e) {
+      if (mounted)
+        notice(
+            context,
+            e.status == 404
+                ? 'This invitation has expired or is unavailable. Ask an admin for a new link.'
+                : e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Frame(
+        title: 'Join a group',
+        child: ListView(padding: const EdgeInsets.all(24), children: [
+          if (widget.token == null)
+            TextField(
+              controller: input,
+              enabled: !busy,
+              decoration: const InputDecoration(labelText: 'Invitation link'),
+              autocorrect: false,
+              enableSuggestions: false,
+              onSubmitted: (_) => join(),
+            )
+          else
+            const Text(
+                'A group administrator invited you to join. Your ${EchoBrand.name} profile will be visible to other members according to your privacy settings.'),
+          const SizedBox(height: 16),
+          FilledButton(
+              onPressed: busy ? null : join,
+              child: Text(busy ? 'Joining…' : 'Join group')),
+        ]),
+      );
+}
+
+class GroupsPage extends StatefulWidget {
+  const GroupsPage({super.key, required this.api});
+  final SankofaApi api;
+  @override
+  State<GroupsPage> createState() => _GroupsState();
+}
+
+class _GroupsState extends State<GroupsPage> {
+  final list = GlobalKey<PageListState>();
+  final search = TextEditingController();
+  bool showSearch = false;
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  Future<void> groupOptions(BuildContext c, Json group) async {
+    final action = await showModalBottomSheet<String>(
+      context: c,
+      builder: (context) => SafeArea(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(
+            leading: const Icon(Icons.info_outline),
+            title: const EchoLabel('Group details'),
+            onTap: () => Navigator.pop(context, 'details')),
+        ListTile(
+            leading: const Icon(Icons.alarm_outlined),
+            title: const EchoLabel('Set a reminder'),
+            onTap: () => Navigator.pop(context, 'reminder')),
+      ])),
+    );
+    if (!c.mounted) return;
+    if (action == 'details') {
+      await go(c, GroupDetails(api: widget.api, group: group));
+      await list.currentState?.reload();
+    }
+    if (action == 'reminder')
+      await remindAbout(c, widget.api, 'group', group['id']);
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final query = search.text.trim().toLowerCase();
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: EchoSpace.sm),
+        child: LayoutBuilder(builder: (context, constraints) {
+          final labelWidth = singleLineTextWidth(
+              context, 'Create group', Theme.of(context).textTheme.labelLarge);
+          return Row(children: [
+            IconButton(
+                tooltip: 'Join with link',
+                icon: const Icon(Icons.link),
+                onPressed: () async {
+                  await go(c, JoinGroupPage(api: widget.api));
+                  await list.currentState?.reload();
+                }),
+            IconButton(
+                tooltip: 'Group invitations',
+                icon: const Icon(Icons.mail_outline),
+                onPressed: () async {
+                  await go(c, InvitationsPage(api: widget.api));
+                  await list.currentState?.reload();
+                }),
+            const Spacer(),
+            IconButton(
+                tooltip: showSearch ? 'Close group search' : 'Search groups',
+                icon: Icon(showSearch ? Icons.close : Icons.search),
+                onPressed: () => setState(() {
+                      showSearch = !showSearch;
+                      if (!showSearch) search.clear();
+                    })),
+            EchoPrimaryAction(
+                label: 'Create group',
+                showLabel: constraints.maxWidth >= labelWidth + 200,
+                icon: Icons.group_add_outlined,
+                onPressed: () async {
+                  if (await edit(c,
+                      title: 'Create group',
+                      fields: const [Field('name', 'Group name', max: 100)],
+                      description:
+                          'People join only after accepting your invitation.',
+                      save: (data) async {
+                    await widget.api
+                        .request('groups/', method: 'POST', data: data);
+                  })) list.currentState?.reload();
+                }),
+          ]);
+        }),
+      ),
+      if (showSearch)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+          child: EchoCompactSearch(
+              controller: search,
+              label: 'Search loaded groups',
+              onChanged: (_) => setState(() {})),
+        ),
+      Expanded(
+          child: PageList(
+        key: list,
+        api: widget.api,
+        path: 'groups/',
+        cacheOnPhone: true,
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+        itemFilter: query.isEmpty
+            ? null
+            : (group) => '${group['name']}'.toLowerCase().contains(query),
+        empty:
+            query.isEmpty ? 'Bring your people together' : 'No matching groups',
+        hint: query.isEmpty
+            ? 'Create a group or accept an invitation.'
+            : 'Load more groups if available, or change the search.',
+        tile: (group, reload) {
+          final message = obj(group['last_message']);
+          final sender = obj(message['creator']);
+          final preview = messagePreview(message,
+              empty: switch (group['role']) {
+                'owner' => 'Group owner',
+                'admin' => 'Admin',
+                _ => 'Member',
+              });
+          return EchoConversationRow(
+            api: widget.api,
+            person: {...group, 'display_name': group['name']},
+            title: '${group['name']}',
+            preview:
+                sender.isEmpty ? preview : '${personName(sender)}: $preview',
+            timestamp: relativeDateLabel(group['last_message_at']),
+            unread: (group['unread_count'] as num?)?.toInt() ?? 0,
+            muted: group['muted'] == true,
+            onOptions: () => groupOptions(c, group),
+            onOpen: () async {
+              await go(c, groupChat(widget.api, group));
+              reload();
+            },
+          );
+        },
+      )),
+    ]);
+  }
+}
+
+class InvitationsPage extends StatelessWidget {
+  const InvitationsPage({super.key, required this.api});
+  final SankofaApi api;
+  @override
+  Widget build(BuildContext c) => Frame(
+      title: 'Invitations',
+      child: PageList(
+          api: api,
+          path: 'groups/invitations/',
+          empty: 'You’re all caught up',
+          hint: 'Group invitations will appear here.',
+          tile: (i, reload) => Card(
+              child: ListTile(
+                  title: Text('${i['name']}'),
+                  trailing: TextButton(
+                      onPressed: () => attempt(c, () async {
+                            await api.request('groups/${i['group_id']}/accept/',
+                                method: 'POST');
+                            reload();
+                          }),
+                      child: const Text('Accept'))))));
+}
+
+class GroupDetails extends StatefulWidget {
+  const GroupDetails({super.key, required this.api, required this.group});
+  final SankofaApi api;
+  final Json group;
+  @override
+  State<GroupDetails> createState() => _GroupDetailsState();
+}
+
+class _GroupDetailsState extends State<GroupDetails> {
+  late Json group = widget.group;
+  final list = GlobalKey<PageListState>();
+  bool get owner => group['owner'] == widget.api.userId;
+  bool get admin => owner || group['role'] == 'admin';
+  String get path => 'groups/${group['id']}/';
+  bool savingPhoto = false, savingPreferences = false;
+
+  Future<void> updatePreference(String key, bool value) async {
+    if (savingPreferences) return;
+    setState(() => savingPreferences = true);
+    await attempt(context, () async {
+      final changed = obj(await widget.api.request(
+        key == 'muted' ? '${path}preferences/' : path,
+        method: 'PATCH',
+        data: {key: value},
+      ));
+      if (mounted) setState(() => group = {...group, ...changed});
+    });
+    if (mounted) setState(() => savingPreferences = false);
+  }
+
+  Future<void> photo({bool remove = false}) async {
+    if (savingPhoto) return;
+    setState(() => savingPhoto = true);
+    await attempt(context, () async {
+      Json updated;
+      if (remove) {
+        updated =
+            obj(await widget.api.request('${path}avatar/', method: 'DELETE'));
+      } else {
+        final file = await ImagePicker().pickImage(
+            source: ImageSource.gallery,
+            maxWidth: 720,
+            maxHeight: 720,
+            imageQuality: 82);
+        if (file == null || !mounted) return;
+        if (await file.length() > 5 * 1024 * 1024) {
+          throw ApiException('Choose a group photo under 5 MB.');
+        }
+        updated = obj(await widget.api.upload('${path}avatar/',
+            await file.readAsBytes(), 'group-photo', 'application/octet-stream',
+            field: 'avatar'));
+      }
+      if (mounted) setState(() => group = updated);
+    });
+    if (mounted) setState(() => savingPhoto = false);
+  }
+
+  Future<void> manageMember(
+      String action, Json member, VoidCallback reload) async {
+    final memberPath = '${path}members/${member['user_id']}/';
+    if (action == 'remove') {
+      if (!await confirm(context, 'Remove ${personName(member)}?',
+              'They will lose access to the group and its voice messages.',
+              action: 'Remove member', destructive: true) ||
+          !mounted) return;
+      await attempt(context, () async {
+        await widget.api.request(memberPath, method: 'DELETE');
+        reload();
+      });
+    } else {
+      await attempt(context, () async {
+        await widget.api.request(memberPath,
+            method: 'PATCH', data: {'is_admin': action == 'promote'});
+        reload();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext c) => Frame(
+        title: 'Group details',
+        child: PageList(
+          key: list,
+          api: widget.api,
+          path: '${path}members/',
+          header:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Card(
+              color: Theme.of(c).colorScheme.secondaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(EchoSpace.lg),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        PhotoAvatar(
+                            api: widget.api,
+                            person: {...group, 'display_name': group['name']},
+                            size: 56),
+                        const SizedBox(width: EchoSpace.md),
+                        Expanded(
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                              Text('${group['name']}',
+                                  style: Theme.of(c).textTheme.headlineSmall),
+                              Text(owner
+                                  ? 'Group owner'
+                                  : admin
+                                      ? 'Admin'
+                                      : 'Member'),
+                            ])),
+                      ]),
+                      if ('${group['description'] ?? ''}'.isNotEmpty)
+                        Padding(
+                            padding: const EdgeInsets.only(top: EchoSpace.md),
+                            child: Text('${group['description']}')),
+                    ]),
+              ),
+            ),
+            const SizedBox(height: EchoSpace.md),
+            const _GroupSectionTitle('Notifications'),
+            SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(vertical: 2),
+              title: const Text('Mute group notifications'),
+              subtitle:
+                  const Text('Messages remain available in the group chat.'),
+              value: group['muted'] == true,
+              onChanged: savingPreferences
+                  ? null
+                  : (value) => updatePreference('muted', value),
+            ),
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.library_music_outlined),
+              title: const Text('Shared voice messages'),
+              onTap: () => go(
+                  c,
+                  Frame(
+                    title: 'Shared voice messages',
+                    child: PageList(
+                      api: widget.api,
+                      path: '${path}messages/?media=voice',
+                      empty: 'No shared voice messages',
+                      hint: 'Voice messages from this group will appear here.',
+                      tile: (message, _) => ListTile(
+                        leading: const Icon(Icons.play_circle_outline),
+                        title: Text(personName(obj(message['creator']))),
+                        subtitle:
+                            Text(relativeDateLabel(message['created_at'])),
+                        onTap: message['attachment'] is Map
+                            ? () => go(
+                                c,
+                                AttachmentPage(
+                                    api: widget.api,
+                                    attachment: obj(message['attachment'])))
+                            : null,
+                      ),
+                    ),
+                  )),
+            ),
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.alarm_outlined),
+              title: const Text('Set group reminder'),
+              onTap: () => remindAbout(c, widget.api, 'group', group['id']),
+            ),
+            if (admin) ...[
+              const _GroupSectionTitle('Group permissions'),
+              SwitchListTile(
+                contentPadding: const EdgeInsets.symmetric(vertical: 2),
+                title: const Text('Only admins can send messages'),
+                subtitle: const Text(
+                    'Members can still read messages in this group.'),
+                value: group['admins_only_posting'] == true,
+                onChanged: savingPreferences
+                    ? null
+                    : (value) => updatePreference('admins_only_posting', value),
+              ),
+              Wrap(spacing: 8, children: [
+                TextButton.icon(
+                  onPressed: savingPhoto ? null : photo,
+                  icon: const Icon(Icons.add_a_photo_outlined),
+                  label: const Text('Change group photo'),
+                ),
+                if (group['avatar_url'] != null)
+                  TextButton(
+                    onPressed: savingPhoto ? null : () => photo(remove: true),
+                    child: const Text('Remove photo'),
+                  ),
+              ]),
+              TextButton.icon(
+                onPressed: () => go(
+                    c,
+                    PeoplePage(
+                        api: widget.api,
+                        select: (p) async {
+                          await widget.api.request('${path}invite/',
+                              method: 'POST', data: {'user_id': p['user_id']});
+                          list.currentState?.reload();
+                        })),
+                icon: const Icon(Icons.person_add_alt),
+                label: const Text('Invite a person'),
+              ),
+              TextButton.icon(
+                onPressed: () => go(
+                    c,
+                    GroupLinkPage(
+                        api: widget.api, groupId: group['id'] as String)),
+                icon: const Icon(Icons.link),
+                label: const Text('Manage invitation link'),
+              ),
+              TextButton(
+                onPressed: () =>
+                    edit(c, title: 'Edit group information', fields: [
+                  Field('name', 'Group name',
+                      max: 100, initial: group['name'] as String),
+                  Field('description', 'Description',
+                      max: 500,
+                      lines: 3,
+                      required: false,
+                      initial: '${group['description'] ?? ''}'),
+                ], save: (data) async {
+                  final changed = obj(await widget.api
+                      .request(path, method: 'PATCH', data: data));
+                  if (mounted) setState(() => group = changed);
+                }),
+                child: const Text('Edit group information'),
+              ),
+            ],
+            TextButton(
+              style: TextButton.styleFrom(
+                  foregroundColor: Theme.of(c).colorScheme.error),
+              onPressed: () async {
+                if (!await confirm(
+                        c,
+                        owner ? 'Delete group?' : 'Leave group?',
+                        owner
+                            ? 'The group and its messages will be removed.'
+                            : 'You will need an invitation to rejoin.',
+                        action: owner ? 'Delete group' : 'Leave group',
+                        destructive: true) ||
+                    !c.mounted) return;
+                await attempt(c, () async {
+                  await widget.api.request(owner ? path : '${path}leave/',
+                      method: owner ? 'DELETE' : 'POST');
+                  await widget.api
+                      .removeLocalList('${path}messages/?chronological=true');
+                  if (c.mounted) Navigator.pop(c);
+                });
+              },
+              child: Text(owner ? 'Delete group' : 'Leave group'),
+            ),
+            const _GroupSectionTitle('Members and administrators'),
+          ]),
+          tile: (m, reload) {
+            final role = m['role'];
+            final other = m['user_id'] != widget.api.userId && role != 'owner';
+            final changeRole = admin &&
+                other &&
+                m['accepted'] == true &&
+                (owner || role != 'admin');
+            final remove = admin && other && (owner || role != 'admin');
+            return ListTile(
+              leading: PhotoAvatar(api: widget.api, person: m),
+              title: Text(personName(m)),
+              subtitle: Text(m['accepted'] != true
+                  ? 'Invited'
+                  : switch (role) {
+                      'owner' => 'Owner',
+                      'admin' => 'Admin',
+                      _ => 'Member',
+                    }),
+              trailing: changeRole || remove
+                  ? PopupMenuButton<String>(
+                      tooltip: 'Manage ${personName(m)}',
+                      onSelected: (action) => manageMember(action, m, reload),
+                      itemBuilder: (_) => [
+                        if (changeRole)
+                          PopupMenuItem(
+                            value: role == 'admin' ? 'demote' : 'promote',
+                            child: Text(role == 'admin'
+                                ? 'Remove admin role'
+                                : 'Make admin'),
+                          ),
+                        if (remove)
+                          const PopupMenuItem(
+                              value: 'remove', child: Text('Remove member')),
+                      ],
+                    )
+                  : null,
+            );
+          },
+        ),
+      );
+}
+
+class _GroupSectionTitle extends StatelessWidget {
+  const _GroupSectionTitle(this.title);
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: EchoSpace.md, bottom: EchoSpace.xs),
+        child: Semantics(
+            header: true,
+            child: Text(title, style: Theme.of(context).textTheme.titleSmall)),
+      );
+}
+
+class GroupLinkPage extends StatefulWidget {
+  const GroupLinkPage({super.key, required this.api, required this.groupId});
+  final SankofaApi api;
+  final String groupId;
+
+  @override
+  State<GroupLinkPage> createState() => _GroupLinkState();
+}
+
+class _GroupLinkState extends State<GroupLinkPage> {
+  Json? invitation;
+  String? error;
+  bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    load('GET');
+  }
+
+  Future<void> load(String method) async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final data = obj(await widget.api
+          .request('groups/${widget.groupId}/invite-link/', method: method));
+      if (mounted) setState(() => invitation = data);
+    } catch (e) {
+      if (mounted) setState(() => error = '$e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final token = invitation?['token'] as String?;
+    final url = token == null ? null : groupInviteUrl(widget.api, token);
+    return Frame(
+      title: 'Invitation link',
+      child: ListView(padding: const EdgeInsets.all(24), children: [
+        const Note(
+            'Anyone with the link can join after confirming in the app. Share it with people you trust. Links expire after seven days.'),
+        if (busy) const LinearProgressIndicator(),
+        if (error != null) ...[
+          Text(error!),
+          TextButton(
+              onPressed: busy ? null : () => load('GET'),
+              child: const Text('Try again')),
+        ],
+        if (url != null) ...[
+          SelectableText(url),
+          Text('Expires ${dateLabel(invitation?['expires_at'])}'),
+          Wrap(spacing: 8, children: [
+            TextButton.icon(
+                icon: const Icon(Icons.copy),
+                label: const Text('Copy link'),
+                onPressed: busy
+                    ? null
+                    : () async {
+                        await Clipboard.setData(ClipboardData(text: url));
+                        if (context.mounted) notice(context, 'Link copied.');
+                      }),
+            TextButton.icon(
+                icon: const Icon(Icons.share_outlined),
+                label: const Text('Share link'),
+                onPressed: busy
+                    ? null
+                    : () => attempt(context, () async {
+                          final box = context.findRenderObject() as RenderBox?;
+                          await Share.share(url,
+                              sharePositionOrigin: box == null
+                                  ? null
+                                  : box.localToGlobal(Offset.zero) & box.size);
+                        })),
+          ]),
+          OutlinedButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      if (await confirm(context, 'Revoke the link?',
+                              'People will need a new link to join. Current members can still access the group.') &&
+                          mounted) {
+                        await load('DELETE');
+                      }
+                    },
+              child: const Text('Revoke link')),
+        ] else if (invitation != null)
+          FilledButton(
+              onPressed: busy ? null : () => load('POST'),
+              child: const Text('Create link')),
+      ]),
+    );
+  }
+}

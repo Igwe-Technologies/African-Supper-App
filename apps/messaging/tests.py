@@ -9,6 +9,7 @@ send_message, mark_read) via channels.testing.WebsocketCommunicator.
 
 import io
 
+from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -271,6 +272,64 @@ class MessageEndpointTests(MessagingTestCase):
         self.assertEqual(response.data["marked_read"], [sent["id"]])
         self.assertTrue(MessageStatus.objects.get(message_id=sent["id"]).read_at is not None)
 
+    def test_read_receipts_affect_only_selected_incoming_messages(self):
+        older = self._send("older").data
+        seen = self._send("shown on screen").data
+        self.client.force_authenticate(self.u2)
+        own = self._send("outgoing").data
+        url = reverse("messaging:mark-read", args=[self.conv.id])
+        ids = [seen["id"], own["id"]]
+
+        first = self.client.post(url, {"message_ids": ids}, format="json")
+        repeat = self.client.post(url, {"message_ids": ids}, format="json")
+        self.assertEqual(first.data["marked_read"], [seen["id"]])
+        self.assertEqual(repeat.data["marked_read"], [])
+        self.assertIsNone(MessageStatus.objects.get(message_id=older["id"]).read_at)
+        self.assertIsNone(MessageStatus.objects.get(message_id=own["id"]).read_at)
+
+    def test_clear_chat_hides_history_only_for_the_user_who_cleared_it(self):
+        older = self._send("older private text").data
+        conversation = reverse("messaging:conversation-detail", args=[self.conv.id])
+        conversations = reverse("messaging:conversation-list-create")
+        messages = reverse("messaging:message-list-create", args=[self.conv.id])
+        self.client.force_authenticate(self.u2)
+
+        self.assertEqual(self.client.delete(conversation).status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(self.client.get(conversations).data, [])
+        self.assertEqual(self.client.get(messages).data["results"], [])
+        self.assertEqual(
+            self.client.patch(
+                reverse("messaging:message-detail", args=[older["id"]]), {"body": "Hidden message"}
+            ).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        self.assertEqual(
+            self.client.post(reverse("messaging:mark-read", args=[self.conv.id])).data["marked_read"], []
+        )
+
+        self.client.force_authenticate(self.u1)
+        self.assertEqual(self.client.get(messages).data["results"][0]["id"], older["id"])
+        new = self._send("new message", reply_to=older["id"]).data
+        self.client.force_authenticate(self.u2)
+        self.assertEqual(self.client.get(conversations).data[0]["id"], str(self.conv.id))
+        results = self.client.get(messages).data["results"]
+        self.assertEqual([message["id"] for message in results], [new["id"]])
+        self.assertEqual(results[0]["reply_to"], {"id": older["id"], "deleted": True})
+
+    def test_chat_avatar_follows_profile_photo_visibility(self):
+        profile = self.u2.profile
+        profile.avatar = "avatars/example.png"
+        profile.profile_visibility = PrivacyLevel.NOBODY
+        profile.save(update_fields=["avatar", "profile_visibility"])
+        url = reverse("messaging:conversation-detail", args=[self.conv.id])
+
+        self.assertIsNone(self.client.get(url).data["other_participant"]["avatar_url"])
+        profile.profile_visibility = PrivacyLevel.EVERYONE
+        profile.save(update_fields=["profile_visibility"])
+        self.assertIn(
+            f"/profiles/{self.u2.id}/avatar/", self.client.get(url).data["other_participant"]["avatar_url"]
+        )
+
 
 # ---------------------------------------------------------------------------
 # Attachments
@@ -295,6 +354,55 @@ class AttachmentEndpointTests(MessagingTestCase):
         self.assertIsNotNone(response.data["attachment"]["thumbnail_url"])
         self.assertEqual(response.data["attachment"]["width"], 10)
         self.assertEqual(response.data["attachment"]["height"], 10)
+
+    def test_resume_headers_are_available_only_to_authorized_participants(self):
+        image = SimpleUploadedFile("photo.png", _png_bytes().read(), content_type="image/png")
+        message = self.client.post(
+            reverse("messaging:message-attachment-upload", args=[self.conv.id]),
+            {"message_type": "image", "file": image},
+            format="multipart",
+        ).data
+        url = message["attachment"]["file_url"]
+        self.client.force_authenticate(self.u2)
+        metadata = self.client.head(url)
+        self.assertEqual(metadata.status_code, 200)
+        self.assertEqual(metadata["Accept-Ranges"], "bytes")
+        self.assertEqual(int(metadata["Content-Length"]), message["attachment"]["file_size"])
+
+        response = self.client.get(url, headers={"Range": "bytes=0-3", "If-Range": metadata["ETag"]})
+        self.assertEqual(response.status_code, 206)
+        self.assertEqual(response["Content-Length"], "4")
+        self.assertTrue(response["Content-Range"].startswith("bytes 0-3/"))
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+
+        async def downloaded_part():
+            return b"".join([chunk async for chunk in response.streaming_content])
+
+        self.assertEqual(len(async_to_sync(downloaded_part)()), 4)
+        invalid = self.client.get(url, headers={"Range": "bytes=999999999-"})
+        self.assertEqual(invalid.status_code, 416)
+        self.client.force_authenticate(_make_user("+23276300039"))
+        self.assertGreaterEqual(self.client.head(url).status_code, 400)
+        self.assertGreaterEqual(self.client.get(url, headers={"Range": "bytes=0-3"}).status_code, 400)
+
+    def test_blocked_chat_cannot_download_old_photo_or_thumbnail(self):
+        image = SimpleUploadedFile("photo.png", _png_bytes().read(), content_type="image/png")
+        message = self.client.post(
+            reverse("messaging:message-attachment-upload", args=[self.conv.id]),
+            {"message_type": "image", "file": image},
+            format="multipart",
+        ).data
+        url = message["attachment"]["file_url"]
+        thumbnail = message["attachment"]["thumbnail_url"]
+        self.client.force_authenticate(self.u2)
+        before = self.client.get(url)
+        self.assertEqual(before.status_code, 200)
+        self.assertTrue(b"".join(before.streaming_content))
+        from apps.profiles.models import BlockedUser
+
+        BlockedUser.objects.create(blocker=self.u1, blocked=self.u2)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.get(thumbnail).status_code, 404)
 
     def test_upload_rejects_disallowed_content_type(self):
         bad_file = SimpleUploadedFile(
@@ -493,3 +601,57 @@ class MessagingConsumerTests(TransactionTestCase):
         from channels.db import database_sync_to_async
 
         return await database_sync_to_async(Message.objects.count)()
+
+
+class PrivateMediaFlowTests(MessagingTestCase):
+    def setUp(self):
+        super().setUp()
+        self.sender = _make_user("+23276300901")
+        self.recipient = _make_user("+23276300902")
+        self.outsider = _make_user("+23276300903")
+        self.conv = Conversation.get_or_create_direct(self.sender.id, self.recipient.id)
+        self.client.force_authenticate(self.sender)
+
+    def upload(self, kind, content, mime):
+        return self.client.post(
+            reverse("messaging:message-attachment-upload", args=[self.conv.id]),
+            {"message_type": kind, "file": SimpleUploadedFile("upload", content, content_type=mime)},
+            format="multipart",
+        )
+
+    def test_photo_access_and_deletion(self):
+        response = self.upload("image", _png_bytes().getvalue(), "image/png")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["attachment"]["content_type"], "image/jpeg")
+        url = response.data["attachment"]["file_url"]
+        self.client.force_authenticate(self.recipient)
+        downloaded = self.client.get(url)
+        self.assertEqual(downloaded.status_code, 200)
+        self.assertEqual(downloaded["Cache-Control"], "private, no-store")
+        content = b"".join(downloaded.streaming_content)
+        with Image.open(io.BytesIO(content)) as photo:
+            self.assertEqual(photo.format, "JPEG")
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(url).status_code, 401)
+        message = Message.objects.get(pk=response.data["id"])
+        message.is_deleted = True
+        message.save(update_fields=["is_deleted"])
+        self.client.force_authenticate(self.recipient)
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_recorded_voice_roundtrip(self):
+        from apps.core.test_media import wave_bytes
+
+        voice = wave_bytes(2)
+        response = self.upload("voice_note", voice, "audio/wav")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["attachment"]["duration_seconds"], 2)
+        self.client.force_authenticate(self.recipient)
+        downloaded = self.client.get(response.data["attachment"]["file_url"])
+        self.assertEqual(b"".join(downloaded.streaming_content), voice)
+
+    def test_forged_voice_rejected(self):
+        self.assertEqual(self.upload("voice_note", b"not audio", "audio/wav").status_code, 400)
+        self.assertFalse(Message.objects.filter(conversation=self.conv).exists())

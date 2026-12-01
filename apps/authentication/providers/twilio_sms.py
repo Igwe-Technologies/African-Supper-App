@@ -18,6 +18,8 @@ import logging
 
 from django.conf import settings
 
+from apps.core.branding import NAME
+
 from . import BaseOTPProvider, OTPDeliveryError
 
 logger = logging.getLogger("apps.authentication.otp")
@@ -32,7 +34,7 @@ class TwilioSMSProvider(BaseOTPProvider):
         )
 
     def send_sms(self, phone_number: str, code: str) -> None:
-        message_body = f"Your Sankofa Connect verification code is {code}."
+        message_body = f"Your {NAME} verification code is {code}."
 
         if not self._credentials_configured():
             if not settings.DEBUG:

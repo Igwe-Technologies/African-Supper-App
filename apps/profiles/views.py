@@ -6,18 +6,23 @@ the privacy-enforcement approach (row-level checks here, not just
 """
 
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
+from apps.authentication.identity import PhoneField
 from apps.authentication.permissions import IsAccountActive
+from apps.core.access import blocked_ids
 
 from .models import BlockedUser, Profile
+from .permissions import can_message, can_view_profile
 from .serializers import (
     BlockedUserSerializer,
     BlockUserRequestSerializer,
@@ -65,7 +70,13 @@ class MeProfileView(APIView):
         profile = _get_or_create_profile(request.user)
         serializer = MyProfileUpdateSerializer(profile, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
-        serializer.save()
+        try:
+            with transaction.atomic():
+                serializer.save()
+        except IntegrityError:
+            if "username" not in serializer.validated_data:
+                raise
+            return Response({"username": ["This username is already taken."]}, status=400)
         out = MyProfileSerializer(profile, context={"request": request})
         return Response(out.data)
 
@@ -142,19 +153,15 @@ class AvatarView(APIView):
             )
 
         try:
-            from PIL import Image
+            from apps.core.media_validation import clean_photo
 
-            with Image.open(file_obj) as image:
-                if image.format not in {"JPEG", "PNG", "WEBP"} or image.width * image.height > 20_000_000:
-                    raise ValueError()
-                image.verify()
-            file_obj.seek(0)
+            file_obj = clean_photo(file_obj, max_dimension=800)
         except Exception:
             return Response({"detail": "Invalid image."}, status=400)
         if profile.avatar:
             profile.avatar.delete(save=False)
         profile.avatar = file_obj
-        profile.save(update_fields=["avatar"])
+        profile.save(update_fields=["avatar", "updated_at"])
         out = MyProfileSerializer(profile, context={"request": request})
         return Response(out.data)
 
@@ -163,7 +170,7 @@ class AvatarView(APIView):
         if profile.avatar:
             profile.avatar.delete(save=False)
             profile.avatar = None
-            profile.save(update_fields=["avatar"])
+            profile.save(update_fields=["avatar", "updated_at"])
         out = MyProfileSerializer(profile, context={"request": request})
         return Response(out.data)
 
@@ -202,7 +209,17 @@ class PublicProfileByIdView(APIView):
     def get(self, request, user_id):
         profile = get_object_or_404(Profile, user_id=user_id)
         serializer = PublicProfileSerializer(profile, context={"request": request})
-        return Response(serializer.data)
+        data = dict(serializer.data)
+        if can_view_profile(request.user.id, profile):
+            from apps.social.models import Follow
+            from apps.social.visibility import visible_posts
+
+            data["counts"] = {
+                "echoes": visible_posts(request.user).filter(author_id=user_id).count(),
+                "followers": Follow.objects.filter(author_id=user_id, follower__is_active=True).count(),
+                "following": Follow.objects.filter(follower_id=user_id, author__is_active=True).count(),
+            }
+        return Response(data, headers={"Cache-Control": "private, no-store"})
 
 
 class PublicProfileByUsernameView(APIView):
@@ -246,22 +263,68 @@ class SearchView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        normalized = query.lower()
-        blocked_ids = set(
-            BlockedUser.objects.filter(blocker_id=request.user.id).values_list("blocked_id", flat=True)
-        ) | set(BlockedUser.objects.filter(blocked_id=request.user.id).values_list("blocker_id", flat=True))
+        if query.startswith(("+", "00")):
+            phone = PhoneField(max_length=32).run_validation(query)
+            matches = phone_matches(request, {phone})
+            return Response(
+                {"results": matches, "count": len(matches)}, headers={"Cache-Control": "no-store"}
+            )
 
+        normalized = query.lower().lstrip("@")
+        if len(normalized) < 2:
+            return Response({"detail": "Enter at least two username characters."}, status=400)
         qs = (
             Profile.objects.filter(
-                Q(username__istartswith=normalized) | Q(display_name__icontains=normalized)
+                Q(username__istartswith=normalized) | Q(display_name__icontains=normalized),
+                user__is_active=True,
             )
             .exclude(user_id=request.user.id)
-            .exclude(user_id__in=blocked_ids)
+            .exclude(user_id__in=blocked_ids(request.user))
             .select_related("user")
             .order_by("username")[: self.MAX_RESULTS]
         )
         serializer = SearchResultSerializer(qs, many=True, context={"request": request})
         return Response({"results": serializer.data, "count": len(serializer.data)})
+
+
+def phone_matches(request, numbers):
+    profiles = (
+        Profile.objects.filter(
+            user__phone_number__in=numbers,
+            user__is_active=True,
+            discoverable_by_phone=True,
+        )
+        .exclude(user_id=request.user.id)
+        .exclude(user_id__in=blocked_ids(request.user))
+        .select_related("user")
+        .order_by("username")
+    )
+    matches = []
+    for profile in profiles:
+        if can_message(request.user.id, profile):
+            match = SearchResultSerializer(profile, context={"request": request}).data
+            if not can_view_profile(request.user.id, profile):
+                match["avatar_url"] = None
+            matches.append(match)
+    return matches
+
+
+class AddressBookThrottle(UserRateThrottle):
+    scope = "address_book_match"
+    rate = "15/hour"
+
+
+class AddressBookMatchesView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountActive]
+    throttle_classes = [AddressBookThrottle]
+
+    def post(self, request):
+        # Exact comparison only. Names and other fields from the address book are never needed.
+        numbers = serializers.ListField(child=PhoneField(max_length=20), max_length=150).run_validation(
+            request.data.get("phone_numbers")
+        )
+        matches = phone_matches(request, set(numbers))
+        return Response({"results": matches}, headers={"Cache-Control": "no-store"})
 
 
 class BlockedUserListView(APIView):
@@ -324,6 +387,7 @@ class PrivacySettingsView(APIView):
 
     FIELDS = [
         "discoverable_by_phone",
+        "allow_followers",
         "profile_visibility",
         "status_visibility",
         "message_permission",

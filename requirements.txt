@@ -15,3 +15,8 @@ daphne==4.1.2
 
 # Sprint 4: real OTP delivery (SMS via Twilio)
 twilio==9.11.0
+
+# Durable private user uploads (Neon S3-compatible storage)
+boto3==1.40.70
+
+imageio-ffmpeg==0.6.0

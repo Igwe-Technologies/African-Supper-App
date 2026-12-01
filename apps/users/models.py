@@ -27,14 +27,14 @@ class UserManager(BaseUserManager):
     use_in_migrations = True
 
     def _create_user(self, phone_number, password=None, **extra_fields):
-        if not phone_number:
-            raise ValueError("Users must have a phone number")
-        user = self.model(phone_number=phone_number, **extra_fields)
+        if not phone_number and not extra_fields.get("email"):
+            raise ValueError("Users must have a phone number or email")
+        user = self.model(phone_number=phone_number or None, **extra_fields)
         user.set_password(password)
         user.save(using=self._db)
         return user
 
-    def create_user(self, phone_number, password=None, **extra_fields):
+    def create_user(self, phone_number=None, password=None, **extra_fields):
         extra_fields.setdefault("is_staff", False)
         extra_fields.setdefault("is_superuser", False)
         return self._create_user(phone_number, password, **extra_fields)
@@ -61,7 +61,7 @@ class User(AbstractBaseUser, PermissionsMixin, TimeStampedModel):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
 
     # E.164 format expected, e.g. +23276000000
-    phone_number = models.CharField(max_length=20, unique=True)
+    phone_number = models.CharField(max_length=20, unique=True, null=True, blank=True)
     email = models.EmailField(blank=True, null=True, unique=True)
 
     country = models.ForeignKey(
@@ -95,4 +95,4 @@ class User(AbstractBaseUser, PermissionsMixin, TimeStampedModel):
         ordering = ["-created_at"]
 
     def __str__(self):
-        return self.phone_number
+        return self.phone_number or self.email or str(self.pk)

@@ -95,10 +95,13 @@ def _issue_otp_locked(*, purpose: str, phone_number: str = "", email: str = "", 
 
 
 def verify_otp(*, purpose: str, code: str, phone_number: str = "", email: str = "", user=None) -> OTPCode:
-    """Validate a submitted OTP code. Raises OTPVerificationError with a
-    user-facing message on any failure (not found/expired/wrong code/too
-    many attempts) per US-2.2's acceptance criteria.
-    """
+    """Validate an enabled OTP channel without bypassing target validation."""
+    if not phone_number and not email:
+        raise OTPVerificationError("No verification destination is available.")
+    if phone_number and not settings.PHONE_OTP_ENABLED:
+        raise OTPVerificationError("Phone verification is disabled.")
+    if email and not settings.EMAIL_OTP_ENABLED:
+        raise OTPVerificationError("Email verification is disabled.")
     qs = OTPCode.objects.filter(purpose=purpose, is_used=False)
     if user is not None:
         qs = qs.filter(user=user)
@@ -172,6 +175,12 @@ def issue_otp(*, purpose: str, phone_number: str = "", email: str = "", user=Non
 
     from .models import OTPGate
 
+    if phone_number and not settings.PHONE_OTP_ENABLED:
+        raise OTPRequestError("Phone verification is not enabled yet. Use email and password.")
+    if email and not settings.EMAIL_OTP_ENABLED:
+        raise OTPRequestError("Email codes are not enabled yet. Use your password.")
+    if not phone_number and not email:
+        raise OTPRequestError("No verification destination is available.")
     key = salted_hmac("otp-issuance", purpose + ":" + (phone_number or email)).hexdigest()
     gate, _ = OTPGate.objects.get_or_create(key=key)
     OTPGate.objects.select_for_update().get(pk=gate.pk)

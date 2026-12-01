@@ -1,0 +1,46 @@
+# Free test deployment only. DATABASE_URL comes from Neon. No paid resources.
+envVarGroups:
+- name: sankofa-launch
+  envVars:
+  - key: DJANGO_SETTINGS_MODULE
+    value: config.settings.render_free
+  - key: SANKOFA_SECRET_SEED
+    generateValue: true
+  - key: PHONE_OTP_ENABLED
+    value: 'False'
+  - key: EMAIL_OTP_ENABLED
+    value: 'False'
+  - key: REMINDER_PUSH_ENABLED
+    value: 'False'
+  - key: WALLET_TRANSFERS_ENABLED
+    value: 'False'
+  - key: TRUST_PROXY_SSL_HEADER
+    value: 'True'
+services:
+- type: web
+  name: sankofa-connect-api
+  runtime: python
+  repo: https://github.com/VNACI/African-Supper-App
+  branch: feat/connected-frontend
+  region: frankfurt
+  plan: free
+  autoDeployTrigger: 'off'
+  buildCommand: pip install -r requirements-render.txt && python manage.py collectstatic
+    --noinput
+  startCommand: bash tools/render-start-free.sh
+  healthCheckPath: /api/v1/health/
+  envVars:
+  - fromGroup: sankofa-launch
+  - key: DATABASE_URL
+    sync: false
+  - key: REDIS_URL
+    fromService:
+      name: sankofa-connect-cache
+      type: keyvalue
+      property: connectionString
+- type: keyvalue
+  name: sankofa-connect-cache
+  region: frankfurt
+  plan: free
+  maxmemoryPolicy: noeviction
+  ipAllowList: []

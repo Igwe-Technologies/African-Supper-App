@@ -1,6 +1,8 @@
-# Sankofa Connect
+# Echo
 
-Privacy-first Django backend and an early Flutter Android/iOS integration client.
+**Connecting Beyond Our Imaginary Boundaries.**
+
+Flutter client and privacy-focused Django API with PostgreSQL.
 
 ## Development
 
@@ -36,7 +38,7 @@ The backend workflow runs checks against PostgreSQL. The Flutter client has sepa
 - Phone/email authentication, OTP delivery adapters, session-bound JWTs, immediate device revocation and password-reset revocation.
 - Profiles, opt-in phone matching, contacts, privacy controls, blocking and authenticated media downloads.
 - Direct text/media messages, reactions, history/search, forwarding and live Channels delivery; per-recipient serialization.
-- Private-by-default posts, contacts/public audiences, likes, comments and expiring text stories.
+- Private-by-default Echoes, mixed-media publishing, ReEchoes, audience-controlled exports, picture galleries, and expiring statuses.
 - Private groups, invitations requiring acceptance, removal/leave and paginated text history.
 - Draft business profiles/listings, published catalogues and idempotent stock-reserving orders with restricted transitions.
 - In-app reminders/inboxes, reports, permission-gated moderation and aggregate admin metrics.
@@ -49,3 +51,17 @@ The backend workflow runs checks against PostgreSQL. The Flutter client has sepa
 The confirmed product roadmap, including Afri Remind, Family Center and the **70/20/10** creator allocation, is preserved in [Product Master Plan](docs/product-master-plan.md). Gift sending remains unavailable until this split and its settlement rules are implemented.
 
 Read [deployment](docs/deployment.md), [security](docs/security.md), [API overview](docs/api.md), and [remaining work](docs/remaining-work.md) before use. No claim of end-to-end encryption, audited financial compliance, or production readiness is made.
+
+## Connected frontend
+
+See [mobile/README.md](mobile/README.md) for the Flutter client and [frontend coverage](docs/frontend-coverage.md) for supported screens and integration boundaries. Set `API_BASE_URL` when building for your server.
+
+See [Echo deployment and acceptance checks](docs/echo-release.md) for rollout and upgrade verification.
+
+### Echo redesigned client
+
+The [Echo redesign and release verification guide](docs/echo-redesign.md) maps the existing screens, new design system, navigation, local preferences, API compatibility, and before/after verification. It includes test and build steps and the remaining physical-device checks.
+
+The [compact interface and release guide](docs/echo-compact-release.md) covers the follow-up across Community, Chats, Groups and You, with responsive checks and the Android publication process.
+
+The [balanced interface and offline media guide](docs/echo-balanced-offline.md) describes spacing, local drafts, encrypted downloads, and the signed Android upgrade checks.

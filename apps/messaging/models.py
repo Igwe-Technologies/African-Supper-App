@@ -146,12 +146,19 @@ class Message(TimeStampedModel):
         related_name="forwards",
     )
 
+    client_id = models.UUIDField(null=True, blank=True, editable=False)
+    forwarded_from_group = models.BooleanField(default=False)
     edited_at = models.DateTimeField(null=True, blank=True)
     is_deleted = models.BooleanField(default=False)
     deleted_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["conversation", "sender", "client_id"], name="unique_direct_client_message"
+            )
+        ]
         indexes = [
             models.Index(fields=["conversation", "created_at"]),
             models.Index(fields=["sender"]),
@@ -265,4 +272,17 @@ class MessageReaction(TimeStampedModel):
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["message", "user"], name="unique_reaction_per_user_per_message"),
+        ]
+
+
+class ConversationClear(TimeStampedModel):
+    """Personal history cutoff. New messages can make the chat visible again."""
+
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="clearances")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    cleared_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["conversation", "user"], name="unique_conversation_clear")
         ]

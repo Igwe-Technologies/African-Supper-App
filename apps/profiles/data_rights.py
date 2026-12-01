@@ -28,6 +28,7 @@ class ExportDataView(APIView):
         # Explicit allowlist; never include hashes, OTPs, tokens or other users' address books.
         from apps.contacts.models import Contact
         from apps.messaging.models import Message
+        from apps.notifications.models import BirthdayPreference
         from apps.social.models import Post
 
         resources = {
@@ -35,6 +36,10 @@ class ExportDataView(APIView):
             "sent_messages": (
                 Message.objects.filter(sender=request.user, is_deleted=False),
                 ["id", "conversation_id", "body", "created_at"],
+            ),
+            "birthday": (
+                BirthdayPreference.objects.filter(user=request.user),
+                ["month", "day", "remind_me", "share_in_groups"],
             ),
             "contacts": (
                 Contact.objects.filter(owner=request.user),
@@ -69,16 +74,21 @@ class DeleteAccountView(APIView):
     throttle_classes = [OTPVerifyThrottle]
 
     def post(self, request):
-        code = serializers.CharField(max_length=10).run_validation(request.data.get("code"))
-        try:
-            verify_otp(
-                purpose=OTPPurpose.ACCOUNT_DELETION,
-                phone_number=request.user.phone_number,
-                code=code,
-                user=request.user,
-            )
-        except OTPVerificationError:
-            raise ValidationError("Invalid or expired verification code.")
+        if "password" in request.data:
+            password = serializers.CharField(max_length=128).run_validation(request.data.get("password"))
+            if not request.user.check_password(password):
+                raise ValidationError("Incorrect password.")
+        else:
+            code = serializers.CharField(max_length=10).run_validation(request.data.get("code"))
+            try:
+                verify_otp(
+                    purpose=OTPPurpose.ACCOUNT_DELETION,
+                    phone_number=request.user.phone_number,
+                    code=code,
+                    user=request.user,
+                )
+            except OTPVerificationError:
+                raise ValidationError("Invalid or expired verification code.")
         with transaction.atomic():
             user = get_user_model().objects.select_for_update().get(pk=request.user.pk)
             DeletionRequest.objects.get_or_create(user=user)

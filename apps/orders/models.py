@@ -27,3 +27,13 @@ class Order(BaseModel):
         constraints = [
             models.UniqueConstraint(fields=["buyer", "idempotency_key"], name="unique_order_request")
         ]
+
+
+class SellerRating(BaseModel):
+    order = models.OneToOneField(Order, on_delete=models.CASCADE, related_name="rating")
+    stars = models.PositiveSmallIntegerField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(stars__range=(1, 5)), name="seller_rating_range")
+        ]

@@ -6,6 +6,7 @@ validation via DRF serializers on every endpoint").
 """
 
 import re
+from string import punctuation
 
 from django.contrib.auth.password_validation import validate_password as django_validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -33,3 +34,23 @@ def validate_strong_password(value: str) -> str:
     except DjangoValidationError as exc:
         raise serializers.ValidationError(list(exc.messages)) from exc
     return value
+
+
+class PasswordCompositionValidator:
+    """Composition checks mirrored by the client’s live password checklist."""
+
+    def validate(self, password, user=None):
+        missing = []
+        if not re.search(r"[A-Z]", password):
+            missing.append("Add an uppercase letter (A–Z).")
+        if not re.search(r"[a-z]", password):
+            missing.append("Add a lowercase letter (a–z).")
+        if not re.search(r"[0-9]", password):
+            missing.append("Add a number (0–9).")
+        if not any(character in punctuation for character in password):
+            missing.append("Add a symbol such as !, @, # or ?.")
+        if missing:
+            raise DjangoValidationError(missing, code="password_composition")
+
+    def get_help_text(self):
+        return "Use an uppercase letter, a lowercase letter, a number, and a symbol."

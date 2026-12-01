@@ -35,6 +35,7 @@ from .serializers import (
     RegistrationVerifySerializer,
     TokenRefreshRequestSerializer,
     UserPublicSerializer,
+    session_user_data,
 )
 from .services import (
     OTPRequestError,
@@ -43,6 +44,7 @@ from .services import (
     issue_tokens_for_device,
     verify_otp,
 )
+from .signup import allow_signup_retry, replay_signup
 from .throttling import (
     LoginThrottle,
     OTPRequestIPThrottle,
@@ -57,7 +59,7 @@ User = get_user_model()
 
 def _auth_success_payload(user, access, refresh):
     return {
-        "user": UserPublicSerializer(user).data,
+        "user": session_user_data(user),
         "access": access,
         "refresh": refresh,
     }
@@ -244,7 +246,12 @@ class PasswordLoginView(APIView):
     throttle_classes = [LoginThrottle]
 
     def post(self, request):
-        serializer = PasswordLoginSerializer(data=request.data)
+        from .identity import normalize_phone
+
+        payload = request.data.copy()
+        if isinstance(payload.get("phone_number"), str):
+            payload["phone_number"] = normalize_phone(payload["phone_number"])
+        serializer = PasswordLoginSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         phone_number = data["phone_number"]
@@ -367,7 +374,7 @@ class EmailPasswordLoginView(APIView):
         data = serializer.validated_data
         email = data["email"]
 
-        user = User.objects.filter(email=email).first()
+        user = User.objects.filter(email__iexact=email).first()
         # Constant-shape error whether the account doesn't exist or the
         # password is wrong - avoids leaking which case occurred.
         generic_error = Response(
@@ -483,36 +490,21 @@ class TokenRefreshView(APIView):
         serializer = TokenRefreshRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        try:
-            old_refresh = RefreshToken(serializer.validated_data["refresh"])
-        except TokenError as exc:
-            return Response(
-                {"detail": str(exc), "code": "token_invalid"}, status=status.HTTP_401_UNAUTHORIZED
-            )
+        from .refresh import rotate_session
 
-        with transaction.atomic():
-            device = (
-                Device.objects.select_for_update()
-                .filter(
-                    pk=old_refresh.get("session_id"),
-                    refresh_token_jti=str(old_refresh["jti"]),
-                    session_key=old_refresh.get("session_key", ""),
-                    user_id=old_refresh["user_id"],
-                    user__is_active=True,
-                    is_revoked=False,
+        try:
+            return Response(
+                rotate_session(
+                    serializer.validated_data["refresh"],
+                    str(serializer.validated_data.get("request_id", "")),
+                    include_user=serializer.validated_data["include_user"],
                 )
-                .exclude(session_key="")
-                .first()
             )
-            if device is None:
-                return Response({"detail": "Session revoked.", "code": "token_invalid"}, status=401)
-            old_refresh.blacklist()
-            new_refresh = RefreshToken.for_user(device.user)
-            new_refresh["session_id"] = str(device.id)
-            new_refresh["session_key"] = device.session_key
-            device.refresh_token_jti = str(new_refresh["jti"])
-            device.save(update_fields=["refresh_token_jti"])
-        return Response({"access": str(new_refresh.access_token), "refresh": str(new_refresh)})
+        except TokenError:
+            return Response(
+                {"detail": "Session expired or revoked.", "code": "token_invalid"},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
 
 
 class LogoutView(APIView):
@@ -646,7 +638,7 @@ class MeView(APIView):
     permission_classes = [IsAuthenticated, IsAccountActive]
 
     def get(self, request):
-        return Response(UserPublicSerializer(request.user).data, status=status.HTTP_200_OK)
+        return Response(session_user_data(request.user), status=status.HTTP_200_OK)
 
 
 # ---------------------------------------------------------------------------
@@ -784,3 +776,69 @@ class AccountReactivateConfirmView(APIView):
             ip=get_client_ip(request),
         )
         return Response(_auth_success_payload(user, access, refresh), status=status.HTTP_200_OK)
+
+
+class EmailRegistrationView(APIView):
+    """Launch signup without OTP. Does NOT attest ownership of the email address."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [LoginThrottle]
+
+    identity_field = "email"
+
+    def registration_serializer(self):
+        from .serializers import EmailRegistrationSerializer
+
+        return EmailRegistrationSerializer
+
+    def existing_account_response(self, user, data):
+        tokens = replay_signup(user, data)
+        if tokens is not None:
+            return Response(_auth_success_payload(user, *tokens), status=201)
+        return Response(
+            {
+                "detail": "Unable to create this account. Try signing in with these details or use another phone number or email."
+            },
+            status=400,
+        )
+
+    def post(self, request):
+        serializer = self.registration_serializer()(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        field = self.identity_field
+        key = field + ("__iexact" if field == "email" else "")
+        matches = User.objects.filter(**{key: data[field]})
+        existing = matches.first()
+        if existing is not None:
+            return self.existing_account_response(existing, data)
+        try:
+            with transaction.atomic():
+                user = User.objects.create_user(**{field: data[field]}, password=data["password"])
+                if data.get("display_name"):
+                    user.profile.display_name = data["display_name"]
+                    user.profile.save(update_fields=["display_name"])
+                access, refresh, device = issue_tokens_for_device(
+                    user=user,
+                    device_id=data["device_id"],
+                    platform=data["platform"],
+                    device_name=data.get("device_name", ""),
+                    ip=get_client_ip(request),
+                )
+                allow_signup_retry(device, data.get("request_id"))
+        except IntegrityError:
+            # A retry can arrive while the first request is still committing.
+            return self.existing_account_response(matches.first(), data)
+        return Response(_auth_success_payload(user, access, refresh), status=201)
+
+
+class PhonePasswordRegistrationView(EmailRegistrationView):
+    """Signup with a phone and password; no OTP or ownership assertion."""
+
+    identity_field = "phone_number"
+
+    def registration_serializer(self):
+        from .identity import PhoneRegistrationSerializer
+
+        return PhoneRegistrationSerializer

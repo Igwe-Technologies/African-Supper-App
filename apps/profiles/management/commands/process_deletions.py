@@ -10,12 +10,12 @@ from apps.calls.models import Call
 from apps.contacts.models import Contact
 from apps.groups.models import Group, GroupMessage, Membership
 from apps.marketplace.models import Listing
-from apps.messaging.models import Message
+from apps.messaging.models import ConversationClear, Message
 from apps.moderation.models import Report
-from apps.notifications.models import Notification, Reminder
+from apps.notifications.models import BirthdayPreference, Notification, Reminder
 from apps.profiles.models import BlockedUser, DeletionRequest, Profile
-from apps.social.models import Comment, Like, Post
-from apps.stories.models import Story
+from apps.social.models import Comment, CommunityActivity, ContentMedia, Follow, Like, Post, Repost
+from apps.stories.models import Story, StoryReaction
 
 
 class Command(BaseCommand):
@@ -38,20 +38,31 @@ class Command(BaseCommand):
                     msg.soft_delete()
                 for model, field in [
                     (Profile, "user"),
+                    (ConversationClear, "user"),
                     (Device, "user"),
                     (OTPCode, "user"),
                     (Post, "author"),
                     (Comment, "author"),
                     (Like, "user"),
+                    (Repost, "user"),
+                    (StoryReaction, "user"),
+                    (Follow, "author"),
+                    (Follow, "follower"),
+                    (ContentMedia, "owner"),
+                    (CommunityActivity, "user"),
+                    (Story.selected_contacts.through, "user"),
                     (Story, "owner"),
                     (Business, "owner"),
                     (Group, "owner"),
                     (Membership, "user"),
                     (GroupMessage, "author"),
                     (Reminder, "user"),
+                    (BirthdayPreference, "user"),
                     (Notification, "user"),
                 ]:
                     model.objects.filter(**{field: user}).delete()
+                Notification.objects.filter(kind="group_birthday", actor=user).delete()
+                GroupMessage.objects.filter(birthday_for=user).update(birthday_for=None)
                 Contact.objects.filter(owner=user).delete()
                 Contact.objects.filter(contact_user=user).delete()
                 BlockedUser.objects.filter(blocker=user).delete()

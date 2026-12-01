@@ -1,10 +1,14 @@
-from django.http import FileResponse
+from pathlib import PurePosixPath
+
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import NotFound
 from rest_framework.views import APIView
 
-from .models import Attachment
-from .permissions import ensure_conversation_participant
+from apps.social.playback import private_media_response
+
+from .history import visible_messages
+from .models import Attachment, Message
+from .permissions import conversation_is_blocked, ensure_conversation_participant
 
 
 class AttachmentDownloadView(APIView):
@@ -14,15 +18,20 @@ class AttachmentDownloadView(APIView):
         )
         message = attachment.message
         ensure_conversation_participant(message.conversation, request.user.id)
-        if message.is_deleted or message.deleted_for.filter(user=request.user).exists():
+        if (
+            conversation_is_blocked(message.conversation)
+            or message.is_deleted
+            or not visible_messages(Message.objects.filter(pk=message.pk), request.user.id).exists()
+        ):
             raise NotFound()
-        file = attachment.thumbnail if request.query_params.get("thumbnail") == "true" else attachment.file
+        thumbnail = request.query_params.get("thumbnail") == "true"
+        file = attachment.thumbnail if thumbnail else attachment.file
         if not file:
             raise NotFound()
-        try:
-            response = FileResponse(file.open("rb"), as_attachment=True, filename="attachment")
-        except FileNotFoundError:
-            raise NotFound()
-        response["Cache-Control"] = "private, no-store"
-        response["X-Content-Type-Options"] = "nosniff"
-        return response
+        return private_media_response(
+            request,
+            file,
+            "image/jpeg" if thumbnail else attachment.content_type or "application/octet-stream",
+            f"attachment{PurePosixPath(file.name).suffix}",
+            as_attachment=True,
+        )

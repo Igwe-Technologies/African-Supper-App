@@ -43,7 +43,7 @@ class SMTPEmailOTPProviderTests(TestCase):
         sent = mail.outbox[0]
         self.assertIn("123456", sent.body)
         self.assertEqual(sent.to, ["user@example.com"])
-        self.assertIn("Sankofa Connect", sent.subject)
+        self.assertIn("Echo", sent.subject)
 
     def test_send_email_wraps_failures_in_otp_delivery_error(self):
         provider = SMTPEmailOTPProvider()

@@ -103,11 +103,11 @@ class FeatureTests(APITestCase):
             self.client.delete(f"/api/v1/social/posts/{p.id}/comments/{c.data['id']}/").status_code, 403
         )
 
-    def test_stories_expire_and_default_private(self):
+    def test_stories_expire_and_default_to_contacts(self):
         r = self.post("stories/", {"body": "temporary"})
         self.assertEqual(r.status_code, 201, r.data)
         story = Story.objects.get(pk=r.data["id"])
-        self.assertEqual(story.audience, "private")
+        self.assertEqual(story.audience, "contacts")
         story.expires_at = timezone.now() - timedelta(seconds=1)
         story.save()
         self.assertEqual(self.client.get(f"/api/v1/stories/{story.id}/").status_code, 404)
