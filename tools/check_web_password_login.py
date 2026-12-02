@@ -21,7 +21,8 @@ with sync_playwright() as pw:
         return page.locator('flt-semantics[role=button]').filter(has_text=re.compile('^'+re.escape(name)+'$')).or_(page.get_by_role('button',name=name,exact=True)).first
     def credentials():
         eye=button('Show password')
-        eye.scroll_into_view_if_needed()
+        eye.wait_for(state='visible')
+        page.wait_for_timeout(500)
         box=eye.bounding_box()
         x=box['x']-120
         y=box['y']+box['height']/2
@@ -38,14 +39,19 @@ with sync_playwright() as pw:
         credentials()
         button('Create account').click()
         button('Skip for now').click(timeout=120000)
+        print('Signup confirmed; testing logout',flush=True)
         owner=state['uid']
-        page.get_by_role('button',name=re.compile(r'^You\b')).first.click()
+        nav_you=page.get_by_text('You',exact=True).last
+        nav_you.click(timeout=120000)
+        for _ in range(12):
+            if button('Sign out').count(): break
+            page.mouse.move(820,700);page.mouse.wheel(0,800);page.wait_for_timeout(250)
         button('Sign out').click()
         button('Confirm').click()
         button('Sign in').wait_for(timeout=120000)
         credentials()
         button('Sign in').click()
-        page.get_by_role('button',name=re.compile(r'^You\b')).first.wait_for(timeout=120000)
+        page.get_by_text('You',exact=True).last.wait_for(timeout=120000)
         assert owner==state.get('uid')
         print('Website signup, logout and password re-entry verified for the same account.',flush=True)
     except Exception as e:
