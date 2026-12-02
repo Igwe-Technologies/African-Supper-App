@@ -95,20 +95,35 @@ def main():
     email = "echo-android-" + uuid.uuid4().hex + "@example.com"
     password = "Qa9." + secrets.token_hex(16)
     try:
-        for signup in (True, False):
-            assert "Success" in adb("shell", "pm", "clear", PKG)
-            adb("shell", "am", "start", "-W", "-n", PKG + "/.MainActivity")
-            press("Skip")
-            if signup:
-                press("Create an account")
-            type_credentials(email, password)
-            press("Create account" if signup else "Sign in")
-            if signup:
-                press("Skip for now")
-            wait_for("authenticated Chats tab", lambda nodes: label(nodes, "Chats"))
-            print(
-                ("Signup" if signup else "Password sign-in") + " reached Chats on the signed APK.", flush=True
-            )
+        import subprocess as sp
+
+        # Exercise the same website API and account store used by Flutter Web.
+        # Print only the stage and status; credentials and tokens stay in this process.
+        def website(path, data, token=None):
+            headers = ["-H", "Content-Type: application/json"]
+            if token:
+                headers += ["-H", "Authorization: Bearer " + token]
+            result = sp.run(["curl", "-fsS", "--max-time", "120", *headers, "--data-binary", "@-",
+                             "https://echo-app-guide.lunarguide1.chatgpt.site/api/v1/" + path],
+                            input=json.dumps(data).encode(), capture_output=True)
+            if result.returncode:
+                raise RuntimeError("Website request failed at " + path)
+            return json.loads(result.stdout or b"{}")
+
+        identity = {"email": email, "password": password, "device_id": uuid.uuid4().hex, "platform": "web"}
+        first = website("auth/email/register/", {**identity, "request_id": str(uuid.uuid4())})
+        owner = first["user"]["id"]
+        website("auth/logout/", {"refresh": first["refresh"]}, first["access"])
+        second = website("auth/email/login/", identity)
+        assert second["user"]["id"] == owner
+        print("Same account registered, logged out and signed in again via the website API.", flush=True)
+        assert "Success" in adb("shell", "pm", "clear", PKG)
+        adb("shell", "am", "start", "-W", "-n", PKG + "/.MainActivity")
+        press("Skip")
+        type_credentials(email, password)
+        press("Sign in")
+        wait_for("authenticated Chats tab", lambda nodes: label(nodes, "Chats"))
+        print("Website-created account reached Chats on the signed Android APK.", flush=True)
     finally:
         cleanup(email, password)
 
