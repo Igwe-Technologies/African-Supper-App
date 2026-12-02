@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'connection_route.dart';
 import 'dart:math';
 import 'session_store.dart';
 import 'socket_transport.dart';
@@ -76,6 +77,9 @@ class SankofaApi extends ChangeNotifier {
             ((scope, key) => LocalFiles(scope, protectionKey: key));
   final String baseUrl;
   final http.Client _client;
+  late final _route = EchoConnectionRoute(_client,
+      preferWebsite: kIsWeb && Uri.base.host == EchoConnectionRoute.website.host);
+  bool get _production => resolve('') == EchoConnectionRoute.direct;
   final bool enableOffline;
   final LocalFiles Function(String, Uint8List?) _files;
   LocalFiles? _local;
@@ -324,7 +328,7 @@ class SankofaApi extends ChangeNotifier {
   }
 
   // A sleeping API can take over a minute to accept the first account request.
-  static const _accountResponseTimeout = Duration(minutes: 2);
+  static const _accountResponseTimeout = Duration(seconds: 90);
   static const transientStatus = {502, 503, 504};
 
   Future<http.Response> _transmit(
@@ -395,7 +399,18 @@ class SankofaApi extends ChangeNotifier {
     }
     final generation = _sessionGeneration;
     final sentAccess = _access;
-    final uri = resolve(path);
+    final canonical = resolve(path);
+    final accountRequest = canonical.path.startsWith('/api/v1/auth/');
+    if (_production && accountRequest) {
+      try {
+        await _route.select();
+      } on TimeoutException {
+        throw ApiConnectionException('Echo’s server could not be reached. Please try again.');
+      }
+      if (generation != _sessionGeneration) throw ApiException('Your session changed.');
+    }
+    final uri = _route.transport(canonical);
+    var expired = false;
     http.BaseRequest build() {
       final request = make(uri)..followRedirects = false;
       request.headers['Accept'] = 'application/json';
@@ -406,16 +421,23 @@ class SankofaApi extends ChangeNotifier {
 
     final request = build();
     try {
-      final response = await _transmit(
+      final sending = _transmit(
         build,
         request,
         requestTimeout,
         allowRetry: retryTransport ??
             (replayable ||
                 (retry && const {'GET', 'HEAD'}.contains(request.method))),
-        stillCurrent: () => generation == _sessionGeneration,
+        stillCurrent: () => !expired && generation == _sessionGeneration,
         receiveProgress: receiveProgress,
       );
+      final response = accountRequest
+          ? await sending.timeout(requestTimeout, onTimeout: () {
+              expired = true;
+              throw TimeoutException('Account request timed out');
+            })
+          : await sending;
+      if (transientStatus.contains(response.statusCode)) _route.failed(uri);
       if (auth && generation != _sessionGeneration) {
         throw ApiException("Your session changed. Please sign in again.");
       }
@@ -458,9 +480,11 @@ class SankofaApi extends ChangeNotifier {
     } on ApiException {
       rethrow;
     } on TimeoutException {
+      _route.failed(uri);
       throw ApiConnectionException(
           '${EchoBrand.name} took too long to respond. Try again in a moment.');
     } on http.ClientException {
+      _route.failed(uri);
       throw ApiConnectionException(
           '${EchoBrand.name} could not be reached. Try again in a moment.');
     } catch (_) {
@@ -547,6 +571,10 @@ class SankofaApi extends ChangeNotifier {
 
   Future<void> warmUp() async {
     try {
+      if (_production) {
+        await _route.select();
+        return;
+      }
       await request('health/',
           method: 'HEAD',
           auth: false,
@@ -768,7 +796,7 @@ class SankofaApi extends ChangeNotifier {
     if (!signedIn)
       throw ApiConnectionException('Connecting to ${EchoBrand.name}.');
 
-    final base = resolve('');
+    final base = _route.transport(resolve(''));
     return base.replace(
         scheme: base.scheme == 'https' ? 'wss' : 'ws',
         path: '/ws/$service/',
@@ -825,7 +853,7 @@ class SankofaApi extends ChangeNotifier {
   ({Uri uri, Map<String, String> headers}) playbackAddress(String path) {
     if (!signedIn)
       throw ApiConnectionException('Reconnect to play this video.');
-    return (uri: resolve(path), headers: {'Authorization': 'Bearer $_access'});
+    return (uri: _route.transport(resolve(path)), headers: {'Authorization': 'Bearer $_access'});
   }
 
   Future<Uint8List> communityMedia(String path, {required bool public}) async {

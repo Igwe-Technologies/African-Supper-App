@@ -115,12 +115,10 @@ class _LoginState extends State<LoginPage> {
 
   Future<void> submit() async {
     if (busy) return;
-    if (!widget.api.hasPendingSession) {
-      final validation = inputError();
-      if (validation != null) {
-        setState(() => error = validation);
-        return;
-      }
+    final validation = inputError();
+    if (validation != null) {
+      setState(() => error = validation);
+      return;
     }
     setState(() {
       busy = true;
@@ -131,15 +129,6 @@ class _LoginState extends State<LoginPage> {
       if (mounted) setState(() => slow = true);
     });
     try {
-      if (widget.api.hasPendingSession) {
-        await widget.api.restoreSession();
-        if (widget.api.signedIn || !mounted) return;
-        final validation = inputError();
-        if (validation != null) {
-          setState(() => error = validation);
-          return;
-        }
-      }
       final identity = {email ? 'email' : 'phone_number': phone.text.trim()};
       if (mode == 'register') {
         final requestId = signupRequestId ??= const Uuid().v4();
@@ -416,7 +405,7 @@ class _LoginState extends State<LoginPage> {
                               const Padding(
                                 padding: EdgeInsets.only(top: 12),
                                 child: Text(
-                                    '${EchoBrand.name} is taking longer to respond. Keep this screen open while we reconnect.'),
+                                    '${EchoBrand.name} is taking longer to respond. Waiting for the server to confirm your request.'),
                               ),
                             const SizedBox(height: 20),
                             FilledButton(

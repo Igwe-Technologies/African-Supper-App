@@ -29,7 +29,8 @@ class SankofaApp extends StatefulWidget {
 class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
   Timer? presenceTimer, reconnectTimer;
   bool get reconnecting => api.hasPendingSession;
-  bool foreground = true;
+  bool foreground = true, manualSignIn = false;
+  int automaticRetries = 0;
   Future<void> presence() async {
     if (!api.signedIn) return;
     try {
@@ -41,7 +42,7 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     foreground = state == AppLifecycleState.resumed;
-    if (foreground && (restoreError != null || reconnecting) && !restoring) {
+    if (foreground && !manualSignIn && (restoreError != null || reconnecting) && !restoring) {
       unawaited(restore());
     } else if (foreground) {
       unawaited(api.recheckSavedMedia());
@@ -56,6 +57,11 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
   bool restoring = true, slowStart = false;
   String? restoreError;
   Timer? startupHint;
+
+  Future<void> retryManually() async {
+    automaticRetries = 0;
+    await restore();
+  }
 
   Future<void> restore() async {
     reconnectTimer?.cancel();
@@ -80,7 +86,8 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
       if (mounted) {
         setState(() => restoring = false);
         openPendingLink();
-        if (reconnecting) {
+        if (reconnecting && automaticRetries < 1) {
+          automaticRetries++;
           reconnectTimer = Timer(const Duration(seconds: 12), () {
             if (mounted && foreground && reconnecting) unawaited(restore());
           });
@@ -156,7 +163,11 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
   }
 
   void changed() {
-    if (api.signedIn && !wasSignedIn) unawaited(presence());
+    if (api.signedIn && !wasSignedIn) {
+      manualSignIn = false;
+      automaticRetries = 0;
+      unawaited(presence());
+    }
     final hasHome = api.signedIn || api.canOpenOffline;
     if (!hasHome && hadHome) {
       nav.currentState?.popUntil((r) => r.isFirst);
@@ -201,17 +212,22 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
       return HomePage(
           key: ValueKey(api.userId),
           api: api,
-          reconnect: restore,
+          reconnect: retryManually,
           experience: experience);
     }
+    if (manualSignIn && !api.signedIn) return LoginPage(api: api);
     if (restoring || restoreError != null) {
       return EchoStartup(
         connecting: restoring,
         message: restoreError ??
             (slowStart
-                ? 'Waiting for an internet connection…'
+                ? 'Waiting for Echo’s server…'
                 : 'Opening ${EchoBrand.name}…'),
-        retry: restoring ? null : restore,
+        retry: restoring ? null : retryManually,
+        signIn: restoring ? null : () {
+          reconnectTimer?.cancel();
+          setState(() => manualSignIn = true);
+        },
       );
     }
     if (api.signedIn) return ProfileSetupPage(api: api);
