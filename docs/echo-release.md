@@ -12,8 +12,11 @@ Creators can share the text of their own Echoes directly or generate a card from
 
 1. Back up PostgreSQL and verify private object storage is reachable. Keep the
    current signing-related secrets, auth configuration, database and Redis.
-2. Build the existing Render service from the release commit. Its startup script
-   runs migrations. For manual or container deployment, run
+2. Build the existing Render service from the release commit. On the first start of a Git revision,
+   Render runs migrations and seeds countries and roles before serving requests.
+   PostgreSQL records that revision only after setup succeeds. Later starts on the
+   same database skip setup. An interrupted setup is retried on the next start.
+   For manual or container deployment, run
    `python manage.py migrate --noinput` once before routing traffic.
 3. Verify `/api/v1/health/`, the signed-in inbox, and access to preview and
    download media. Route `/ws/notifications/` and `/ws/messaging/` to ASGI.
