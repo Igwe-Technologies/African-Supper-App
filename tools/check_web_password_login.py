@@ -20,9 +20,13 @@ with sync_playwright() as pw:
     def button(name):
         return page.locator('flt-semantics[role=button]').filter(has_text=re.compile('^'+re.escape(name)+'$')).or_(page.get_by_role('button',name=name,exact=True)).first
     def credentials():
-        boxes=page.locator('flt-semantics input, flt-semantics textarea, [role=textbox]')
-        boxes.first.click();page.keyboard.insert_text(email)
-        boxes.nth(1).click();page.keyboard.insert_text(password)
+        eye=button('Show password')
+        eye.scroll_into_view_if_needed()
+        box=eye.bounding_box()
+        x=box['x']-120
+        y=box['y']+box['height']/2
+        page.mouse.click(x,y-64);page.keyboard.insert_text(email)
+        page.mouse.click(x,y);page.keyboard.insert_text(password)
     try:
         page.goto(SITE+'/app/',wait_until='domcontentloaded',timeout=120000)
         page.locator('flt-semantics-placeholder').evaluate('(e)=>e.click()',timeout=90000)
