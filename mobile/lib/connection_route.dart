@@ -6,8 +6,10 @@ import 'package:http/http.dart' as http;
 /// Keep storage keys and shared links on the canonical origin. Only the
 /// transport changes when one of Echo's two public HTTPS routes is unreachable.
 class EchoConnectionRoute {
-  static final direct = Uri.parse('https://sankofa-connect-api.onrender.com/api/v1/');
-  static final website = Uri.parse('https://echo-app-guide.lunarguide1.chatgpt.site/api/v1/');
+  static final direct =
+      Uri.parse('https://sankofa-connect-api.onrender.com/api/v1/');
+  static final website =
+      Uri.parse('https://echo-app-guide.lunarguide1.chatgpt.site/api/v1/');
   EchoConnectionRoute(this.client, {this.preferWebsite = false});
 
   final http.Client client;
@@ -34,11 +36,14 @@ class EchoConnectionRoute {
     Future<void> probe(Uri base) async {
       try {
         // No credentials, cookies or account identifiers are sent by this probe.
-        final response = await client.get(base.resolve('health/'),
-            headers: {'Accept': 'application/json'}).timeout(const Duration(seconds: 45));
+        final response = await client.get(base.resolve('health/'), headers: {
+          'Accept': 'application/json'
+        }).timeout(const Duration(seconds: 45));
         final body = jsonDecode(response.body);
-        if (response.statusCode == 200 && body is Map &&
-            body['status'] == 'ok' && body['service'] == 'sankofa-connect-backend') {
+        if (response.statusCode == 200 &&
+            body is Map &&
+            body['status'] == 'ok' &&
+            body['service'] == 'sankofa-connect-backend') {
           if (!ready.isCompleted) ready.complete(base);
           return;
         }
@@ -49,6 +54,7 @@ class EchoConnectionRoute {
         ready.completeError(TimeoutException('Echo is unreachable'));
       }
     }
+
     final first = preferWebsite ? website : direct;
     unawaited(probe(first));
     final fallback = Timer(const Duration(seconds: 2), () {

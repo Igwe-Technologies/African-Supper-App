@@ -23,10 +23,14 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
 
 # The official Flutter web client uses the same bearer-token API as Android.
-CORS_ALLOWED_ORIGINS = list(dict.fromkeys([
-    *CORS_ALLOWED_ORIGINS,  # noqa: F405
-    "https://echo-app-guide.lunarguide1.chatgpt.site",
-]))
+CORS_ALLOWED_ORIGINS = list(
+    dict.fromkeys(
+        [
+            *CORS_ALLOWED_ORIGINS,  # noqa: F405
+            "https://echo-app-guide.lunarguide1.chatgpt.site",
+        ]
+    )
+)
 CORS_ALLOW_ALL_ORIGINS = False
 
 
