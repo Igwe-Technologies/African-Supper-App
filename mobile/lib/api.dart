@@ -796,7 +796,8 @@ class SankofaApi extends ChangeNotifier {
     if (!signedIn)
       throw ApiConnectionException('Connecting to ${EchoBrand.name}.');
 
-    final base = _route.transport(resolve(''));
+    // Browser WebSocket auth can use a URL token, so sockets stay on the original host.
+    final base = resolve('');
     return base.replace(
         scheme: base.scheme == 'https' ? 'wss' : 'ws',
         path: '/ws/$service/',
