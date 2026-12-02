@@ -96,3 +96,24 @@ evidence only. Repeat the device checks if the APK changes.
 On rollback, keep the additive schema. Reverting the backend and client
 together restores the earlier flow while retaining existing records. Do not
 downgrade an installed app by changing the package identity or signing key.
+
+## Slow or unreachable production routes
+
+Echo checks the public health endpoint on the configured production host. If it
+has not answered after two seconds, the client also checks the official Echo
+website's API route. Both terminate at the same Django service. Only public
+health checks race. The client sends account details through one selected HTTPS
+route and keeps the existing canonical storage keys for saved sessions and
+downloads. A slow first attempt can take up to 47 seconds to select a route.
+When both probes fail, sign-in returns to the form and preserves its contents.
+
+A failed saved-session restore gets one scheduled retry per opening or manual
+retry. The user can then retry or sign in with account details. Switching to
+the sign-in form leaves the saved session in place until the server confirms
+the new credentials. The alternate route can help when a network cannot reach
+the Render hostname directly. Both routes still depend on Render and PostgreSQL.
+
+Run the Flutter connection, session and offline tests before publication. For
+a device check, block the direct host on the test network, leave the official
+website reachable, and verify account identity after sign-in. Then block both
+hosts and check the form returns control without repeated submissions.

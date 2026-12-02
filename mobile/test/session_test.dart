@@ -310,6 +310,31 @@ void main() {
     api.dispose();
   });
 
+  testWidgets('failed restore stops automatic retries and allows account entry', (t) async {
+    final store = saved();
+    var calls = 0;
+    final api = HttpOnlySessionApi(baseUrl: server, sessionStore: store,
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/refresh/')) calls++;
+        return http.Response('{}', 503);
+      }));
+    await t.pumpWidget(SankofaApp(api: api));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(seconds: 12));
+    await t.pump(const Duration(seconds: 1));
+    final afterRetry = calls;
+    expect(afterRetry, 4);
+    await t.pump(const Duration(minutes: 5));
+    expect(calls, afterRetry);
+    await t.tap(find.text('Sign in with account details'));
+    await t.pump();
+    expect(find.text('Sign in'), findsOneWidget);
+    expect(store.values[key], isNotNull);
+    await t.pumpWidget(const SizedBox.shrink());
+    api.dispose();
+  });
+
   testWidgets('startup waits for session and shows retry instead of login offline', (t) async {
     final store = saved();
     final response = Completer<http.Response>();

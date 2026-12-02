@@ -5,11 +5,11 @@ import '../ui.dart';
 
 class EchoStartup extends StatelessWidget {
   const EchoStartup(
-      {super.key, required this.connecting, required this.message, this.retry});
+      {super.key, required this.connecting, required this.message, this.retry, this.signIn});
 
   final bool connecting;
   final String message;
-  final VoidCallback? retry;
+  final VoidCallback? retry, signIn;
 
   @override
   Widget build(BuildContext context) {
@@ -64,6 +64,7 @@ class EchoStartup extends StatelessWidget {
                   const SizedBox(height: EchoSpace.lg),
                   FilledButton(
                       onPressed: retry, child: const Text('Try again')),
+                  if (signIn != null) TextButton(onPressed: signIn, child: const Text('Sign in with account details')),
                 ],
               ]),
             ),
