@@ -15,7 +15,7 @@ with sync_playwright() as pw:
         if '/api/v1/auth/' in path and resp.request.method=='POST':
             print(resp.request.method,path.rsplit('/api/v1/',1)[1],resp.status,flush=True)
             if resp.ok and ('/login/' in path or '/register/' in path):
-                body=resp.json(); state.update(token=body['access'],uid=body['user']['id'])
+                body=resp.json(); state.update(token=body['access'],uid=body['user']['id'],last_action=path)
     page.on('response',response)
     def button(name):
         return page.locator('flt-semantics[role=button]').filter(has_text=re.compile('^'+re.escape(name)+'$')).or_(page.get_by_role('button',name=name,exact=True)).first
@@ -41,7 +41,7 @@ with sync_playwright() as pw:
         button('Skip for now').click(timeout=120000)
         print('Signup confirmed; testing logout',flush=True)
         owner=state['uid']
-        nav_you=page.get_by_text('You',exact=True).last
+        nav_you=page.get_by_text(re.compile(r'^You\s+Tab 5 of 5$')).last
         nav_you.click(timeout=120000)
         for _ in range(12):
             if button('Sign out').count(): break
@@ -51,8 +51,8 @@ with sync_playwright() as pw:
         button('Sign in').wait_for(timeout=120000)
         credentials()
         button('Sign in').click()
-        page.get_by_text('You',exact=True).last.wait_for(timeout=120000)
-        assert owner==state.get('uid')
+        page.get_by_text(re.compile(r'^You\s+Tab 5 of 5$')).last.wait_for(timeout=120000)
+        assert owner==state.get('uid') and state['last_action'].endswith('/login/')
         print('Website signup, logout and password re-entry verified for the same account.',flush=True)
     except Exception as e:
         # Record controls and HTTP outcomes only. Never record field values or tokens.
