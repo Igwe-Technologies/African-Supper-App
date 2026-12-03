@@ -1,0 +1,74 @@
+name: Verify signed Echo connectivity
+on:
+  workflow_call:
+    inputs:
+      digest:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      digest:
+        required: true
+        type: string
+  push:
+    branches: [qa/signed-connectivity-124]
+permissions:
+  contents: read
+env:
+  APK_DIGEST: ${{ inputs.digest || '4d7541757e62bfd3038d130a60a4c02dd21f8be4037c84481c05ff9705679fc2' }}
+jobs:
+  signed-package:
+    runs-on: ubuntu-latest
+    permissions:
+      # GitHub exposes draft release assets only to repository collaborators able to publish.
+      contents: write
+    steps:
+      - name: Retrieve the already signed private release by its verified digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$APK_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" | jq -er --arg digest "sha256:$APK_DIGEST" '[.[] | select(.draft) | .assets[] | select(.name == "app-release.apk" and .digest == $digest)][0].id')
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > app-release.apk
+          printf '%s  app-release.apk\n' "$APK_DIGEST" | sha256sum --check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-candidate
+          path: app-release.apk
+          retention-days: 1
+          compression-level: 0
+  android:
+    needs: signed-package
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-candidate
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Sign up and sign in on a slow Android connection
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -noaudio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -netspeed edge -netdelay 300
+          script: |
+            adb install app-release.apk
+            adb shell wm size 1080x2200
+            adb shell wm density 280
+            python3 tools/android_connection_check.py
+      - name: Retain verified package for device testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: Echo-Android-connectivity-verified
+          path: app-release.apk
+          compression-level: 0
+          retention-days: 3
