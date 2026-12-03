@@ -71,7 +71,10 @@ async function checkRelease() {
     if (!result.ok) throw Error('Release feed unavailable');
     const builds = verifiedReleases(await result.json());
     const newest = builds[0];
-    if (!newest || newest.build < knownRelease.build) throw Error('Release feed is behind');
+    if (!newest || newest.build < knownRelease.build) {
+      el('release-status').textContent = 'Latest verified Android download from the official Echo website.';
+      return;
+    }
     showRelease(newest);
     const liveBuilds = new Map(knownBuilds.map(build => [build.build, build]));
     for (const build of builds) liveBuilds.set(build.build, build);

@@ -7,6 +7,17 @@ import 'package:sankofa_connect/api.dart';
 import 'package:sankofa_connect/connection_route.dart';
 
 void main() {
+  test('the official website can submit credentials without a health request', () async {
+    var probes = 0;
+    final route = EchoConnectionRoute(MockClient((_) async {
+      probes++;
+      return http.Response('', 503);
+    }), preferWebsite: true);
+    expect(await route.select(), EchoConnectionRoute.website);
+    expect(route.transport(EchoConnectionRoute.direct.resolve('auth/email/login/')).host,
+        EchoConnectionRoute.website.host);
+    expect(probes, 0);
+  });
   testWidgets('blocked primary, slow alternative: sends credentials once',
       (tester) async {
     final delayed = Completer<http.Response>();
