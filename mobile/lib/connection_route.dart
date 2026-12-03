@@ -26,9 +26,14 @@ class EchoConnectionRoute {
     if (address.host == _selected?.host) _selected = null;
   }
 
-  Future<Uri> select() => _selected != null
-      ? Future.value(_selected)
-      : _checking ??= _check().whenComplete(() => _checking = null);
+  Future<Uri> select() {
+    // The official website has already loaded over this origin. Submit through
+    // its fixed Django relay without waiting for a separate readiness probe.
+    if (preferWebsite) return Future.value(_selected = website);
+    return _selected != null
+        ? Future.value(_selected)
+        : _checking ??= _check().whenComplete(() => _checking = null);
+  }
 
   Future<Uri> _check() async {
     final ready = Completer<Uri>();

@@ -1,5 +1,15 @@
 export const knownBuilds = [
   {
+    "build": 124,
+    "url": "https://echo-app-guide.lunarguide1.chatgpt.site/downloads/Echo-Android-124.apk",
+    "notes": "#history-title",
+    "prerelease": true,
+    "size": 123507998,
+    "digest": "4d7541757e62bfd3038d130a60a4c02dd21f8be4037c84481c05ff9705679fc2",
+    "date": "2026-12-03T01:13:00Z",
+    "body": "### Fixed\n- If the direct connection to Echo’s server times out, Android can connect through the official Echo website. Both routes use the same accounts.\n\n### Tested\n- A test account registered through the website API signed in on Android with the same email and password over a simulated slow mobile connection.\n\n### Updating\n- Open the signed APK and choose Update over your existing Echo installation."
+  },
+  {
     "build": 120,
     "url": "https://github.com/VNACI/sankofa-connect-downloads/releases/download/android-build-120/Echo-Android-120.apk",
     "notes": "https://github.com/VNACI/sankofa-connect-downloads/releases/tag/android-build-120",
