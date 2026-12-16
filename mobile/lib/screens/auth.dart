@@ -8,6 +8,8 @@ import '../language.dart';
 import '../auth/password_requirements.dart';
 import '../ui.dart';
 import 'about.dart';
+import 'phone_contacts.dart';
+import 'people.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key, required this.api});
@@ -514,6 +516,12 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
   final username = TextEditingController();
   bool loading = true;
   bool busy = false;
+  bool contactsStep = false;
+  bool privacyLoading = false;
+  bool privacySaving = false;
+  bool matching = false;
+  bool discoverableByPhone = false;
+  List<Json>? phoneMatches;
   String? error;
 
   @override
@@ -550,12 +558,78 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
           if (handle.isNotEmpty) 'username': handle,
         });
       }
+      if (!mounted) return;
+      setState(() {
+        contactsStep = true;
+        privacyLoading = true;
+      });
+      try {
+        final privacy = obj(await widget.api.request('profiles/me/privacy/'));
+        if (mounted) {
+          setState(() =>
+              discoverableByPhone = privacy['discoverable_by_phone'] == true);
+        }
+      } catch (_) {
+        if (mounted) {
+          setState(() => error =
+              'Couldn’t load your phone-discovery setting. You can change it later under Privacy.');
+        }
+      } finally {
+        if (mounted) setState(() => privacyLoading = false);
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = '$e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> completeSetup() async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
       await widget.api.finishProfileSetup();
     } catch (e) {
       if (mounted) setState(() => error = '$e');
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  Future<void> setPhoneDiscovery(bool value) async {
+    setState(() {
+      privacySaving = true;
+      error = null;
+    });
+    try {
+      final privacy = obj(await widget.api.request(
+        'profiles/me/privacy/',
+        method: 'PATCH',
+        data: {'discoverable_by_phone': value},
+      ));
+      if (mounted) {
+        setState(() =>
+            discoverableByPhone = privacy['discoverable_by_phone'] == true);
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = '$e');
+    } finally {
+      if (mounted) setState(() => privacySaving = false);
+    }
+  }
+
+  Future<void> findContacts() async {
+    setState(() {
+      matching = true;
+      error = null;
+    });
+    await attempt(context, () async {
+      final matches = await findPhoneContacts(context, widget.api);
+      if (mounted && matches != null) setState(() => phoneMatches = matches);
+    });
+    if (mounted) setState(() => matching = false);
   }
 
   @override
@@ -566,40 +640,102 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Frame(
-        title: 'Set up your profile',
-        child: ListView(padding: const EdgeInsets.all(24), children: [
-          const Center(child: EchoLogo(size: 68)),
-          const SizedBox(height: 8),
-          const Text(EchoBrand.tagline, textAlign: TextAlign.center),
-          const SizedBox(height: 16),
-          const Note(
-              'Choose how your name appears and the @username people can search for. You can change both later.'),
-          if (loading) const LinearProgressIndicator(),
-          TextField(
-              controller: name,
-              enabled: !busy && !loading,
-              maxLength: 50,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(labelText: 'Display name')),
-          TextField(
-              controller: username,
-              enabled: !busy && !loading,
-              maxLength: 20,
-              autocorrect: false,
-              enableSuggestions: false,
-              decoration: const InputDecoration(
-                  labelText: 'Username',
-                  prefixText: '@',
-                  helperText: '3–20 letters, numbers or underscores')),
-          if (error != null) Note(error!, tone: NoteTone.error),
-          const SizedBox(height: 12),
-          FilledButton(
-              onPressed: busy || loading ? null : () => finish(save: true),
-              child: const Text('Save and continue')),
-          TextButton(
-              onPressed: busy ? null : () => finish(save: false),
-              child: const Text('Skip for now')),
-        ]),
-      );
+  Widget build(BuildContext context) => contactsStep
+      ? Frame(
+          title: 'Find people on Echo',
+          child: ListView(padding: const EdgeInsets.all(24), children: [
+            const Center(child: EchoLogo(size: 68)),
+            const SizedBox(height: 16),
+            const Text(
+                'Find people from your saved phone contacts and start a chat. This is optional; you can also do it later from New chat.',
+                textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            const Note(
+                'Echo checks contacts only after you choose Find saved contacts and grant phone permission. Phone numbers are matched once and your address book and contact names are not stored. Only people who allow phone discovery and messages can appear.'),
+            if (privacyLoading) const LinearProgressIndicator(),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Let people find me by phone number'),
+              subtitle: const Text(
+                  'Off by default. When on, people who saved your linked number may find you and start a chat if your message settings allow it. Change this anytime in Privacy.'),
+              value: discoverableByPhone,
+              onChanged: privacyLoading || privacySaving || busy
+                  ? null
+                  : setPhoneDiscovery,
+            ),
+            if (supportsPhoneContacts)
+              OutlinedButton.icon(
+                onPressed: matching || busy ? null : findContacts,
+                icon: const Icon(Icons.contacts_outlined),
+                label: Text(matching
+                    ? 'Checking saved contacts…'
+                    : 'Find saved contacts'),
+              )
+            else
+              const Text(
+                  'Saved-contact matching is available on Android and iOS.'),
+            if (matching) const LinearProgressIndicator(),
+            if (phoneMatches case final List<Json> matches) ...[
+              const SizedBox(height: 12),
+              Text(matches.isEmpty
+                  ? 'No eligible Echo contacts found.'
+                  : 'People you can chat with (${matches.length})'),
+              for (final person in matches)
+                Card(
+                  child: ListTile(
+                    leading: PhotoAvatar(api: widget.api, person: person),
+                    title: Text(personName(person)),
+                    subtitle: Text('@${person['username']}'),
+                    trailing: const Icon(Icons.chat_bubble_outline),
+                    onTap: busy
+                        ? null
+                        : () => startChat(context, widget.api, person),
+                  ),
+                ),
+            ],
+            if (error != null) Note(error!, tone: NoteTone.error),
+            const SizedBox(height: 12),
+            FilledButton(
+                onPressed: busy ? null : completeSetup,
+                child: Text(phoneMatches == null
+                    ? 'Skip contacts and continue'
+                    : 'Continue to Echo')),
+          ]),
+        )
+      : Frame(
+          title: 'Set up your profile',
+          child: ListView(padding: const EdgeInsets.all(24), children: [
+            const Center(child: EchoLogo(size: 68)),
+            const SizedBox(height: 8),
+            const Text(EchoBrand.tagline, textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            const Note(
+                'Choose how your name appears and the @username people can search for. You can change both later.'),
+            if (loading) const LinearProgressIndicator(),
+            TextField(
+                controller: name,
+                enabled: !busy && !loading,
+                maxLength: 50,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'Display name')),
+            TextField(
+                controller: username,
+                enabled: !busy && !loading,
+                maxLength: 20,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: const InputDecoration(
+                    labelText: 'Username',
+                    prefixText: '@',
+                    helperText: '3–20 letters, numbers or underscores')),
+            if (error != null) Note(error!, tone: NoteTone.error),
+            const SizedBox(height: 12),
+            FilledButton(
+                onPressed: busy || loading ? null : () => finish(save: true),
+                child: const Text('Save and continue')),
+            TextButton(
+                onPressed: busy ? null : () => finish(save: false),
+                child: const Text('Skip for now')),
+          ]),
+        );
 }

@@ -1,14 +1,14 @@
 const step = (title, text, screen, rows, active=0) => ({title,text,screen,rows,active});
 export const topics = [
- {id:'people', icon:'🔍', name:'Find people', intro:'Start a conversation using a username, full phone number or an eligible saved contact.', steps:[
+ {id:'people', icon:'🔍', name:'Find people', intro:'Start a conversation using a username, full phone number or an eligible saved contact. Contact matching is optional and privacy-controlled.', steps:[
   step('Open New chat','Choose Chats and tap New chat. Use this screen to look for someone before you send a message.','Chats',['Your conversations','New chat','Chat downloads'],1),
   step('Search by username or exact number','Enter the person’s username, or type their full number with the country code, such as +232 for Sierra Leone. Phone matching works only if they turned on phone discovery and their message settings allow it.','New chat',['Username or full phone number','Find saved phone contacts','Find your people']),
-  step('Choose the right person','Check the username in the result, open their profile and choose Message if it is available. On supported phones, Find saved phone contacts can look for eligible matches after you grant contact access.','Profile',['Aminata · Demo','@aminata_demo','Message'],2)
+  step('Find saved contacts and start a chat','On Android or iOS, tap Find saved phone contacts and confirm the privacy notice before granting read-only contact access. Echo sends normalized phone numbers for a one-time match; it does not store your address book or contact names. Only eligible people appear, and you can open a chat from the results.','Saved contacts',['Confirm one-time matching','Eligible Echo accounts','Start a chat'],2)
  ]},
  {id:'privacy', icon:'🔒', name:'Privacy', intro:'Choose who can see your profile, contact you, or find you by number.', steps:[
   step('Open Privacy','Go to You and tap Privacy. Each control covers a different kind of visibility or contact.','You',['Edit profile','Privacy','Signed-in devices'],1),
   step('Choose an audience or access rule','Under Profile details, Online status, Messages or Calls, choose Nobody, My contacts or Everyone. Those choices apply to the control you are editing.','Privacy',['Profile details      My contacts','Online status          Nobody','Messages            My contacts']),
-  step('Manage number discovery and followers','Turn on Find me by phone number only if you want eligible people to match your linked number. Allow new followers controls new followers. Blocked people lists accounts you can unblock.','Privacy',['Find me by phone number','Allow new followers','Blocked people'])
+  step('Manage number discovery and followers','Find me by phone number is off by default. Turn it on only if you want people who saved your linked number to find you; whether they can message you still follows your message settings. Allow new followers controls new followers. Blocked people lists accounts you can unblock.','Privacy',['Find me by phone number','Allow new followers','Blocked people'])
  ]},
  {id:'account', icon:'👤', name:'Account & profile', intro:'Set up your account and keep control of your sign-in details and sessions.', steps:[
   step('Create an account','On the sign-in screen, choose Create account, then use email or a phone number with country code and a password. Follow the password indicators as you type. Verification options depend on availability.','Welcome to Echo',['Sign in','Create account','Email or phone'],1),
@@ -33,10 +33,12 @@ export const topics = [
   step('Open Status','In Community, choose Status and create an update with text or supported media. Pick Only me, My contacts or Selected contacts before publishing.','Community',['Feed','Following','Status'],2),
   step('Publish and check your audience','Status expires after 24 hours. The owner can check permitted viewer and like information. Use video controls for covers, trims or captions when available.','New status',['Caption','Audience','Publish status'],1)
  ]},
- {id:'groups', icon:'👥', name:'Groups', intro:'Create, join and manage shared conversations.', steps:[
-  step('Create or join','Open Groups. Tap Create group, accept a Group invitation or use Join with link with the organizer’s invitation.','Groups',['Create group','Join with link','Group invitations']),
-  step('Use the group’s settings','Open Group details to see members or mute notifications. Authorized admins can manage invitations, group information and posting permissions. The owner can manage admin roles.','Group details',['Mute group notifications','Invite a person','Manage invitation link'],2),
-  step('Send and forward group messages','Send text or available media. Long-press a message and use Forward when offered. Check the destination before sending to another person or group.','Group chat',['Write a message','Photos or voice note','Forward'],1)
+ {id:'groups', icon:'👥', name:'Groups', intro:'Use a group as a shared workspace for conversations, announcements, tasks, polls, events and files.', steps:[
+  step('Open the group workspace','Create or join a group, then open its details. The compact workspace shortcuts take you to Chat, Noticeboard, Tasks, Polls, Events and Library without crowding the screen.','Group workspace',['Chat','Noticeboard · Tasks','Polls · Events · Library'],1),
+  step('Keep important information visible','Open Noticeboard for group announcements instead of letting them disappear in chat. Authorized group admins and moderators can post and manage announcements; members can review and acknowledge them.','Noticeboard',['Pinned announcement','Acknowledge','Announcement history'],1),
+  step('Coordinate work and events','Use Tasks for assignments and progress, Events for meetings and attendance, and Polls to collect votes before a deadline. Access to create or manage items depends on group permissions.','Group workspace',['Tasks · Assignments','Events · Attendance','Polls · Voting'],1),
+  step('Share useful group resources','Open Library to organize shared documents and files. Use Chat for discussion, and the workspace sections when information needs to stay organized and easy to find.','Library',['Group folders','Shared files','Open or download'],1),
+  step('Manage members and alerts','Group details and settings provide member and invitation management for authorized admins. Mute a group if needed; notification preferences affect alerts, not your membership.','Group details',['Members and invitations','Mute notifications','Group settings'],2)
  ]},
  {id:'reminders', icon:'⏰', name:'Reminders & alerts', intro:'Set personal reminders, respond to shared ones and open linked notifications.', steps:[
   step('Set a reminder','Open You → Reminders or use the reminder icon. Tap Set reminder and confirm the time in your device’s local timezone.','Afri Remind',['Set reminder','Shared reminders and invitations','Enable phone alerts']),

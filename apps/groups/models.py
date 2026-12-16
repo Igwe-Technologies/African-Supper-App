@@ -10,6 +10,29 @@ class Group(BaseModel):
     description = models.CharField(max_length=500, blank=True)
     admins_only_posting = models.BooleanField(default=False)
     avatar = models.ImageField(upload_to="group-avatars/", blank=True)
+    cover = models.ImageField(upload_to="group-covers/", blank=True)
+    group_type = models.CharField(
+        max_length=32,
+        choices=[
+            ("family", "Family"),
+            ("academic", "Academic"),
+            ("church", "Church / Religious"),
+            ("business", "Business"),
+            ("association", "Association"),
+            ("community", "Community"),
+            ("project", "Project"),
+            ("general", "General"),
+        ],
+        default="general",
+    )
+    visibility = models.CharField(
+        max_length=16,
+        choices=[("private", "Private"), ("public", "Public"), ("invite_only", "Invite only")],
+        default="private",
+    )
+    rules = models.CharField(max_length=2000, blank=True)
+    enabled_sections = models.JSONField(default=list, blank=True)
+    ai_assistant_enabled = models.BooleanField(default=False)
     invite_token = models.UUIDField(unique=True, null=True, editable=False)
     invite_expires_at = models.DateTimeField(null=True, editable=False)
 
@@ -44,3 +67,201 @@ class GroupMessage(BaseModel):
                 fields=["group", "author", "client_id"], name="unique_group_message_client_id"
             ),
         ]
+
+
+class GroupAnnouncement(BaseModel):
+    group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="announcements")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    title = models.CharField(max_length=160)
+    body = models.CharField(max_length=8000, blank=True)
+    image = models.ImageField(upload_to="group-announcements/", blank=True)
+    document = models.FileField(upload_to="group-announcements/", blank=True)
+    link = models.URLField(blank=True)
+    pinned = models.BooleanField(default=False)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    comments_enabled = models.BooleanField(default=True)
+    is_deleted = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-pinned", "-created_at"]
+        indexes = [models.Index(fields=["group", "is_deleted", "expires_at"], name="group_announce_active_idx")]
+
+
+class AnnouncementAcknowledgement(BaseModel):
+    announcement = models.ForeignKey(
+        GroupAnnouncement, on_delete=models.CASCADE, related_name="acknowledgements"
+    )
+    member = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["announcement", "member"], name="unique_announcement_acknowledgement"
+            )
+        ]
+
+
+class GroupTask(BaseModel):
+    class Priority(models.TextChoices):
+        LOW = "low", "Low"
+        NORMAL = "normal", "Normal"
+        HIGH = "high", "High"
+        URGENT = "urgent", "Urgent"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        ACCEPTED = "accepted", "Accepted"
+        IN_PROGRESS = "in_progress", "In progress"
+        COMPLETED = "completed", "Completed"
+        CANCELLED = "cancelled", "Cancelled"
+        OVERDUE = "overdue", "Overdue"
+
+    group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="tasks")
+    creator = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    title = models.CharField(max_length=200)
+    description = models.CharField(max_length=8000, blank=True)
+    priority = models.CharField(max_length=16, choices=Priority.choices, default=Priority.NORMAL)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    start_at = models.DateTimeField(null=True, blank=True)
+    due_at = models.DateTimeField(null=True, blank=True)
+    attachment = models.FileField(upload_to="group-task-files/", blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["group", "status", "due_at"], name="group_task_status_idx"),
+        ]
+
+
+class GroupTaskAssignment(BaseModel):
+    task = models.ForeignKey(GroupTask, on_delete=models.CASCADE, related_name="assignments")
+    member = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    status = models.CharField(
+        max_length=16,
+        choices=GroupTask.Status.choices,
+        default=GroupTask.Status.PENDING,
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["task", "member"], name="unique_group_task_assignment")
+        ]
+
+
+class GroupTaskUpdate(BaseModel):
+    task = models.ForeignKey(GroupTask, on_delete=models.CASCADE, related_name="updates")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    body = models.CharField(max_length=4000)
+
+
+class GroupPoll(BaseModel):
+    class Mode(models.TextChoices):
+        SINGLE = "single", "Single choice"
+        MULTIPLE = "multiple", "Multiple choice"
+
+    group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="polls")
+    creator = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    question = models.CharField(max_length=300)
+    description = models.CharField(max_length=2000, blank=True)
+    mode = models.CharField(max_length=16, choices=Mode.choices, default=Mode.SINGLE)
+    anonymous = models.BooleanField(default=False)
+    ends_at = models.DateTimeField(null=True, blank=True)
+    is_closed = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["group", "is_closed", "ends_at"], name="group_poll_active_idx")]
+
+
+class GroupPollOption(BaseModel):
+    poll = models.ForeignKey(GroupPoll, on_delete=models.CASCADE, related_name="options")
+    label = models.CharField(max_length=200)
+    description = models.CharField(max_length=1000, blank=True)
+    position = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["position", "created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["poll", "position"], name="unique_group_poll_position")
+        ]
+
+
+class GroupPollVote(BaseModel):
+    poll = models.ForeignKey(GroupPoll, on_delete=models.CASCADE, related_name="votes")
+    option = models.ForeignKey(GroupPollOption, on_delete=models.CASCADE, related_name="votes")
+    voter = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["poll", "option", "voter"], name="unique_group_poll_vote")
+        ]
+        indexes = [models.Index(fields=["poll", "option"], name="group_poll_option_idx")]
+
+
+class GroupEvent(BaseModel):
+    group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="events")
+    organizer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    title = models.CharField(max_length=200)
+    description = models.CharField(max_length=8000, blank=True)
+    start_at = models.DateTimeField()
+    end_at = models.DateTimeField(null=True, blank=True)
+    location = models.CharField(max_length=500, blank=True)
+    meeting_link = models.URLField(blank=True)
+    cover = models.ImageField(upload_to="group-event-covers/", blank=True)
+    attachment = models.FileField(upload_to="group-event-files/", blank=True)
+    reminder_minutes = models.PositiveIntegerField(default=30)
+    attendance_enabled = models.BooleanField(default=True)
+    is_cancelled = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["start_at"]
+        indexes = [models.Index(fields=["group", "start_at", "is_cancelled"], name="group_event_start_idx")]
+
+
+class GroupEventAttendance(BaseModel):
+    class Status(models.TextChoices):
+        GOING = "going", "Going"
+        NOT_GOING = "not_going", "Not going"
+        MAYBE = "maybe", "Maybe"
+
+    event = models.ForeignKey(GroupEvent, on_delete=models.CASCADE, related_name="attendance")
+    member = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    status = models.CharField(max_length=16, choices=Status.choices)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["event", "member"], name="unique_group_event_attendance")
+        ]
+
+
+class GroupLibraryFolder(BaseModel):
+    group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="library_folders")
+    creator = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    name = models.CharField(max_length=200)
+    parent = models.ForeignKey(
+        "self", on_delete=models.CASCADE, null=True, blank=True, related_name="children"
+    )
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["group", "parent", "name"], name="unique_group_library_folder")
+        ]
+
+
+class GroupLibraryFile(BaseModel):
+    group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="library_files")
+    uploader = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    folder = models.ForeignKey(
+        GroupLibraryFolder, on_delete=models.CASCADE, null=True, blank=True, related_name="files"
+    )
+    title = models.CharField(max_length=200)
+    description = models.CharField(max_length=2000, blank=True)
+    file = models.FileField(upload_to="group-library/", blank=True)
+    external_link = models.URLField(blank=True)
+    is_pinned = models.BooleanField(default=False)
+    is_deleted = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-is_pinned", "-created_at"]
+        indexes = [models.Index(fields=["group", "is_deleted", "is_pinned"], name="group_library_active_idx")]

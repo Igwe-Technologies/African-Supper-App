@@ -13,7 +13,13 @@ from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APITestCase
 
-from apps.groups.models import GroupMessage
+from apps.groups.models import (
+    Group,
+    GroupMessage,
+    GroupPoll,
+    Membership,
+)
+from apps.notifications.models import Notification
 from apps.profiles.models import BlockedUser, FamilyLink
 
 User = get_user_model()
@@ -155,3 +161,187 @@ class GroupUpgradesTests(APITestCase):
         )
         self.client.force_authenticate(self.other)
         self.assertEqual(self.client.post("/api/v1/groups/join-link/", {"token": token}).status_code, 404)
+
+
+@override_settings(
+    CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}},
+    CHANNEL_LAYERS={
+        "default": {"BACKEND": "channels.layers.InMemoryChannelLayer"},
+    },
+)
+class GroupWorkspaceTests(APITestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(email="workspace-owner@example.test")
+        self.member = User.objects.create_user(email="workspace-member@example.test")
+        self.outside = User.objects.create_user(email="workspace-outside@example.test")
+        self.group = Group.objects.create(
+            owner=self.owner,
+            name="Community workspace",
+            description="A shared collaboration space",
+            group_type="community",
+        )
+        Membership.objects.create(group=self.group, user=self.owner, accepted=True)
+        Membership.objects.create(group=self.group, user=self.member, accepted=True)
+        self.path = f"/api/v1/groups/{self.group.id}/"
+        self.client.force_authenticate(self.owner)
+
+    def test_overview_and_announcement_permissions(self):
+        overview = self.client.get(self.path + "overview/")
+        self.assertEqual(overview.status_code, 200)
+        self.assertEqual(overview.data["member_count"], 2)
+
+        self.client.force_authenticate(self.member)
+        self.assertEqual(
+            self.client.post(
+                self.path + "announcements/",
+                {"title": "Unauthorized", "body": "No"},
+            ).status_code,
+            403,
+        )
+        self.client.force_authenticate(self.owner)
+        created = self.client.post(
+            self.path + "announcements/",
+            {"title": "Community meeting", "body": "Join us", "pinned": True},
+        )
+        self.assertEqual(created.status_code, 201)
+        self.assertTrue(
+            Notification.objects.filter(
+                user=self.member,
+                kind="group_announcement",
+                target_type="group",
+                target_id=self.group.id,
+            ).exists()
+        )
+        announcement_id = created.data["id"]
+        acknowledged = self.client.post(
+            self.path + f"announcements/{announcement_id}/acknowledge/"
+        )
+        self.assertEqual(acknowledged.status_code, 201)
+        self.assertTrue(acknowledged.data["acknowledged"])
+
+    def test_member_cannot_create_tasks_but_can_vote_once(self):
+        self.client.force_authenticate(self.member)
+        self.assertEqual(
+            self.client.post(
+                self.path + "tasks/",
+                {"title": "Unauthorized task", "assignee_ids": [str(self.member.id)]},
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                self.path + "polls/",
+                {"question": "Unauthorized poll", "options": ["Yes", "No"]},
+            ).status_code,
+            403,
+        )
+        self.client.force_authenticate(self.owner)
+        poll = self.client.post(
+            self.path + "polls/",
+            {"question": "Meeting day?", "anonymous": True, "options": ["Monday", "Friday"]},
+        )
+        self.assertEqual(poll.status_code, 201)
+        task = self.client.post(
+            self.path + "tasks/",
+            {"title": "Prepare venue", "assignee_ids": [str(self.member.id)]},
+        )
+        self.assertEqual(task.status_code, 201)
+        self.assertTrue(
+            Notification.objects.filter(
+                user=self.member,
+                kind="group_task",
+                target_id=self.group.id,
+            ).exists()
+        )
+        task_id = task.data["id"]
+        poll_id = poll.data["id"]
+        option_id = GroupPoll.objects.get(pk=poll_id).options.first().id
+        self.client.force_authenticate(self.member)
+        unauthorized_task_edit = self.client.patch(
+            self.path + f"tasks/{task_id}/",
+            {"status": "in_progress", "title": "Changed by assignee"},
+        )
+        self.assertEqual(unauthorized_task_edit.status_code, 403)
+        status_update = self.client.patch(
+            self.path + f"tasks/{task_id}/",
+            {"status": "accepted"},
+        )
+        self.assertEqual(status_update.status_code, 200)
+        vote = self.client.post(
+            self.path + f"polls/{poll_id}/vote/",
+            {"option_ids": [str(option_id)]},
+        )
+        self.assertEqual(vote.status_code, 200)
+        duplicate = self.client.post(
+            self.path + f"polls/{poll_id}/vote/",
+            {"option_ids": [str(option_id)]},
+        )
+        self.assertEqual(duplicate.status_code, 400)
+
+    def test_event_attendance_and_library_access(self):
+        event = self.client.post(
+            self.path + "events/",
+            {
+                "title": "Community cleanup",
+                "start_at": "2026-12-20T09:00:00Z",
+                "location": "Freetown",
+            },
+        )
+        self.assertEqual(event.status_code, 201)
+        self.assertTrue(
+            Notification.objects.filter(
+                user=self.member,
+                kind="group_event",
+                target_id=self.group.id,
+            ).exists()
+        )
+        event_id = event.data["id"]
+        self.client.force_authenticate(self.member)
+        attendance = self.client.post(
+            self.path + f"events/{event_id}/attendance/",
+            {"status": "going"},
+        )
+        self.assertEqual(attendance.status_code, 200)
+
+        library = self.client.post(
+            self.path + "library/",
+            {"title": "Community report", "external_link": "https://example.test/report"},
+        )
+        self.assertEqual(library.status_code, 403)
+        self.client.force_authenticate(self.owner)
+        library = self.client.post(
+            self.path + "library/",
+            {"title": "Community report", "external_link": "https://example.test/report"},
+        )
+        self.assertEqual(library.status_code, 201)
+        self.assertTrue(
+            Notification.objects.filter(
+                user=self.member,
+                kind="group_library",
+                target_id=self.group.id,
+            ).exists()
+        )
+        self.client.force_authenticate(self.outside)
+        self.assertEqual(self.client.get(self.path + "library/").status_code, 404)
+
+    def test_group_invitation_creates_actionable_in_app_notification(self):
+        invitation = self.client.post(
+            self.path + "invite/",
+            {"user_id": str(self.outside.id)},
+        )
+        self.assertEqual(invitation.status_code, 201)
+        item = Notification.objects.get(
+            user=self.outside,
+            kind="group_invitation",
+            target_type="group_invitation",
+            target_id=self.group.id,
+        )
+        self.client.force_authenticate(self.outside)
+        destination = self.client.get(f"/api/v1/notifications/{item.id}/destination/")
+        self.assertEqual(destination.status_code, 200)
+        self.assertEqual(destination.data["target"]["type"], "group_invitation")
+        self.assertEqual(destination.data["target"]["id"], str(self.group.id))
+        accepted = self.client.post(self.path + "accept/")
+        self.assertEqual(accepted.status_code, 200)
+        item.refresh_from_db()
+        self.assertIsNotNone(item.read_at)

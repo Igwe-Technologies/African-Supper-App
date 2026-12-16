@@ -231,6 +231,9 @@ void main() {
     initial.chooseTheme(ThemeMode.dark);
     initial.chooseDataSaver(true);
     initial.chooseAutoplay(false);
+    initial.chooseDisplayScale(1.2);
+    initial.chooseChatTextScale(1.3);
+    initial.chooseContactNameScale(1.4);
     initial.finishIntroduction();
     await Future<void>.delayed(Duration.zero);
     final reopened = EchoExperience(store);
@@ -238,6 +241,9 @@ void main() {
     expect(reopened.theme, ThemeMode.dark);
     expect(reopened.dataSaver, isTrue);
     expect(reopened.autoplay, isFalse);
+    expect(reopened.displayScale, 1.2);
+    expect(reopened.chatTextScale, 1.3);
+    expect(reopened.contactNameScale, 1.4);
     expect(reopened.introduced, isTrue);
     initial.dispose();
     reopened.dispose();

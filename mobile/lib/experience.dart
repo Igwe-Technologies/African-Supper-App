@@ -11,9 +11,13 @@ class EchoExperience extends ChangeNotifier {
   static const _autoplayKey = 'echo.autoplay.v1';
   static const _languageKey = "echo.language.v1";
   static const _introKey = 'echo.introduction.v1';
+  static const _displayScaleKey = 'echo.display-scale.v1';
+  static const _chatScaleKey = 'echo.chat-scale.v1';
+  static const _contactScaleKey = 'echo.contact-scale.v1';
 
   ThemeMode theme = ThemeMode.system;
   String language = 'system';
+  double displayScale = 1, chatTextScale = 1, contactNameScale = 1;
   Locale? get locale => language == 'system' ? null : Locale(language);
   bool introduced = true, dataSaver = false, autoplay = true;
   bool _disposed = false;
@@ -27,6 +31,9 @@ class EchoExperience extends ChangeNotifier {
         store.read(_dataKey),
         store.read(_autoplayKey),
         store.read(_languageKey),
+        store.read(_displayScaleKey),
+        store.read(_chatScaleKey),
+        store.read(_contactScaleKey),
       ]);
       if (_disposed) return;
       theme = ThemeMode.values.byName(values.first ?? ThemeMode.system.name);
@@ -34,11 +41,39 @@ class EchoExperience extends ChangeNotifier {
       dataSaver = values[2] == 'on';
       autoplay = values[3] != 'off';
       language = const ["en", "fr"].contains(values[4]) ? values[4]! : "system";
+      displayScale = _readScale(values[5]);
+      chatTextScale = _readScale(values[6]);
+      contactNameScale = _readScale(values[7]);
       notifyListeners();
     } catch (_) {
       // The app can open even when device storage is unavailable.
     }
   }
+
+  double _readScale(String? value) =>
+      (double.tryParse(value ?? '') ?? 1).clamp(0.85, 1.5).toDouble();
+
+  void chooseDisplayScale(double value) =>
+      _chooseScale(_displayScaleKey, value, (scale) => displayScale = scale);
+
+  void chooseChatTextScale(double value) =>
+      _chooseScale(_chatScaleKey, value, (scale) => chatTextScale = scale);
+
+  void chooseContactNameScale(double value) => _chooseScale(
+      _contactScaleKey, value, (scale) => contactNameScale = scale);
+
+  void _chooseScale(String key, double value, void Function(double) update) {
+    final scale = value.clamp(0.85, 1.5).toDouble();
+    if ((scale - _currentScale(key)).abs() < 0.001) return;
+    update(scale);
+    _save(key, scale.toStringAsFixed(2));
+  }
+
+  double _currentScale(String key) => switch (key) {
+        _displayScaleKey => displayScale,
+        _chatScaleKey => chatTextScale,
+        _ => contactNameScale,
+      };
 
   void chooseLanguage(String value) {
     if (!const ['system', 'en', 'fr'].contains(value) || value == language)
@@ -87,4 +122,33 @@ class EchoExperience extends ChangeNotifier {
     _disposed = true;
     super.dispose();
   }
+}
+
+class EchoExperienceScope extends InheritedNotifier<EchoExperience> {
+  const EchoExperienceScope({
+    super.key,
+    required EchoExperience experience,
+    required super.child,
+  }) : super(notifier: experience);
+
+  static EchoExperience? maybeOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<EchoExperienceScope>()
+      ?.notifier;
+}
+
+class EchoTextScaler extends TextScaler {
+  const EchoTextScaler(this.systemScaler, this.preferenceScale);
+
+  final TextScaler systemScaler;
+  final double preferenceScale;
+
+  @override
+  double scale(double fontSize) =>
+      systemScaler.scale(fontSize * preferenceScale);
+
+  @override
+  double get textScaleFactor => systemScaler.textScaleFactor * preferenceScale;
+
+  @override
+  int compareTo(TextScaler other) => scale(14).compareTo(other.scale(14));
 }

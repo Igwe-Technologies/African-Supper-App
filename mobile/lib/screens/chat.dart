@@ -24,6 +24,7 @@ import 'organizer.dart';
 import 'voice.dart';
 import '../community/clip.dart';
 import 'package:flutter/services.dart';
+import '../experience.dart';
 
 class ChatsPage extends StatefulWidget {
   const ChatsPage(
@@ -206,6 +207,7 @@ class _ChatsState extends State<ChatsPage> with WidgetsBindingObserver {
               api: widget.api,
               person: person,
               title: personName(person),
+              titleScale: EchoExperienceScope.maybeOf(c)?.contactNameScale ?? 1,
               preview: messagePreview(last, empty: 'Start a conversation'),
               timestamp: relativeDateLabel(p['last_message_at']),
               unread: (p['unread_count'] as num?)?.toInt() ?? 0,
@@ -886,6 +888,7 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
   Widget bubble(Json m, VoidCallback reload, [Json? previous]) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final experience = EchoExperienceScope.maybeOf(context);
     final mine =
         widget.group ? m['author'] == widget.api.userId : m['is_mine'] == true;
     final deleted = m['is_deleted'] == true;
@@ -993,8 +996,13 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                               personName(sender),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelMedium
-                                  ?.copyWith(color: scheme.secondary),
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: scheme.secondary,
+                                fontSize:
+                                    (theme.textTheme.labelMedium?.fontSize ??
+                                            12) *
+                                        (experience?.contactNameScale ?? 1),
+                              ),
                             )),
                           ]),
                         if (!deleted && m['reply_to'] != null)
@@ -1033,7 +1041,8 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                                   ? 'This message was deleted'
                                   : '${m['body'] ?? ''}',
                               style: TextStyle(
-                                  fontSize: 15,
+                                  fontSize:
+                                      15 * (experience?.chatTextScale ?? 1),
                                   height: 1.32,
                                   fontStyle: deleted
                                       ? FontStyle.italic
@@ -1123,7 +1132,17 @@ class _ChatState extends State<ChatPage> with WidgetsBindingObserver {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-              Text(chatTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+              Text(
+                chatTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(c).textTheme.titleLarge?.copyWith(
+                      fontSize: (Theme.of(c).textTheme.titleLarge?.fontSize ??
+                              20) *
+                          (EchoExperienceScope.maybeOf(c)?.contactNameScale ??
+                              1),
+                    ),
+              ),
               if (!widget.group &&
                   (peerTyping ||
                       peerPresence?['is_online'] == true ||

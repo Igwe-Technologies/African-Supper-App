@@ -224,6 +224,7 @@ class EchoConversationRow extends StatelessWidget {
     this.timestamp = '',
     this.unread = 0,
     this.muted = false,
+    this.titleScale = 1,
   });
 
   final SankofaApi api;
@@ -233,6 +234,7 @@ class EchoConversationRow extends StatelessWidget {
   final VoidCallback? onOptions;
   final int unread;
   final bool muted;
+  final double titleScale;
 
   @override
   Widget build(BuildContext context) {
@@ -270,6 +272,9 @@ class EchoConversationRow extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleMedium?.copyWith(
+                          fontSize:
+                              (theme.textTheme.titleMedium?.fontSize ?? 16) *
+                                  titleScale,
                           fontWeight:
                               unread > 0 ? FontWeight.w700 : FontWeight.w500,
                         ),
