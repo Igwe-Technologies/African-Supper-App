@@ -42,7 +42,10 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     foreground = state == AppLifecycleState.resumed;
-    if (foreground && !manualSignIn && (restoreError != null || reconnecting) && !restoring) {
+    if (foreground &&
+        !manualSignIn &&
+        (restoreError != null || reconnecting) &&
+        !restoring) {
       unawaited(restore());
     } else if (foreground) {
       unawaited(api.recheckSavedMedia());
@@ -205,6 +208,19 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
       locale: experience.locale,
       supportedLocales: const [Locale("en"), Locale("fr")],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      builder: (context, child) {
+        final media = MediaQuery.of(context);
+        return EchoExperienceScope(
+          experience: experience,
+          child: MediaQuery(
+            data: media.copyWith(
+              textScaler:
+                  EchoTextScaler(media.textScaler, experience.displayScale),
+            ),
+            child: child ?? const SizedBox.shrink(),
+          ),
+        );
+      },
       home: openingSurface());
 
   Widget openingSurface() {
@@ -224,10 +240,12 @@ class _AppState extends State<SankofaApp> with WidgetsBindingObserver {
                 ? 'Waiting for Echo’s server…'
                 : 'Opening ${EchoBrand.name}…'),
         retry: restoring ? null : retryManually,
-        signIn: restoring ? null : () {
-          reconnectTimer?.cancel();
-          setState(() => manualSignIn = true);
-        },
+        signIn: restoring
+            ? null
+            : () {
+                reconnectTimer?.cancel();
+                setState(() => manualSignIn = true);
+              },
       );
     }
     if (api.signedIn) return ProfileSetupPage(api: api);

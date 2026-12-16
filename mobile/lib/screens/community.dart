@@ -635,7 +635,7 @@ class _PostState extends State<PostCard> {
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 4, 6),
+              padding: const EdgeInsets.fromLTRB(14, 12, 6, 8),
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -779,7 +779,7 @@ class _PostState extends State<PostCard> {
                   ])),
           if (body.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              padding: const EdgeInsets.fromLTRB(14, 2, 14, 12),
               child: widget.detail
                   ? SelectableText(body, style: bodyStyle)
                   : LayoutBuilder(builder: (context, constraints) {
@@ -816,12 +816,15 @@ class _PostState extends State<PostCard> {
                     }),
             ),
           if (media.isNotEmpty)
-            CommunityMedia(
-              api: widget.api,
-              media: media,
-              cachePublic: !widget.story && p['audience'] == 'public',
-              onPhoto: openGallery,
-              onVideo: openVideo,
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 10),
+              child: CommunityMedia(
+                api: widget.api,
+                media: media,
+                cachePublic: !widget.story && p['audience'] == 'public',
+                onPhoto: openGallery,
+                onVideo: openVideo,
+              ),
             ),
           if (widget.story)
             Padding(

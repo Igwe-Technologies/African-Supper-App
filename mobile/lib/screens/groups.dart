@@ -7,6 +7,7 @@ import '../language.dart';
 import '../compact_ui.dart';
 import '../ui.dart';
 import 'chat.dart';
+import 'group_invitations.dart';
 import 'people.dart';
 import 'organizer.dart';
 
@@ -265,29 +266,6 @@ class _GroupsState extends State<GroupsPage> {
   }
 }
 
-class InvitationsPage extends StatelessWidget {
-  const InvitationsPage({super.key, required this.api});
-  final SankofaApi api;
-  @override
-  Widget build(BuildContext c) => Frame(
-      title: 'Invitations',
-      child: PageList(
-          api: api,
-          path: 'groups/invitations/',
-          empty: 'You’re all caught up',
-          hint: 'Group invitations will appear here.',
-          tile: (i, reload) => Card(
-              child: ListTile(
-                  title: Text('${i['name']}'),
-                  trailing: TextButton(
-                      onPressed: () => attempt(c, () async {
-                            await api.request('groups/${i['group_id']}/accept/',
-                                method: 'POST');
-                            reload();
-                          }),
-                      child: const Text('Accept'))))));
-}
-
 class GroupDetails extends StatefulWidget {
   const GroupDetails({super.key, required this.api, required this.group});
   final SankofaApi api;
@@ -366,6 +344,28 @@ class _GroupDetailsState extends State<GroupDetails> {
     }
   }
 
+  Widget _workspaceAction({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) =>
+      ActionChip(
+        avatar: Icon(icon, size: 18),
+        label: Text(label),
+        onPressed: onTap,
+      );
+
+  void openWorkspace(String label, String path) {
+    go(
+      context,
+      _GroupWorkspacePage(
+        api: widget.api,
+        title: label,
+        path: path,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext c) => Frame(
         title: 'Group details',
@@ -407,6 +407,59 @@ class _GroupDetailsState extends State<GroupDetails> {
                             child: Text('${group['description']}')),
                     ]),
               ),
+            ),
+            const SizedBox(height: EchoSpace.md),
+            const _GroupSectionTitle('Group workspace'),
+            Wrap(
+              spacing: EchoSpace.sm,
+              runSpacing: EchoSpace.xs,
+              children: [
+                _workspaceAction(
+                  icon: Icons.chat_bubble_outline,
+                  label: 'Chat',
+                  onTap: () => go(c, groupChat(widget.api, group)),
+                ),
+                _workspaceAction(
+                  icon: Icons.campaign_outlined,
+                  label: 'Noticeboard',
+                  onTap: () => openWorkspace(
+                    'Noticeboard',
+                    '${path}announcements/',
+                  ),
+                ),
+                _workspaceAction(
+                  icon: Icons.task_alt_outlined,
+                  label: 'Tasks',
+                  onTap: () => openWorkspace(
+                    'Tasks',
+                    '${path}tasks/?mine=true',
+                  ),
+                ),
+                _workspaceAction(
+                  icon: Icons.poll_outlined,
+                  label: 'Polls',
+                  onTap: () => openWorkspace(
+                    'Polls',
+                    '${path}polls/',
+                  ),
+                ),
+                _workspaceAction(
+                  icon: Icons.event_outlined,
+                  label: 'Events',
+                  onTap: () => openWorkspace(
+                    'Events',
+                    '${path}events/',
+                  ),
+                ),
+                _workspaceAction(
+                  icon: Icons.library_books_outlined,
+                  label: 'Library',
+                  onTap: () => openWorkspace(
+                    'Library',
+                    '${path}library/',
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: EchoSpace.md),
             const _GroupSectionTitle('Notifications'),
@@ -595,6 +648,49 @@ class _GroupSectionTitle extends StatelessWidget {
         child: Semantics(
             header: true,
             child: Text(title, style: Theme.of(context).textTheme.titleSmall)),
+      );
+}
+
+class _GroupWorkspacePage extends StatelessWidget {
+  const _GroupWorkspacePage({
+    required this.api,
+    required this.title,
+    required this.path,
+  });
+
+  final SankofaApi api;
+  final String title;
+  final String path;
+
+  @override
+  Widget build(BuildContext context) => Frame(
+        title: title,
+        child: PageList(
+          api: api,
+          path: path,
+          empty: 'Nothing here yet',
+          hint: 'Items shared with you in this group will appear here.',
+          tile: (item, _) {
+            final title =
+                '${item['title'] ?? item['question'] ?? 'Group item'}';
+            final description =
+                '${item['description'] ?? item['body'] ?? item['location'] ?? ''}';
+            return ListTile(
+              leading: Icon(
+                switch (this.title) {
+                  'Noticeboard' => Icons.campaign_outlined,
+                  'Tasks' => Icons.task_alt_outlined,
+                  'Polls' => Icons.poll_outlined,
+                  'Events' => Icons.event_outlined,
+                  'Library' => Icons.library_books_outlined,
+                  _ => Icons.folder_outlined,
+                },
+              ),
+              title: Text(title),
+              subtitle: description.isEmpty ? null : Text(description),
+            );
+          },
+        ),
       );
 }
 

@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
@@ -92,7 +93,7 @@ class CommunityMedia extends StatelessWidget {
                     api: api,
                     path: preview,
                     cachePublic: cachePublic,
-                    fit: BoxFit.cover,
+                    fit: BoxFit.contain,
                     decodeWidth: 720)),
         if (video)
           const Center(
@@ -119,6 +120,19 @@ class CommunityMedia extends StatelessWidget {
   Widget build(BuildContext context) {
     final count = media.length;
     if (count == 0) return const SizedBox.shrink();
+    if (count == 1) {
+      final item = media.single;
+      final video = item['kind'] == 'video';
+      final preview = item['cover_path'] as String? ??
+          (video ? null : item['path'] as String?);
+      return _FullDimensionPreview(
+        api: api,
+        path: preview,
+        cachePublic: cachePublic,
+        video: video,
+        onTap: video ? onVideo : () => onPhoto?.call(0),
+      );
+    }
     final indices = List.generate(count.clamp(1, 4), (i) => i);
     if (count > indices.length) {
       final video = media.indexWhere((item) => item['kind'] == 'video');
@@ -153,8 +167,129 @@ class CommunityMedia extends StatelessWidget {
           Expanded(child: row(items.skip(2).toList()))
         ]),
     };
-    return AspectRatio(aspectRatio: count == 1 ? 4 / 3 : 1.35, child: content);
+    return AspectRatio(aspectRatio: 1.35, child: content);
   }
+}
+
+class _FullDimensionPreview extends StatefulWidget {
+  const _FullDimensionPreview({
+    required this.api,
+    required this.path,
+    required this.cachePublic,
+    required this.video,
+    required this.onTap,
+  });
+
+  final SankofaApi api;
+  final String? path;
+  final bool cachePublic, video;
+  final VoidCallback? onTap;
+
+  @override
+  State<_FullDimensionPreview> createState() => _FullDimensionPreviewState();
+}
+
+class _FullDimensionPreviewState extends State<_FullDimensionPreview> {
+  late Future<({Uint8List bytes, double ratio})?> image = load();
+
+  Future<({Uint8List bytes, double ratio})?> load() async {
+    final path = widget.path;
+    if (path == null) return null;
+    final bytes = await widget.api.communityMedia(
+      path,
+      public: widget.cachePublic,
+    );
+    final codec = await ui.instantiateImageCodec(bytes, targetWidth: 720);
+    try {
+      final frame = await codec.getNextFrame();
+      final ratio = frame.image.width / frame.image.height;
+      frame.image.dispose();
+      return (bytes: bytes, ratio: ratio);
+    } finally {
+      codec.dispose();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _FullDimensionPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.path != widget.path ||
+        oldWidget.cachePublic != widget.cachePublic) {
+      image = load();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+        future: image,
+        builder: (context, snapshot) {
+          final data = snapshot.data;
+          if (snapshot.connectionState != ConnectionState.done ||
+              (widget.path != null && data == null && !snapshot.hasError)) {
+            return const SizedBox(
+              height: 220,
+              child: Center(child: CircularProgressIndicator.adaptive()),
+            );
+          }
+          if (snapshot.hasError) {
+            return SizedBox(
+              height: 220,
+              child: Center(
+                child: IconButton(
+                  tooltip: 'Retry loading picture',
+                  onPressed: () => setState(() => image = load()),
+                  icon: const Icon(Icons.refresh),
+                ),
+              ),
+            );
+          }
+          return LayoutBuilder(builder: (context, constraints) {
+            final maxWidth = constraints.maxWidth;
+            final maxHeight = (MediaQuery.sizeOf(context).height * 0.72)
+                .clamp(240.0, 680.0)
+                .toDouble();
+            final ratio = data?.ratio ?? 4 / 3;
+            final height = (maxWidth / ratio).clamp(1.0, maxHeight).toDouble();
+            final width = (height * ratio).clamp(1.0, maxWidth).toDouble();
+            return Center(
+              child: InkWell(
+                onTap: widget.onTap,
+                child: SizedBox(
+                  width: width,
+                  height: height,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ColoredBox(
+                        color: Colors.black87,
+                        child: data == null
+                            ? null
+                            : Image.memory(
+                                data.bytes,
+                                cacheWidth: 960,
+                                fit: BoxFit.contain,
+                                semanticLabel: widget.video
+                                    ? 'Echo video preview'
+                                    : 'Echo picture',
+                              ),
+                      ),
+                      if (widget.video)
+                        const Center(
+                          child: CircleAvatar(
+                            backgroundColor: Colors.black54,
+                            foregroundColor: Colors.white,
+                            radius: 24,
+                            child: Icon(Icons.play_arrow_rounded),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          });
+        },
+      );
 }
 
 class EchoGallery extends StatefulWidget {

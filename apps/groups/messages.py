@@ -120,3 +120,29 @@ def notify_group_members(message):
         for recipient in recipients
     )
     invalidate_inboxes(recipients)
+
+
+def notify_group_activity(group, actor, kind, text, *, recipients=None):
+    members = group.memberships.filter(accepted=True, muted=False, user__is_active=True)
+    if recipients is not None:
+        members = members.filter(user_id__in=recipients)
+    blocked = blocked_ids(actor)
+    recipient_ids = list(
+        members.exclude(user_id=actor.pk)
+        .exclude(user_id__in=blocked)
+        .values_list("user_id", flat=True)
+    )
+    if not recipient_ids:
+        return
+    Notification.objects.bulk_create(
+        Notification(
+            user_id=recipient_id,
+            actor=actor,
+            kind=kind,
+            text=text,
+            target_type="group",
+            target_id=group.pk,
+        )
+        for recipient_id in recipient_ids
+    )
+    invalidate_inboxes(recipient_ids)

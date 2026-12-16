@@ -12,7 +12,7 @@ import '../ui.dart';
 import 'chat.dart';
 import 'people.dart';
 import 'market.dart';
-import 'groups.dart';
+import 'group_invitations.dart';
 import 'organizer.dart';
 import 'wallet.dart';
 import 'staff.dart';
@@ -323,6 +323,41 @@ class AppearancePage extends StatelessWidget {
                             },
                           ),
                       ])),
+                    if (!playback)
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(EchoSpace.md),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text('Text size',
+                                  style:
+                                      Theme.of(context).textTheme.titleMedium),
+                              const SizedBox(height: EchoSpace.xs),
+                              Text(
+                                  'Adjust display text, chat messages and contact names independently.'),
+                              _textScaleControl(
+                                context,
+                                label: 'App display text',
+                                value: experience.displayScale,
+                                onChanged: experience.chooseDisplayScale,
+                              ),
+                              _textScaleControl(
+                                context,
+                                label: 'Chat message text',
+                                value: experience.chatTextScale,
+                                onChanged: experience.chooseChatTextScale,
+                              ),
+                              _textScaleControl(
+                                context,
+                                label: 'Contact names',
+                                value: experience.contactNameScale,
+                                onChanged: experience.chooseContactNameScale,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     if (playback)
                       Card(
                           child: Column(children: [
@@ -346,6 +381,36 @@ class AppearancePage extends StatelessWidget {
                       ])),
                   ],
                 )),
+      );
+
+  Widget _textScaleControl(
+    BuildContext context, {
+    required String label,
+    required double value,
+    required ValueChanged<double> onChanged,
+  }) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            Expanded(child: Text(label)),
+            Text('${(value * 100).round()}%'),
+          ]),
+          Semantics(
+            label: label,
+            value: '${(value * 100).round()}%',
+            child: Slider(
+              value: value,
+              min: 0.85,
+              max: 1.5,
+              divisions: 13,
+              label: '${(value * 100).round()}%',
+              semanticFormatterCallback: (scale) =>
+                  '${(scale * 100).round()} percent',
+              onChanged: onChanged,
+            ),
+          ),
+        ],
       );
 }
 

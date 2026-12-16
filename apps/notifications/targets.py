@@ -66,6 +66,23 @@ def resolve_target(user, kind, ident):
 def notification_target(user, kind, ident):
     if not kind or not ident:
         return None
+    if kind == "group_invitation":
+        from apps.profiles.family import family_allows
+
+        if not family_allows(user.id, "groups_allowed"):
+            return None
+        membership = Membership.objects.filter(
+            group_id=ident,
+            user=user,
+            accepted=False,
+            group__owner__is_active=True,
+        ).exclude(group__owner_id__in=blocked_ids(user)).select_related("group").first()
+        if membership:
+            return {
+                "type": "group_invitation",
+                "id": str(membership.group_id),
+                "title": membership.group.name,
+            }
     if kind in {"message", "group_message", "chat", "group", "listing"}:
         return resolve_target(user, kind, ident)
     if kind == "post":

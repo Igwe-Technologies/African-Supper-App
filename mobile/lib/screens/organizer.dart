@@ -6,6 +6,7 @@ import '../language.dart';
 import '../ui.dart';
 import 'chat.dart';
 import 'community.dart' show PostDetailPage;
+import 'group_invitations.dart';
 import 'market.dart';
 import '../push.dart';
 
@@ -28,7 +29,8 @@ class _InboxBellState extends State<InboxBell> with WidgetsBindingObserver {
       resync = false,
       active = true,
       online = false,
-      realtime = false;
+      realtime = false,
+      hasSynced = false;
 
   SankofaApi get api => widget.api;
 
@@ -109,12 +111,33 @@ class _InboxBellState extends State<InboxBell> with WidgetsBindingObserver {
           responseTimeout: const Duration(seconds: 12)));
       if (!mounted || started != revision) return;
       final next = data['count'] as int;
+      final nextLatest = data['latest'] as String?;
+      final newActivity = hasSynced &&
+          next > count &&
+          nextLatest != null &&
+          nextLatest != latest;
       if (count != next || latest != data['latest']) {
         setState(() {
           count = next;
-          latest = data['latest'];
+          latest = nextLatest;
         });
         unawaited(inbox.currentState?.refresh());
+      }
+      hasSynced = true;
+      if (newActivity) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content:
+                const Text('New Echo activity. Open Notifications to review.'),
+            action: SnackBarAction(
+              label: 'View',
+              onPressed: () => go(
+                context,
+                NotificationsPage(key: inbox, api: api, onRead: read),
+              ),
+            ),
+          ),
+        );
       }
     } catch (_) {
       // Foreground polling backs up the socket on unstable connections.
@@ -214,6 +237,8 @@ class _InboxState extends State<NotificationsPage> {
               title: target['title'],
               group: type == 'group',
               focusedMessage: target['message_id'] as String?);
+        case 'group_invitation':
+          page = InvitationsPage(api: api);
         case 'post':
           page = PostDetailPage(api: api, id: id);
         case 'story':
@@ -275,6 +300,12 @@ class _InboxState extends State<NotificationsPage> {
   IconData iconFor(Json item) => switch (item['kind']) {
         'chat' => Icons.chat_bubble_outline,
         'group_chat' => Icons.groups_outlined,
+        'group_announcement' => Icons.campaign_outlined,
+        'group_task' => Icons.task_alt_outlined,
+        'group_poll' => Icons.poll_outlined,
+        'group_event' => Icons.event_outlined,
+        'group_library' => Icons.library_books_outlined,
+        'group_member' || 'group_invitation' => Icons.group_add_outlined,
         'reminder' => Icons.alarm_outlined,
         'birthday' || 'group_birthday' => Icons.cake_outlined,
         'birthday_gift' => Icons.redeem_outlined,

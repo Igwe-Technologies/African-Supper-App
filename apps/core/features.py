@@ -30,15 +30,31 @@ from apps.groups.messages import (
     direct_forward_source,
     filter_visible_group_messages,
     forward_to_person,
+    notify_group_activity,
     notify_group_members,
     visible_group_messages,
 )
-from apps.groups.models import Group, GroupMessage, Membership
+from apps.groups.models import (
+    AnnouncementAcknowledgement,
+    Group,
+    GroupAnnouncement,
+    GroupEvent,
+    GroupEventAttendance,
+    GroupLibraryFile,
+    GroupMessage,
+    GroupPoll,
+    GroupPollOption,
+    GroupPollVote,
+    GroupTask,
+    GroupTaskAssignment,
+    Membership,
+)
 from apps.marketplace.models import Listing
 from apps.marketplace.reputation import check_posting, reputation
 from apps.moderation.cases import capture_evidence
 from apps.moderation.models import Report
 from apps.notifications.models import Notification, Reminder
+from apps.notifications.realtime import invalidate_inbox
 from apps.orders.models import Order, SellerRating
 from apps.profiles.family import communication_allowed, family_allows
 from apps.profiles.permissions import can_call, can_message, can_view_profile, is_blocked_either_direction
@@ -887,6 +903,7 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
 class GroupSerializer(OwnedSerializer):
     role = serializers.SerializerMethodField()
     avatar_url = serializers.SerializerMethodField()
+    cover_url = serializers.SerializerMethodField()
     muted = serializers.BooleanField(source="viewer_muted", read_only=True, default=False)
 
     def get_role(self, group):
@@ -902,6 +919,13 @@ class GroupSerializer(OwnedSerializer):
             return f"{path}?v={version}"
         return None
 
+    def get_cover_url(self, group):
+        if group.cover:
+            path = reverse("groups-cover", args=[group.id])
+            version = int(group.updated_at.timestamp() * 1000)
+            return f"{path}?v={version}"
+        return None
+
     class Meta:
         model = Group
         fields = [
@@ -911,9 +935,15 @@ class GroupSerializer(OwnedSerializer):
             "created_at",
             "role",
             "avatar_url",
+            "cover_url",
             "description",
             "admins_only_posting",
             "muted",
+            "group_type",
+            "visibility",
+            "rules",
+            "enabled_sections",
+            "ai_assistant_enabled",
         ]
         read_only_fields = ["id", "owner", "created_at"]
 
@@ -1064,7 +1094,17 @@ class GroupViewSet(OwnedViewSet):
         profile = get_object_or_404(Profile, user_id=user_id, user__is_active=True)
         if not can_message(request.user.id, profile):
             raise PermissionDenied()
-        Membership.objects.get_or_create(group=group, user_id=user_id)
+        _, created = Membership.objects.get_or_create(group=group, user_id=user_id)
+        if created:
+            Notification.objects.create(
+                user_id=user_id,
+                actor=request.user,
+                kind="group_invitation",
+                text=f"You have a new invitation to {group.name}.",
+                target_type="group_invitation",
+                target_id=group.pk,
+            )
+            invalidate_inbox(user_id)
         return Response({"detail": "Invitation created."}, status=201)
 
     @action(detail=False, methods=["get"])
@@ -1088,6 +1128,25 @@ class GroupViewSet(OwnedViewSet):
             raise PermissionDenied()
         membership.accepted = True
         membership.save(update_fields=["accepted"])
+        from apps.notifications.realtime import mark_inbox_read
+
+        mark_inbox_read(
+            request.user.pk,
+            target_type="group_invitation",
+            target_id=membership.group_id,
+        )
+        admin_ids = set(
+            membership.group.memberships.filter(accepted=True)
+            .filter(Q(is_admin=True) | Q(user_id=membership.group.owner_id))
+            .values_list("user_id", flat=True)
+        )
+        notify_group_activity(
+            membership.group,
+            request.user,
+            "group_member",
+            f"A new member joined {membership.group.name}.",
+            recipients=admin_ids,
+        )
         return Response({"detail": "Joined."})
 
     @action(detail=True, methods=["post"])
@@ -1144,6 +1203,28 @@ class GroupViewSet(OwnedViewSet):
         transaction.on_commit(lambda: delete_file(old_avatar))
         return Response(self.get_serializer(group).data)
 
+    @action(detail=True, methods=["get", "post", "delete"], parser_classes=[MultiPartParser])
+    @transaction.atomic
+    def cover(self, request, pk=None):
+        group = self.get_object()
+        if request.method == "GET":
+            return private_group_file(group.cover, "image/jpeg", "group-cover.jpg")
+        self.require_admin(group)
+        old_cover = Group.objects.select_for_update().get(pk=group.pk).cover
+        if request.method == "POST":
+            upload = request.FILES.get("cover")
+            if not upload or upload.size > 8 * 1024 * 1024:
+                raise ValidationError("Choose a group cover under 8 MB.")
+            try:
+                group.cover = clean_photo(upload, max_dimension=1600)
+            except (ValueError, OSError, SyntaxError):
+                raise ValidationError("Choose a valid group cover image.") from None
+        else:
+            group.cover = ""
+        group.save(update_fields=["cover", "updated_at"])
+        transaction.on_commit(lambda: delete_file(old_cover))
+        return Response(self.get_serializer(group).data)
+
     @action(detail=True, methods=["get", "post", "delete"], url_path="invite-link")
     @transaction.atomic
     def invite_link(self, request, pk=None):
@@ -1189,6 +1270,19 @@ class GroupViewSet(OwnedViewSet):
             membership.accepted = True
             membership.save(update_fields=["accepted"])
         group.viewer_is_admin = membership.is_admin
+        if created:
+            admin_ids = set(
+                group.memberships.filter(accepted=True)
+                .filter(Q(is_admin=True) | Q(user_id=group.owner_id))
+                .values_list("user_id", flat=True)
+            )
+            notify_group_activity(
+                group,
+                request.user,
+                "group_member",
+                f"A new member joined {group.name}.",
+                recipients=admin_ids,
+            )
         return Response(self.get_serializer(group).data)
 
     @action(detail=True, methods=["patch"])
@@ -1197,6 +1291,660 @@ class GroupViewSet(OwnedViewSet):
         muted = serializers.BooleanField().run_validation(request.data.get("muted"))
         group.memberships.filter(user=request.user, accepted=True).update(muted=muted)
         return Response({"muted": muted})
+
+    @action(detail=True, methods=["get"])
+    def overview(self, request, pk=None):
+        group = self.get_object()
+        now = timezone.now()
+        member_count = group.memberships.filter(accepted=True).count()
+        unread = (
+            visible_group_messages(group, request.user)
+            .filter(created_at__gte=now - timedelta(days=7))
+            .count()
+        )
+        upcoming_event = group.events.filter(start_at__gte=now, is_cancelled=False).first()
+        outstanding_task = group.tasks.exclude(status__in=["completed", "cancelled"]).first()
+        pinned = group.announcements.filter(is_deleted=False, pinned=True).first()
+        announcement = None
+        if pinned and (pinned.expires_at is None or pinned.expires_at > now):
+            announcement = {
+                "id": str(pinned.id),
+                "title": pinned.title,
+                "body": pinned.body,
+                "pinned": pinned.pinned,
+                "expires_at": pinned.expires_at,
+            }
+        return Response(
+            {
+                "group": self.get_serializer(group).data,
+                "member_count": member_count,
+                "recent_message_count": unread,
+                "pinned_announcement": announcement,
+                "upcoming_event": (
+                    {
+                        "id": str(upcoming_event.id),
+                        "title": upcoming_event.title,
+                        "start_at": upcoming_event.start_at,
+                        "location": upcoming_event.location,
+                    }
+                    if upcoming_event
+                    else None
+                ),
+                "outstanding_task": (
+                    {
+                        "id": str(outstanding_task.id),
+                        "title": outstanding_task.title,
+                        "priority": outstanding_task.priority,
+                        "due_at": outstanding_task.due_at,
+                        "status": outstanding_task.status,
+                    }
+                    if outstanding_task
+                    else None
+                ),
+            }
+        )
+
+    @action(detail=True, methods=["get", "post"], url_path="announcements")
+    @transaction.atomic
+    def announcements(self, request, pk=None):
+        group = self.get_object()
+        if request.method == "GET":
+            rows = group.announcements.filter(is_deleted=False).select_related("author")
+            expires = request.query_params.get("include_expired")
+            if expires != "true":
+                rows = rows.filter(Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now()))
+            page = self.paginate_queryset(rows)
+            data = [
+                {
+                    "id": str(row.id),
+                    "title": row.title,
+                    "body": row.body,
+                    "link": row.link,
+                    "pinned": row.pinned,
+                    "expires_at": row.expires_at,
+                    "comments_enabled": row.comments_enabled,
+                    "author": creator_data(row.author, request),
+                    "created_at": row.created_at,
+                    "acknowledged_count": row.acknowledgements.count(),
+                }
+                for row in page
+            ]
+            return self.get_paginated_response(data)
+        self.require_admin(group)
+        title = serializers.CharField(max_length=160).run_validation(request.data.get("title"))
+        body = serializers.CharField(max_length=8000, allow_blank=True, required=False).run_validation(
+            request.data.get("body", "")
+        )
+        expires_at = request.data.get("expires_at")
+        expires = serializers.DateTimeField(allow_null=True, required=False).run_validation(expires_at)
+        row = GroupAnnouncement.objects.create(
+            group=group,
+            author=request.user,
+            title=title,
+            body=body,
+            link=request.data.get("link", ""),
+            pinned=serializers.BooleanField(required=False).run_validation(request.data.get("pinned", False)),
+            expires_at=expires,
+            comments_enabled=serializers.BooleanField(required=False).run_validation(
+                request.data.get("comments_enabled", True)
+            ),
+        )
+        notify_group_activity(
+            group,
+            request.user,
+            "group_announcement",
+            f"A new announcement was posted in {group.name}.",
+        )
+        return Response(
+            {
+                "id": str(row.id),
+                "title": row.title,
+                "body": row.body,
+                "link": row.link,
+                "pinned": row.pinned,
+                "expires_at": row.expires_at,
+            },
+            status=201,
+        )
+
+    @action(
+        detail=True,
+        methods=["patch", "delete"],
+        url_path=r"announcements/(?P<announcement_id>[0-9a-fA-F-]{36})",
+    )
+    @transaction.atomic
+    def announcement_detail(self, request, pk=None, announcement_id=None):
+        group = self.get_object()
+        self.require_admin(group)
+        row = get_object_or_404(group.announcements, pk=announcement_id, is_deleted=False)
+        if request.method == "DELETE":
+            row.is_deleted = True
+            row.save(update_fields=["is_deleted", "updated_at"])
+            return Response(status=204)
+        for field in ("title", "body", "link", "pinned", "expires_at", "comments_enabled"):
+            if field in request.data:
+                setattr(row, field, request.data[field])
+        row.save()
+        notify_group_activity(
+            group,
+            request.user,
+            "group_announcement",
+            f"An announcement was updated in {group.name}.",
+        )
+        return Response({"id": str(row.id), "title": row.title, "pinned": row.pinned})
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path=r"announcements/(?P<announcement_id>[0-9a-fA-F-]{36})/acknowledge",
+    )
+    def acknowledge_announcement(self, request, pk=None, announcement_id=None):
+        group = self.get_object()
+        row = get_object_or_404(group.announcements, pk=announcement_id, is_deleted=False)
+        _, created = AnnouncementAcknowledgement.objects.get_or_create(
+            announcement=row, member=request.user
+        )
+        count = row.acknowledgements.count()
+        return Response({"acknowledged": True, "acknowledged_count": count}, status=201 if created else 200)
+
+    @action(detail=True, methods=["get", "post"], url_path="tasks")
+    @transaction.atomic
+    def tasks(self, request, pk=None):
+        group = self.get_object()
+        if request.method == "GET":
+            rows = group.tasks.select_related("creator").prefetch_related("assignments")
+            mine = request.query_params.get("mine") == "true"
+            if mine:
+                rows = rows.filter(assignments__member=request.user)
+            status_filter = request.query_params.get("status")
+            if status_filter:
+                rows = rows.filter(status=status_filter)
+            page = self.paginate_queryset(rows.distinct())
+            data = []
+            for row in page:
+                status_value = row.status
+                if (
+                    row.due_at
+                    and row.due_at < timezone.now()
+                    and status_value not in ("completed", "cancelled", "overdue")
+                ):
+                    status_value = "overdue"
+                    row.status = status_value
+                    row.save(update_fields=["status", "updated_at"])
+                data.append(
+                    {
+                        "id": str(row.id),
+                        "title": row.title,
+                        "description": row.description,
+                        "priority": row.priority,
+                        "status": status_value,
+                        "start_at": row.start_at,
+                        "due_at": row.due_at,
+                        "creator": creator_data(row.creator, request),
+                        "assignees": [
+                            str(item.member_id)
+                            for item in row.assignments.all()
+                        ],
+                    }
+                )
+            return self.get_paginated_response(data)
+        self.require_admin(group)
+        title = serializers.CharField(max_length=200).run_validation(request.data.get("title"))
+        priority = serializers.ChoiceField(choices=GroupTask.Priority.values).run_validation(
+            request.data.get("priority", "normal")
+        )
+        start_at = serializers.DateTimeField(required=False, allow_null=True).run_validation(
+            request.data.get("start_at")
+        )
+        due_at = serializers.DateTimeField(required=False, allow_null=True).run_validation(
+            request.data.get("due_at")
+        )
+        row = GroupTask.objects.create(
+            group=group,
+            creator=request.user,
+            title=title,
+            description=request.data.get("description", ""),
+            priority=priority,
+            start_at=start_at,
+            due_at=due_at,
+        )
+        assignee_ids = request.data.get("assignee_ids") or request.data.get("assigned_to") or []
+        if isinstance(assignee_ids, str):
+            assignee_ids = [assignee_ids]
+        valid_ids = set(
+            group.memberships.filter(accepted=True, user_id__in=assignee_ids).values_list("user_id", flat=True)
+        )
+        for member_id in valid_ids:
+            GroupTaskAssignment.objects.create(task=row, member_id=member_id)
+        notify_group_activity(
+            group,
+            request.user,
+            "group_task",
+            f"A task was assigned to you in {group.name}.",
+            recipients=valid_ids,
+        )
+        return Response({"id": str(row.id), "title": row.title, "status": row.status}, status=201)
+
+    @action(
+        detail=True,
+        methods=["patch"],
+        url_path=r"tasks/(?P<task_id>[0-9a-fA-F-]{36})",
+    )
+    @transaction.atomic
+    def task_detail(self, request, pk=None, task_id=None):
+        group = self.get_object()
+        row = get_object_or_404(group.tasks, pk=task_id)
+        assignment = row.assignments.filter(member=request.user).exists()
+        metadata_fields = ("title", "description", "priority", "start_at", "due_at")
+        has_metadata_update = any(field in request.data for field in metadata_fields)
+        if "status" in request.data:
+            if not (row.creator_id == request.user.id or assignment or group.owner_id == request.user.id or group.viewer_is_admin):
+                raise PermissionDenied("Only an assignee or group administrator can change this task.")
+            status_value = serializers.ChoiceField(choices=GroupTask.Status.values).run_validation(
+                request.data["status"]
+            )
+            row.status = status_value
+            row.save(update_fields=["status", "updated_at"])
+            row.assignments.filter(member=request.user).update(status=status_value)
+            affected = set(row.assignments.values_list("member_id", flat=True))
+            affected.add(row.creator_id)
+            notify_group_activity(
+                group,
+                request.user,
+                "group_task",
+                f"A group task was updated in {group.name}.",
+                recipients=affected,
+            )
+        if has_metadata_update and not (
+            group.owner_id == request.user.id
+            or group.viewer_is_admin
+            or row.creator_id == request.user.id
+        ):
+            raise PermissionDenied("Only the task creator or group administrator can update this task.")
+        for field in metadata_fields:
+            if field in request.data:
+                if field == "priority":
+                    value = serializers.ChoiceField(
+                        choices=GroupTask.Priority.values
+                    ).run_validation(request.data[field])
+                elif field in ("start_at", "due_at"):
+                    value = serializers.DateTimeField(
+                        required=False,
+                        allow_null=True,
+                    ).run_validation(request.data[field])
+                else:
+                    value = serializers.CharField(
+                        max_length=200 if field == "title" else 8000,
+                        allow_blank=True,
+                    ).run_validation(request.data[field])
+                setattr(row, field, value)
+        row.save()
+        return Response({"id": str(row.id), "title": row.title, "status": row.status})
+
+    @action(detail=True, methods=["get", "post"], url_path="polls")
+    @transaction.atomic
+    def polls(self, request, pk=None):
+        group = self.get_object()
+        if request.method == "GET":
+            rows = group.polls.select_related("creator").prefetch_related("options", "votes")
+            page = self.paginate_queryset(rows)
+            data = []
+            for row in page:
+                options = [
+                    {
+                        "id": str(option.id),
+                        "label": option.label,
+                        "description": option.description,
+                        "votes": option.votes.count(),
+                    }
+                    for option in row.options.all()
+                ]
+                data.append(
+                    {
+                        "id": str(row.id),
+                        "question": row.question,
+                        "description": row.description,
+                        "mode": row.mode,
+                        "anonymous": row.anonymous,
+                        "ends_at": row.ends_at,
+                        "is_closed": row.is_closed,
+                        "options": options,
+                        "participation": len({vote.voter_id for vote in row.votes.all()}),
+                    }
+                )
+            return self.get_paginated_response(data)
+        self.require_admin(group)
+        question = serializers.CharField(max_length=300).run_validation(request.data.get("question"))
+        option_values = request.data.get("options") or []
+        if len(option_values) < 2:
+            raise ValidationError({"options": "Provide at least two poll options."})
+        mode = serializers.ChoiceField(choices=GroupPoll.Mode.values).run_validation(
+            request.data.get("mode", "single")
+        )
+        row = GroupPoll.objects.create(
+            group=group,
+            creator=request.user,
+            question=question,
+            description=request.data.get("description", ""),
+            mode=mode,
+            anonymous=serializers.BooleanField(required=False).run_validation(
+                request.data.get("anonymous", False)
+            ),
+            ends_at=serializers.DateTimeField(required=False, allow_null=True).run_validation(
+                request.data.get("ends_at")
+            ),
+        )
+        for position, option in enumerate(option_values):
+            label = option if isinstance(option, str) else option.get("label")
+            description = "" if isinstance(option, str) else option.get("description", "")
+            if not label:
+                raise ValidationError({"options": "Each poll option needs a label."})
+            GroupPollOption.objects.create(
+                poll=row, label=label, description=description, position=position
+            )
+        notify_group_activity(
+            group,
+            request.user,
+            "group_poll",
+            f"A new poll is open in {group.name}.",
+        )
+        return Response({"id": str(row.id), "question": row.question}, status=201)
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path=r"polls/(?P<poll_id>[0-9a-fA-F-]{36})/vote",
+    )
+    @transaction.atomic
+    def poll_vote(self, request, pk=None, poll_id=None):
+        group = self.get_object()
+        row = get_object_or_404(group.polls.select_for_update(), pk=poll_id)
+        if row.is_closed or (row.ends_at and row.ends_at <= timezone.now()):
+            raise ValidationError("This poll is closed.")
+        option_ids = request.data.get("option_ids") or []
+        if isinstance(option_ids, str):
+            option_ids = [option_ids]
+        if row.mode == "single" and len(option_ids) != 1:
+            raise ValidationError({"option_ids": "Choose exactly one option."})
+        if row.mode == "multiple" and not option_ids:
+            raise ValidationError({"option_ids": "Choose at least one option."})
+        options = list(row.options.filter(pk__in=option_ids))
+        if len(options) != len(set(option_ids)):
+            raise ValidationError({"option_ids": "Choose valid poll options."})
+        if row.votes.filter(voter=request.user).exists():
+            raise ValidationError("You have already voted in this poll.")
+        for option in options:
+            GroupPollVote.objects.create(poll=row, option=option, voter=request.user)
+        return Response({"voted": True})
+
+    @action(detail=True, methods=["get", "post"], url_path="events")
+    @transaction.atomic
+    def events(self, request, pk=None):
+        group = self.get_object()
+        if request.method == "GET":
+            rows = group.events.select_related("organizer").prefetch_related("attendance")
+            if request.query_params.get("past") == "true":
+                rows = rows.filter(start_at__lt=timezone.now())
+            else:
+                rows = rows.filter(start_at__gte=timezone.now(), is_cancelled=False)
+            page = self.paginate_queryset(rows)
+            data = [
+                {
+                    "id": str(row.id),
+                    "title": row.title,
+                    "description": row.description,
+                    "organizer": creator_data(row.organizer, request),
+                    "start_at": row.start_at,
+                    "end_at": row.end_at,
+                    "location": row.location,
+                    "meeting_link": row.meeting_link,
+                    "reminder_minutes": row.reminder_minutes,
+                    "attendance_enabled": row.attendance_enabled,
+                    "is_cancelled": row.is_cancelled,
+                    "attendance": {
+                        status: row.attendance.filter(status=status).count()
+                        for status in ("going", "not_going", "maybe")
+                    },
+                }
+                for row in page
+            ]
+            return self.get_paginated_response(data)
+        self.require_admin(group)
+        title = serializers.CharField(max_length=200).run_validation(request.data.get("title"))
+        start_at = serializers.DateTimeField().run_validation(request.data.get("start_at"))
+        end_at = serializers.DateTimeField(required=False, allow_null=True).run_validation(
+            request.data.get("end_at")
+        )
+        if end_at and end_at < start_at:
+            raise ValidationError({"end_at": "End time must be after the start time."})
+        row = GroupEvent.objects.create(
+            group=group,
+            organizer=request.user,
+            title=title,
+            description=request.data.get("description", ""),
+            start_at=start_at,
+            end_at=end_at,
+            location=request.data.get("location", ""),
+            meeting_link=request.data.get("meeting_link", ""),
+            reminder_minutes=request.data.get("reminder_minutes", 30),
+            attendance_enabled=serializers.BooleanField(required=False).run_validation(
+                request.data.get("attendance_enabled", True)
+            ),
+        )
+        notify_group_activity(
+            group,
+            request.user,
+            "group_event",
+            f"A new event was added to {group.name}.",
+        )
+        return Response({"id": str(row.id), "title": row.title, "start_at": row.start_at}, status=201)
+
+    @action(
+        detail=True,
+        methods=["patch", "delete"],
+        url_path=r"events/(?P<event_id>[0-9a-fA-F-]{36})",
+    )
+    @transaction.atomic
+    def event_detail(self, request, pk=None, event_id=None):
+        group = self.get_object()
+        self.require_admin(group)
+        row = get_object_or_404(group.events, pk=event_id)
+        if request.method == "DELETE":
+            row.is_cancelled = True
+            row.save(update_fields=["is_cancelled", "updated_at"])
+            notify_group_activity(
+                group,
+                request.user,
+                "group_event",
+                f"An event was cancelled in {group.name}.",
+            )
+            return Response(status=204)
+        metadata_fields = (
+            "title",
+            "description",
+            "start_at",
+            "end_at",
+            "location",
+            "meeting_link",
+            "reminder_minutes",
+            "attendance_enabled",
+        )
+        for field in metadata_fields:
+            if field in request.data:
+                if field in ("start_at", "end_at"):
+                    value = serializers.DateTimeField(
+                        required=False,
+                        allow_null=field == "end_at",
+                    ).run_validation(request.data[field])
+                elif field == "meeting_link":
+                    value = serializers.URLField(allow_blank=True).run_validation(request.data[field])
+                elif field in ("reminder_minutes",):
+                    value = serializers.IntegerField(min_value=0, max_value=10080).run_validation(
+                        request.data[field]
+                    )
+                elif field == "attendance_enabled":
+                    value = serializers.BooleanField().run_validation(request.data[field])
+                else:
+                    max_length = 200 if field == "title" else 8000
+                    value = serializers.CharField(
+                        max_length=max_length,
+                        allow_blank=True,
+                    ).run_validation(request.data[field])
+                setattr(row, field, value)
+        if row.end_at and row.end_at < row.start_at:
+            raise ValidationError({"end_at": "End time must be after the start time."})
+        row.save()
+        notify_group_activity(
+            group,
+            request.user,
+            "group_event",
+            f"An event was updated in {group.name}.",
+        )
+        return Response({"id": str(row.id), "title": row.title, "is_cancelled": row.is_cancelled})
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path=r"events/(?P<event_id>[0-9a-fA-F-]{36})/attendance",
+    )
+    @transaction.atomic
+    def event_attendance(self, request, pk=None, event_id=None):
+        group = self.get_object()
+        row = get_object_or_404(group.events, pk=event_id)
+        if row.is_cancelled:
+            raise ValidationError("This event has been cancelled.")
+        if row.end_at and row.end_at < timezone.now():
+            raise ValidationError("This event has ended.")
+        if not row.end_at and row.start_at < timezone.now():
+            raise ValidationError("This event has ended.")
+        if not row.attendance_enabled:
+            raise ValidationError("Attendance is disabled for this event.")
+        status_value = serializers.ChoiceField(
+            choices=GroupEventAttendance.Status.values
+        ).run_validation(request.data.get("status"))
+        prior = GroupEventAttendance.objects.filter(event=row, member=request.user).first()
+        attendance, _ = GroupEventAttendance.objects.update_or_create(
+            event=row,
+            member=request.user,
+            defaults={"status": status_value},
+        )
+        if prior is None or prior.status != status_value:
+            notify_group_activity(
+                group,
+                request.user,
+                "group_event",
+                f"A member responded to an event in {group.name}.",
+                recipients={row.organizer_id},
+            )
+        return Response({"status": attendance.status})
+
+    @action(detail=True, methods=["get", "post"], url_path="library", parser_classes=[MultiPartParser])
+    @transaction.atomic
+    def library(self, request, pk=None):
+        group = self.get_object()
+        if request.method == "GET":
+            rows = group.library_files.filter(is_deleted=False).select_related("uploader", "folder")
+            search = request.query_params.get("search", "").strip()
+            if search:
+                rows = rows.filter(Q(title__icontains=search) | Q(description__icontains=search))
+            folder_id = request.query_params.get("folder")
+            if folder_id:
+                rows = rows.filter(folder_id=folder_id)
+            page = self.paginate_queryset(rows)
+            data = [
+                {
+                    "id": str(row.id),
+                    "title": row.title,
+                    "description": row.description,
+                    "external_link": row.external_link,
+                    "folder_id": str(row.folder_id) if row.folder_id else None,
+                    "is_pinned": row.is_pinned,
+                    "uploader": creator_data(row.uploader, request),
+                    "created_at": row.created_at,
+                    "download_url": (
+                        f"/api/v1/groups/{group.id}/library/{row.id}/download/" if row.file else None
+                    ),
+                }
+                for row in page
+            ]
+            return self.get_paginated_response(data)
+        self.require_admin(group)
+        title = serializers.CharField(max_length=200).run_validation(request.data.get("title"))
+        if not request.data.get("external_link") and not request.FILES.get("file"):
+            raise ValidationError({"file": "Upload a file or provide an external link."})
+        upload = request.FILES.get("file")
+        if upload and upload.size > 25 * 1024 * 1024:
+            raise ValidationError({"file": "Library files must be under 25 MB."})
+        row = GroupLibraryFile.objects.create(
+            group=group,
+            uploader=request.user,
+            title=title,
+            description=request.data.get("description", ""),
+            external_link=request.data.get("external_link", ""),
+            file=upload or "",
+            is_pinned=serializers.BooleanField(required=False).run_validation(
+                request.data.get("is_pinned", False)
+            ),
+        )
+        folder_id = request.data.get("folder")
+        if folder_id:
+            row.folder = get_object_or_404(group.library_folders, pk=folder_id)
+            row.save(update_fields=["folder", "updated_at"])
+        notify_group_activity(
+            group,
+            request.user,
+            "group_library",
+            f"A new resource was added to {group.name}'s library.",
+        )
+        return Response(
+            {
+                "id": str(row.id),
+                "title": row.title,
+                "download_url": (
+                    f"/api/v1/groups/{group.id}/library/{row.id}/download/" if row.file else None
+                ),
+            },
+            status=201,
+        )
+
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path=r"library/(?P<library_id>[0-9a-fA-F-]{36})/download",
+    )
+    def library_download(self, request, pk=None, library_id=None):
+        group = self.get_object()
+        row = get_object_or_404(group.library_files, pk=library_id, is_deleted=False)
+        if not row.file:
+            raise ValidationError("This library resource is a link, not a downloadable file.")
+        content_type = getattr(row.file.file, "content_type", "application/octet-stream")
+        return private_group_file(row.file, content_type, row.title)
+
+    @action(
+        detail=True,
+        methods=["patch", "delete"],
+        url_path=r"library/(?P<library_id>[0-9a-fA-F-]{36})",
+    )
+    @transaction.atomic
+    def library_detail(self, request, pk=None, library_id=None):
+        group = self.get_object()
+        self.require_admin(group)
+        row = get_object_or_404(group.library_files, pk=library_id)
+        if request.method == "DELETE":
+            row.is_deleted = True
+            row.save(update_fields=["is_deleted", "updated_at"])
+            return Response(status=204)
+        for field in ("title", "description", "external_link", "is_pinned"):
+            if field in request.data:
+                setattr(row, field, request.data[field])
+        row.save()
+        notify_group_activity(
+            group,
+            request.user,
+            "group_library",
+            f"A library resource was updated in {group.name}.",
+        )
+        return Response({"id": str(row.id), "title": row.title, "is_pinned": row.is_pinned})
 
     @action(detail=True, methods=["post"], url_path="messages/read")
     def read_messages(self, request, pk=None):
@@ -1536,7 +2284,17 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
         "reechoes": ("repost", "repost_milestone"),
         "followers": ("follow",),
         "mentions": ("mention",),
-        "messages": ("chat", "group_chat"),
+        "messages": (
+            "chat",
+            "group_chat",
+            "group_announcement",
+            "group_task",
+            "group_poll",
+            "group_event",
+            "group_library",
+            "group_member",
+            "group_invitation",
+        ),
     }
 
     def get_queryset(self):
