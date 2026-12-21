@@ -18,8 +18,26 @@ logger = logging.getLogger("apps.authentication.otp")
 
 
 class ConsoleOTPProvider(BaseOTPProvider):
+    @staticmethod
+    def _mask_phone(phone_number: str) -> str:
+        digits = "".join(ch for ch in phone_number if ch.isdigit())
+        if len(digits) <= 4:
+            return "***"
+        return f"***{digits[-4:]}"
+
+    @staticmethod
+    def _mask_email(email: str) -> str:
+        if "@" not in email:
+            return "***"
+        local_part, domain = email.split("@", 1)
+        if not local_part:
+            return f"***@{domain}"
+        return f"{local_part[0]}***@{domain}"
+
     def send_sms(self, phone_number: str, code: str) -> None:
-        logger.info("[DEV OTP] SMS to %s: your %s code is %s", phone_number, NAME, code)
+        masked_phone = self._mask_phone(phone_number)
+        logger.info("[DEV OTP] SMS to %s: your %s code is %s", masked_phone, NAME, code)
 
     def send_email(self, email: str, code: str) -> None:
-        logger.info("[DEV OTP] Email to %s: your %s code is %s", email, NAME, code)
+        masked_email = self._mask_email(email)
+        logger.info("[DEV OTP] Email to %s: your %s code is %s", masked_email, NAME, code)
