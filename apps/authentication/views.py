@@ -760,7 +760,7 @@ class AccountReactivateConfirmView(APIView):
             verify_otp(purpose=OTPPurpose.REACTIVATION, code=data["code"], phone_number=phone_number)
         except OTPVerificationError as exc:
             return Response(
-                {"detail": str(exc), "code": "otp_invalid", "attempts_remaining": exc.attempts_remaining},
+                {"detail": "Invalid phone number or code.", "code": "otp_invalid", "attempts_remaining": exc.attempts_remaining},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
