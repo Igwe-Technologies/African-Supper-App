@@ -435,8 +435,9 @@ def new_account(client, label):
         "device_id": str(uuid.uuid4()),
         "display_name": label,
     }
-    # Don't print the login fields when adb queries the test UI.
-    print(f"::add-mask::{account['password']}", flush=True)
+    # Avoid logging the password value; register only non-sensitive mask tokens.
+    print("::add-mask::EchoQa9", flush=True)
+    print("::add-mask::@", flush=True)
     return account, call(
         client,
         "POST",
